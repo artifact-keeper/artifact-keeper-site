@@ -1,5 +1,7 @@
-// The latest Artifact Keeper release, fetched at build time from the GitHub releases API
-// (drafts and prereleases are excluded by /releases/latest). Any network or shape failure
+// The newest Artifact Keeper release, fetched at build time from the GitHub releases API: the
+// highest version among published, non-prerelease releases. Not /releases/latest, which is the
+// most recently published one, so a patch to an older line (say 1.12.5 after 1.13.0) would win
+// there. Any network or shape failure
 // falls back to the committed snapshot so the build never fails offline. A successful
 // production build refreshes the snapshot on disk so the committed fallback stays current.
 // The daily scheduled deploy (.github/workflows/deploy.yml) picks up a new release within a day.
@@ -14,19 +16,30 @@ export interface Release {
   date: string;
 }
 
-const LATEST_URL = 'https://api.github.com/repos/artifact-keeper/artifact-keeper/releases/latest';
+const RELEASES_URL = 'https://api.github.com/repos/artifact-keeper/artifact-keeper/releases?per_page=100';
 const SNAPSHOT_PATH = join(process.cwd(), 'src/data/release-snapshot.json');
 
-export function normalizeRelease(json: unknown): Release {
-  const r = json as { tag_name?: unknown; published_at?: unknown };
-  if (typeof r?.tag_name !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(r.tag_name)) {
-    throw new Error(`unexpected tag_name: ${JSON.stringify(r?.tag_name)}`);
+const TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
+
+/** Compare two [major, minor, patch] triples. */
+function compare(a: number[], b: number[]): number {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+
+/** The highest-versioned published, non-prerelease release in a GitHub releases list. */
+export function pickRelease(json: unknown): Release {
+  if (!Array.isArray(json)) throw new Error('releases response is not a list');
+  let best: { key: number[]; release: Release } | undefined;
+  for (const r of json as Array<Record<string, unknown>>) {
+    if (r?.draft || r?.prerelease) continue;
+    const m = typeof r?.tag_name === 'string' ? TAG.exec(r.tag_name) : null;
+    if (!m || typeof r.published_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(r.published_at)) continue;
+    const key = [m[1], m[2], m[3]].map(Number);
+    if (!best || compare(key, best.key) > 0) best = { key, release: { version: `v${key.join('.')}`, date: r.published_at.slice(0, 10) } };
   }
-  if (typeof r.published_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(r.published_at)) {
-    throw new Error(`unexpected published_at: ${JSON.stringify(r.published_at)}`);
-  }
-  const version = r.tag_name.startsWith('v') ? r.tag_name : `v${r.tag_name}`;
-  return { version, date: r.published_at.slice(0, 10) };
+  if (!best) throw new Error('no published release with a vX.Y.Z tag');
+  return best.release;
 }
 
 async function load(): Promise<Release> {
@@ -34,9 +47,9 @@ async function load(): Promise<Release> {
     const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
     // CI passes GITHUB_TOKEN to avoid the unauthenticated rate limit; it is optional.
     if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-    const res = await fetch(LATEST_URL, { headers, signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) throw new Error(`${LATEST_URL}: HTTP ${res.status}`);
-    const fresh = normalizeRelease(await res.json());
+    const res = await fetch(RELEASES_URL, { headers, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`${RELEASES_URL}: HTTP ${res.status}`);
+    const fresh = pickRelease(await res.json());
     if (import.meta.env.PROD) {
       try {
         const text = JSON.stringify(fresh, null, 2) + '\n';

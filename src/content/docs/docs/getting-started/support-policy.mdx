@@ -3,11 +3,14 @@ title: Support Policy
 description: Which Artifact Keeper versions receive fixes, how often releases ship, and how to report a security issue.
 ---
 
+import { release } from '../../../../data/site';
+
 {/*
   Sources (checked 2026-11-02):
   - Supported versions: upstream SECURITY.md
     (gh api repos/artifact-keeper/artifact-keeper/contents/SECURITY.md)
-  - Release cadence and current release: gh release list -R artifact-keeper/artifact-keeper -L 40
+  - Release cadence: gh release list -R artifact-keeper/artifact-keeper -L 40
+  - Current release: read at build time (src/data/release.ts)
   MDX does not allow <!-- --> HTML comments, so this is an MDX comment.
 */}
 
@@ -19,7 +22,7 @@ Only the latest release is supported. Upstream's [SECURITY.md](https://github.co
 | Latest release tag | Yes |
 | Older releases | No |
 
-The current release is **v1.11.10** (2026-10-29). Fixes, including security fixes, ship as new releases on the latest line; older lines do not receive backports. Keep your instance on the latest release.
+The current release is **{release.version}** ({release.date}). Fixes, including security fixes, ship as new releases on the latest line; older lines do not receive backports. Keep your instance on the latest release.
 
 ## Cadence
 
