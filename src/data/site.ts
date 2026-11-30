@@ -1,7 +1,11 @@
 // Site-wide constants for the landing pages (/, /cloud/, /privacy/).
+import { latestRelease } from './release';
 
-/** Release shown in the hero eyebrow, the proof row, the footer and the OG image. */
-export const release = { version: 'v1.11.10', date: '2026-10-29' };
+/**
+ * Release shown in the hero eyebrow, the proof row, the footer and the OG image.
+ * Fetched at build time from the latest GitHub release (src/data/release.ts); do not edit by hand.
+ */
+export const release = latestRelease;
 
 /**
  * The release that ships the documented but unreleased features. Pages mark them with
