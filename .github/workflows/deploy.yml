@@ -38,6 +38,9 @@ jobs:
 
       - name: Build site
         run: npm run build
+        env:
+          # Read-only token for the latest-release lookup (src/data/release.ts).
+          GITHUB_TOKEN: ${{ github.token }}
 
       # Internal links only: --offline skips every http(s) URL, so external
       # flakiness cannot fail the build. --index-files makes /dir/ links
