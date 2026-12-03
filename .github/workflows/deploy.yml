@@ -22,9 +22,9 @@ concurrency:
 
 jobs:
   build:
-    # PR builds run on GitHub-hosted runners so fork PRs never execute on the
-    # self-hosted fleet; pushes to main keep using ak-ci-runners.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'ak-ci-runners' }}
+    # GitHub-hosted: the site needs no self-hosted resources, and jobs queued
+    # for ak-ci-runners were never picked up for this repo (#196).
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
 
@@ -62,7 +62,7 @@ jobs:
   deploy:
     needs: build
     if: github.event_name != 'pull_request'
-    runs-on: ak-ci-runners
+    runs-on: ubuntu-latest
     permissions:
       pages: write
       id-token: write
