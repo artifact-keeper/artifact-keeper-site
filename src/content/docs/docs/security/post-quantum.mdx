@@ -1,0 +1,196 @@
+---
+title: "Post-Quantum Cryptography (PQC)"
+description: "Post-quantum cryptography in Artifact Keeper: which connections use hybrid ML-KEM (X25519MLKEM768) key exchange, which package-manager clients and upstream registries support it, and how to check your own deployment."
+head:
+  - tag: meta
+    attrs:
+      name: keywords
+      content: "post-quantum cryptography, PQC, post-quantum TLS, ML-KEM, FIPS 203, X25519MLKEM768, hybrid key exchange, harvest now decrypt later, quantum-safe, package manager"
+---
+
+Starting with **Artifact Keeper 1.13.0**, the backend offers hybrid post-quantum key exchange on its outbound TLS connections. This page shows where post-quantum cryptography (PQC) protects your traffic today, where it does not yet, and what to upgrade to close the gaps.
+
+:::note
+Post-quantum key exchange ships in Artifact Keeper 1.13.0, which is not released yet. Version 1.12.x and earlier use classical key exchange only.
+:::
+
+## The short version
+
+- **Algorithm:** X25519MLKEM768, a hybrid of classical X25519 and **ML-KEM-768** (NIST FIPS 203). The session keys stay secret as long as either half holds. It protects recorded traffic against later decryption by a quantum computer ("harvest now, decrypt later").
+- **What it covers:** the *key exchange* in TLS 1.3, which keeps traffic confidential. Certificates and signatures (RSA, ECDSA, Ed25519) are still classical everywhere. ML-DSA and SLH-DSA post-quantum signatures are not used yet.
+- **Both ends must support it.** When one side does not, the same handshake falls back to classical X25519 with no extra round trip and no error. Turning PQC on never breaks an older client or upstream.
+- **Your clients and your ingress decide inbound.** Artifact Keeper serves plain HTTP behind your ingress or load balancer, so the client leg is only post-quantum if both the ingress and the package-manager client support it.
+
+## Where you stand: the full path
+
+Each arrow is a separate TLS connection with its own key exchange. Green is hybrid post-quantum by default in 1.13.0, amber depends on your setup, and red is classical.
+
+```mermaid
+flowchart LR
+    C["Package manager client<br/>pip, npm, docker, maven ..."]
+    I["Your ingress / load balancer<br/>Caddy, nginx, ingress-nginx"]
+    AK["Artifact Keeper backend 1.13.0"]
+    U["Upstream registries<br/>PyPI, Maven Central, crates.io ..."]
+    S["Object storage<br/>S3, Azure, GCS"]
+    R["Redis, sigstore/TUF"]
+    P["Peers, webhooks, SSO,<br/>OpenSearch, LDAP, SMTP"]
+    DB["PostgreSQL"]
+
+    C -- "depends on the client's TLS library" --> I
+    I -- "plain HTTP inside your network" --> AK
+    AK -- "hybrid PQ (OpenSSL 3.5)" --> U
+    AK -- "hybrid PQ (OpenSSL 3.5)" --> S
+    AK -- "hybrid PQ (aws-lc-rs)" --> R
+    AK -- "hybrid PQ (OpenSSL 3.5)" --> P
+    AK -- "classical in 1.13.0" --> DB
+
+    classDef pq fill:#d1fae5,stroke:#047857,color:#064e3b
+    classDef maybe fill:#fef3c7,stroke:#b45309,color:#78350f
+    classDef classic fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
+    class AK,U,S,R,P pq
+    class C,I maybe
+    class DB classic
+```
+
+| Connection | Post-quantum in 1.13.0? | What decides it |
+|---|---|---|
+| Client to your ingress | **Depends** | The client's TLS library (see the [client table](#package-manager-clients)) and your ingress configuration |
+| Backend to upstream registries, object storage, peers, webhooks, SSO, OpenSearch, LDAP, SMTP | **Yes**, offered first on the UBI image | The image's OpenSSL 3.5 and its `OPENSSL_CONF`. The upstream must also support it (see the [upstream table](#upstream-registries)) |
+| Backend to Redis and sigstore/TUF | **Yes, by default** | The rustls provider: `aws-lc-rs` with X25519MLKEM768 first |
+| Backend to PostgreSQL | **No** | The database driver uses a provider with no ML-KEM. Keep the database on a private network |
+| UBI image on a FIPS-enabled host | **No** on the OpenSSL paths | The RHEL FIPS provider has no ML-KEM yet, so these paths use P-256 and P-384 |
+
+## Package-manager clients
+
+Whether a client negotiates hybrid post-quantum key exchange depends on its **TLS library**, not on the package manager itself. Measured on 2026-12-03 against a server that accepts only X25519MLKEM768:
+
+```mermaid
+flowchart TD
+    Q{"Which TLS library does<br/>your client use?"}
+    Q --> O["OpenSSL"]
+    Q --> G["Go crypto/tls<br/>docker, helm, crane, skopeo, go"]
+    Q --> J["Java JSSE<br/>Maven, Gradle, sbt"]
+    Q --> T["GnuTLS<br/>apt on Debian 12, wget"]
+    O --> O35{"OpenSSL 3.5 or later?"}
+    O35 -- "Yes" --> Y1["Post-quantum"]
+    O35 -- "No (3.0, 3.2)" --> N1["Classical"]
+    G --> G124{"Built with Go 1.24 or later?"}
+    G124 -- "Yes" --> Y2["Post-quantum"]
+    G124 -- "No" --> N2["Classical"]
+    J --> J27["JDK 27 early access only;<br/>every released JDK is classical"]
+    T --> N3["Classical"]
+
+    classDef pq fill:#d1fae5,stroke:#047857,color:#064e3b
+    classDef classic fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
+    classDef maybe fill:#fef3c7,stroke:#b45309,color:#78350f
+    class Y1,Y2 pq
+    class N1,N2,N3 classic
+    class J27 maybe
+```
+
+| Ecosystem | Post-quantum from | Still classical |
+|---|---|---|
+| pip | Python built on OpenSSL 3.5+ (for example `python:3.14-trixie`) | bookworm-based Python images (OpenSSL 3.0) |
+| conda, mamba | current miniforge (conda-forge OpenSSL 3.6) | miniforge 24.3 (OpenSSL 3.2) |
+| npm, yarn | Node 22 and 24 (bundled OpenSSL 3.5) | Node 20 |
+| Maven, Gradle, sbt | JDK 27 early access only | every released JDK, 17 through 26 |
+| cargo | Rust 1.89+ (vendored OpenSSL 3.5+) | Rust 1.88 and older |
+| go, helm, docker, crane, skopeo | Go 1.24+ builds (helm 4, Docker Engine 29) | Go 1.23 and older (for example helm 3.12) |
+| NuGet (.NET) | images with system OpenSSL 3.5+ (Alpine) | SDK 8 and 10 default images (Debian 12, Ubuntu 24.04) |
+| apt | Debian 13 | Debian 12 (GnuTLS) |
+| dnf | EL10, Fedora; EL9 after `update-crypto-policies --set DEFAULT:PQ` | EL9 under the DEFAULT crypto policy |
+| gem, composer, curl | OpenSSL 3.5+ builds (Debian 13, Alpine 3.24) | OpenSSL 3.0 builds |
+| wget | none tested | Debian 12 and 13 (GnuTLS) |
+
+**Rule of thumb:** OpenSSL 3.0 distributions (Debian 12, and the default Ubuntu 22.04 and 24.04 images) and every released JDK are classical today. Upgrading the client's base image is usually all it takes. Java has no generally available option until JDK 27.
+
+Clients that are classical keep working. They negotiate X25519 with an ingress that offers both groups.
+
+## Upstream registries
+
+When Artifact Keeper proxies an upstream, the backend is the TLS client. Probed on 2026-12-03:
+
+| Negotiates X25519MLKEM768 | Classical only (falls back to X25519) |
+|---|---|
+| PyPI (`pypi.org`, `files.pythonhosted.org`) | Docker Hub (registry and blob CDN) |
+| Maven Central | `ghcr.io` API (its blob CDN is post-quantum) |
+| crates.io | `quay.io` API (its blob CDN is post-quantum) |
+| Go module proxy and checksum database | `registry.npmjs.org` |
+| NuGet | `plugins.gradle.org` |
+| conda (`conda.anaconda.org`, `repo.anaconda.com`) | `mcr.microsoft.com` |
+| RubyGems | `github.com` |
+| Debian, Fedora, the Red Hat CDN | |
+| Terraform registry, HashiCorp releases | |
+| Helm charts, `registry.k8s.io` | |
+| Packagist | |
+| `gcr.io`, Artifact Registry, ECR Public | |
+
+The classical-only upstreams cost nothing extra: the backend offers both groups and the upstream picks X25519.
+
+## Inbound: configure your ingress
+
+Artifact Keeper does not terminate client TLS. Your ingress or load balancer does, so hybrid key exchange on that leg is its configuration:
+
+- **Caddy** (built with Go 1.24+) offers X25519MLKEM768 by default. Verified with Caddy 2.11.9.
+- **Traefik and other Go-based proxies** built with Go 1.24+ offer it by default, unless the configuration sets an explicit curve list that leaves it out.
+- **nginx** linked against OpenSSL 3.5+ offers it by default. Verified with nginx 1.31.10 (Debian 13 and Alpine). To set the order explicitly:
+
+  ```nginx
+  ssl_protocols   TLSv1.3 TLSv1.2;
+  ssl_ecdh_curve  X25519MLKEM768:X25519:prime256v1:secp384r1;
+  ```
+
+  nginx refuses to start with that line on an older OpenSSL. Upgrade OpenSSL rather than dropping the group.
+- **ingress-nginx** controller v1.15.1 bundles OpenSSL 3.5 and offers it by default.
+- **Cloud load balancers** depend on the provider's TLS policy. Check their documentation for X25519MLKEM768.
+
+Hybrid key exchange needs TLS 1.3. TLS 1.2 clients get a classical group.
+
+## Check your own deployment
+
+**Your ingress.** Connect with OpenSSL 3.5 or later, offering only the hybrid group. The handshake fails if the ingress does not support it:
+
+```sh
+openssl s_client -connect registry.example.com:443 -groups X25519MLKEM768 </dev/null 2>/dev/null \
+  | grep -i 'negotiated\|group'
+```
+
+**The backend.** `GET /health` includes a `crypto` block with one entry per outbound TLS path, showing the groups the running process actually offers:
+
+```json
+"crypto": {
+  "rustls":     { "library": "aws-lc-rs", "post_quantum": true,  "used_by": ["redis", "sigstore/TUF"] },
+  "native_tls": { "library": "OpenSSL",   "post_quantum": true,  "used_by": ["outbound HTTP", "object storage", "OpenSearch", "LDAP", "SMTP"] },
+  "postgres":   { "library": "ring",      "post_quantum": false, "used_by": ["postgres (sqlx)"] }
+}
+```
+
+The rustls provider and its groups are also exported as the `ak_tls_crypto_provider_info` metric, for dashboards and alerts.
+
+**One outbound connection.** The `tls-probe` subcommand makes one HTTPS request through the same client the backend uses for upstreams:
+
+```sh
+artifact-keeper tls-probe --ca-file ca.pem https://upstream.example.com/
+```
+
+Point it at a server that accepts only X25519MLKEM768. Exit code 0 means the backend offered the hybrid group.
+
+**Windows and macOS binaries** use the operating system's TLS stack (SChannel, Security.framework), and what they offer depends on the OS version. Run `tls-probe` on the machine itself before relying on post-quantum key exchange there.
+
+## Turning it off
+
+Each setting takes effect on restart, with no rebuild:
+
+| Setting | Effect |
+|---|---|
+| `AK_TLS_PQ=off` | Keeps the `aws-lc-rs` provider with classical groups only (Redis, sigstore/TUF) |
+| `AK_TLS_PROVIDER=ring` | Returns to the pre-1.13.0 provider, classical (Redis, sigstore/TUF) |
+| `OPENSSL_CONF=/etc/pki/tls/openssl.cnf` | UBI image: returns the OpenSSL paths to the stock RHEL DEFAULT policy, classical |
+
+The hybrid key share makes the TLS ClientHello about 1.2 KB larger, so it can span two TCP segments. If an old middlebox between the backend and an upstream mishandles that, these settings are the rollback.
+
+## Known gaps in 1.13.0
+
+- **PostgreSQL is classical.** If the database link crosses a network you do not control, protect it at the network layer (a private network, or a VPN or service mesh that offers hybrid key exchange).
+- **FIPS-enabled hosts** use classical groups on the OpenSSL paths until the RHEL FIPS provider adds ML-KEM.
+- **Signatures and certificates** are classical everywhere: TLS certificates, JWTs, webhook and plugin signatures, sigstore. Hybrid key exchange protects the confidentiality of traffic in transit. Data at rest uses symmetric encryption and is not affected by key exchange.
