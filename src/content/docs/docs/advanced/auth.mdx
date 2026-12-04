@@ -3,6 +3,8 @@ title: "Authentication & RBAC"
 description: "JWT-based authentication, role-based access control, and SSO integration"
 ---
 
+import ComingIn from '../../../../components/ComingIn.astro';
+
 Artifact Keeper provides comprehensive authentication and authorization features to secure your artifact registry.
 
 ## Authentication Methods
@@ -237,9 +239,11 @@ Map OIDC claims to user attributes:
 ```bash
 OIDC_USERNAME_CLAIM=preferred_username
 OIDC_EMAIL_CLAIM=email
-OIDC_NAME_CLAIM=name
+OIDC_DISPLAY_NAME_CLAIM=name
 OIDC_GROUPS_CLAIM=groups
 ```
+
+`OIDC_DISPLAY_NAME_CLAIM` is new in 1.13.0. For a provider managed through the admin API, the same setting is `display_name_claim` in its `attribute_mapping`. When the claim is unset, or the token does not carry it, the display name comes from `name`, then from `given_name` and `family_name`. The display name is refreshed from the token on every login. Before 1.13.0 it was always read from `name`.
 
 ### Bootstrap Settings
 
@@ -250,6 +254,56 @@ OIDC_MAP_GROUPS_TO_GROUPS=false  # Reflect OIDC group claims as local groups (de
 OIDC_AUTO_CREATE_USERS=true      # Auto-provision users on first OIDC login (default: true)
 OIDC_PKCE_ENABLED=true           # Enable PKCE (S256) on the authorization request (default: true)
 ```
+
+### Signing Out of the OIDC Provider
+
+<ComingIn version="1.13.0" inline />
+
+Signing out of Artifact Keeper ends the Artifact Keeper session only. If the user's session at the OIDC provider is still open, the next "Sign in with SSO" signs them straight back in without a prompt. An OIDC provider can opt in to [OpenID Connect RP-Initiated Logout](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), so that signing out also ends the session at the provider.
+
+It is off by default and set per provider, in the provider's `attribute_mapping`, through the admin API (`POST /api/v1/admin/sso/oidc` or `PUT /api/v1/admin/sso/oidc/{id}`). There is no environment variable for it.
+
+| Key | Meaning |
+|-----|---------|
+| `rp_initiated_logout` | `true` turns it on. Must be a boolean. |
+| `post_logout_redirect_uri` | Optional. Where the provider sends the browser after signing out. Register it with the provider. Must be an absolute `http` or `https` URL without credentials or a fragment, otherwise the request is refused with `400`. |
+
+```bash
+curl -X PUT https://registry.example.com/api/v1/admin/sso/oidc/$PROVIDER_ID \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "attribute_mapping": {
+      "rp_initiated_logout": true,
+      "post_logout_redirect_uri": "https://registry.example.com/login"
+    }
+  }'
+```
+
+`attribute_mapping` in a `PUT` is merged into the stored mapping, so other keys are kept. Set a key to `null` to remove it.
+
+How it works:
+
+1. A browser sign-in through such a provider keeps the login's ID token in an `HttpOnly` cookie that is sent only to the logout endpoint. Any other completed sign-in in that browser removes it.
+2. `POST /api/v1/auth/logout` ends the local session as before. When the browser holds that cookie for the signed-in user's own provider, and the provider's discovery document has an `end_session_endpoint`, the response carries the URL to send the browser to:
+
+   ```json
+   {
+     "end_session_url": "https://idp.example.com/logout?client_id=artifact-keeper&id_token_hint=eyJ...&post_logout_redirect_uri=https%3A%2F%2Fregistry.example.com%2Flogin"
+   }
+   ```
+
+   Otherwise the response body is `{}`. This also works when the access token has already expired, so an idle user's sign-out still reaches the provider.
+3. The web UI sends the browser to `end_session_url` after signing out locally. Other clients that want the same behaviour should do the same.
+
+`post_logout_redirect_uri` is only ever taken from the provider configuration, never from the request. It is included only when its origin is this instance's external URL, the origin of the provider's `redirect_uri`, or one of `CORS_ORIGINS`. Otherwise it is left out, a warning is logged, and the provider shows its own signed-out page. A failure to reach the provider's discovery document is logged and never fails the logout.
+
+Limits:
+
+- **OIDC users who also enrolled Artifact Keeper two-factor authentication (TOTP) get a local logout only.** Their provider session stays open after logout.
+- An ID token larger than 3800 bytes is not kept in a cookie, so that session's logout stays local.
+- The CLI and other clients that sign out with a bearer token only never reach the provider.
+- SAML Single Logout is not supported.
 
 ## SAML 2.0 SSO
 
