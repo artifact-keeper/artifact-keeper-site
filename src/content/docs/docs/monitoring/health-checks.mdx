@@ -179,7 +179,7 @@ curl -s http://localhost:8080/health | jq .
 }
 ```
 
-The `db_pool` block (and the `commit`/`dirty` build fields) shown above appear only when `EXPOSE_DETAILED_HEALTH=true`. With the default off, the response is limited to `status`, `version`, and `checks`, plus the `crypto` block described below.
+The `db_pool` block (and the `commit`/`dirty` build fields) shown above appear only when `EXPOSE_DETAILED_HEALTH=true`. With the default off, the response is limited to `status`, `version`, `demo_mode` and `checks` (plus `skipped_storage_backends` when any backend is skipped), and the `crypto` block described below.
 
 ### TLS key exchange (`crypto`)
 
