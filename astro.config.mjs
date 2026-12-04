@@ -100,6 +100,7 @@ export default defineConfig({
             { label: 'CVE Blast Radius', slug: 'docs/security/blast-radius' },
             { label: 'Artifact Signing', slug: 'docs/security/signing' },
             { label: 'Container Hardening', slug: 'docs/security/container-hardening' },
+            { label: 'Post-Quantum Cryptography', slug: 'docs/security/post-quantum' },
             { label: 'Security Testing', slug: 'docs/security/red-team' },
           ],
         },
