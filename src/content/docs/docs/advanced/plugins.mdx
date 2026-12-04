@@ -323,17 +323,37 @@ curl https://registry.example.com/api/v1/plugins \
 ### System-wide settings
 
 ```bash
-# Enable plugin system
+# Plugin system (on unless set to false or 0)
 PLUGINS_ENABLED=true
 
-# Plugin storage path
-PLUGINS_PATH=/var/lib/artifact-keeper/plugins
+# Local directory for plugin modules (default ./plugins)
+PLUGINS_DIR=/var/lib/artifact-keeper/plugins
 
-# Default resource limits (can be overridden per plugin in plugin.toml)
-PLUGIN_MAX_MEMORY_MB=256
-PLUGIN_MAX_CPU_MS=5000
-PLUGIN_MAX_EXECUTION_TIME_MS=30000
+# Plugin signatures: required by default, verified against this Ed25519 key
+PLUGINS_REQUIRE_SIGNED=true
+PLUGINS_TRUSTED_PUBKEY=<base64-encoded Ed25519 public key>
 ```
+
+Resource limits are set per plugin in `plugin.toml` (see [Plugin crashes or times out](#plugin-crashes-or-times-out)). See the [environment variable reference](/docs/reference/environment/#plugins) for details.
+
+### Running several replicas
+
+<ComingIn version="1.13.0" inline />
+
+From 1.13.0 a plugin works the same whichever replica it was installed through.
+
+- **The module is stored in the database.** Installing or reloading a plugin stores its WASM module in the database, checked by SHA-256 every time it is loaded. `PLUGINS_DIR` is only a local cache: a replica uses its file while the hash still matches, and otherwise loads the stored copy and rewrites the file. Each replica can have its own `PLUGINS_DIR`, and it does not need to survive a restart.
+- **Every replica follows a change.** Install, enable, disable, reload and uninstall notify every replica, which then loads or unloads plugins to match. Each replica also checks at startup and every 5 minutes, so a missed notification still converges.
+- **A replica that cannot load a plugin does not change its status.** It logs `Could not load plugin on this replica` with the reason and increments the `ak_plugin_load_failures_total` metric (label `plugin`). The plugin's status is shared, so it is left as it is: another replica may load the plugin fine. Before 1.13.0, a replica without the plugin's file set it to `error` for every replica.
+
+**Upgrading from 1.12.x.** Plugins installed before 1.13.0 have no stored module yet, and a replica does not load a plugin without one. At its next start, each replica stores the module of each such plugin from its own file, but only when the file is under that replica's `PLUGINS_DIR`, is a valid WASM component and passes the install signature policy (`PLUGINS_REQUIRE_SIGNED`, `PLUGINS_TRUSTED_PUBKEY`). A stored module is never replaced by a file. So restart the replica that installed the plugins first, or any replica that shares its `PLUGINS_DIR`. A plugin that an earlier version set to `error` stays `error` until you enable it again once its module is stored:
+
+```bash
+curl -X POST https://registry.example.com/api/v1/plugins/{id}/enable \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+An unsigned plugin installed earlier must be reinstalled from a signed package when `PLUGINS_REQUIRE_SIGNED` is on.
 
 ## Troubleshooting
 
