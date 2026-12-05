@@ -5,8 +5,9 @@
 //   <ComingIn inline />                       "Coming in 1.12.0" badge next to a mention
 //   <ComingIn inline feature="Agent Plugins" />  "Includes Agent Plugins, coming in 1.12.0" next to a count
 //
-// Every notice hides itself once `release` in src/data/site.ts reaches `version`, so bumping the
-// release there is enough to ship the docs. Then remove the usages: `grep -rn ComingIn src`.
+// Every notice hides itself once the latest GitHub release (`release` in src/data/site.ts, fetched
+// at build time) reaches `version`, so publishing the release ships the docs on the next deploy.
+// Then remove the usages: `grep -rn ComingIn src`.
 import { Aside, Badge } from '@astrojs/starlight/components';
 import { isReleased, nextRelease } from '../data/site';
 
