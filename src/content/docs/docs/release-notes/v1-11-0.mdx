@@ -1,6 +1,6 @@
 ---
 title: v1.11.x
-description: Internal visibility, pacman and Bazel repositories, assignable lifecycle policies, scan-on-proxy for more formats, private conda channels, quotas on every publish, and eleven releases of security and correctness fixes
+description: Internal visibility, pacman and Bazel repositories, assignable lifecycle policies, scan-on-proxy for more formats, private conda channels, quotas on every publish, and fifteen releases of security and correctness fixes
 ---
 
 The 1.11 line is a large release: about 340 changelog entries in 1.11.0 alone. It adds hosted Arch Linux (pacman) and Bazel module repositories, a third repository visibility (`internal`), lifecycle policies assigned to chosen repositories, scan-on-proxy for Maven, Gradle, sbt, NuGet, Cargo and conda, private conda channels that pixi and rattler can use end to end, Ed25519-signed webhooks, Kubernetes ServiceAccount image pulls, and storage quotas enforced on every native publish. Ten patch releases followed, mostly security hardening, replication fixes and conda work. The latest patch is **1.11.10**, and it is the version to deploy.
@@ -21,7 +21,7 @@ The 1.11 line is a large release: about 340 changelog entries in 1.11.0 alone. I
 
 ### Migrations (1.11.0)
 
-Upgrading from 1.10.2 runs 58 migrations (222 to 289, less unused numbers and 235/237, which shipped in 1.10.2); from 1.10.0 or 1.10.1, 60. Every 1.11 patch keeps the schema at **289**. The ones to plan for:
+Upgrading from 1.10.2 runs 58 migrations (222 to 289, less unused numbers and 235/237, which shipped in 1.10.2); from 1.10.0 or 1.10.1, 60. 1.11.1 to 1.11.11 keep the schema at **289**; 1.11.12 adds 330, 1.11.13 adds 339, and 1.11.14 adds 350 and 380 (see **Patches**). The ones to plan for:
 
 - **228** backfills `artifacts.origin` in resumable batches outside a transaction; its time grows with the number of artifacts ([#4050](https://github.com/artifact-keeper/artifact-keeper/issues/4050)). 227 to 230 are the rest of the origin work (230 builds an index `CONCURRENTLY`; see below).
 - **268** creates `oci_manifests`; a background task at boot backfills it from storage. Nothing reads it yet, but a 1.10.x replica writes no rows for its pushes, which is another reason to stop old replicas ([#4433](https://github.com/artifact-keeper/artifact-keeper/issues/4433)).
@@ -142,6 +142,35 @@ These were reproduced on 1.10.2 and tracked in [#4593](https://github.com/artifa
 
 ## Patches
 
+### 1.11.14 (2026-11-17)
+
+Read the [1.11.14 upgrade notes](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.14) before upgrading if you configure more than one OIDC, SAML or LDAP provider of the same type, sign in from automation with the password of a TOTP-enrolled account, treat `507` as "over quota", verify the legacy `X-Webhook-Signature` header, or run behind an environment HTTP proxy. The same changes are in 1.12.
+
+- **Sign-in hardening.** A federated account is bound to the identity provider that created it ([#5483](https://github.com/artifact-keeper/artifact-keeper/issues/5483)), a password alone no longer gets past TOTP or the SSO-only login policy ([#5484](https://github.com/artifact-keeper/artifact-keeper/issues/5484)), CI token exchange and OIDC sign-in require `iss` and `aud` ([#5482](https://github.com/artifact-keeper/artifact-keeper/issues/5482)), every password check has a login budget ([#5485](https://github.com/artifact-keeper/artifact-keeper/issues/5485)), and Basic and OCI credentials that carry an API token are checked as tokens first ([#5640](https://github.com/artifact-keeper/artifact-keeper/issues/5640), [#5683](https://github.com/artifact-keeper/artifact-keeper/issues/5683)).
+- **Quotas.** Repository and project quota refusals answer `403 QUOTA_EXCEEDED` instead of `507` and are checked before the body is read. Instance-wide storage and monthly transfer quotas are new and off by default ([#5912](https://github.com/artifact-keeper/artifact-keeper/issues/5912)).
+- **Storage outages** answer `503` within seconds instead of hanging, and full storage answers `507` ([#5649](https://github.com/artifact-keeper/artifact-keeper/issues/5649), [#5650](https://github.com/artifact-keeper/artifact-keeper/issues/5650)). Credential settings can be read from `<NAME>_FILE` secret mounts ([#4142](https://github.com/artifact-keeper/artifact-keeper/issues/4142)).
+- **Migrations 350 and 380**: 350 binds federated accounts to their provider, 380 adds the shared transfer-quota counter. The line moves from migration 339 to 380.
+
+### 1.11.13 (2026-11-10)
+
+- **The proxy under load.** A client that gives up on a cold fetch no longer cancels it, so the cache still fills ([#5220](https://github.com/artifact-keeper/artifact-keeper/issues/5220)); proxy load can no longer exhaust the main database pool ([#5475](https://github.com/artifact-keeper/artifact-keeper/issues/5475)); an anonymous pull during a database outage gets a retryable `503` instead of `401` ([#5476](https://github.com/artifact-keeper/artifact-keeper/issues/5476)); a path held under a Package Age Policy can be released as soon as its `409` is sent ([#5223](https://github.com/artifact-keeper/artifact-keeper/issues/5223)).
+- **The backend image uses jemalloc** ([#5130](https://github.com/artifact-keeper/artifact-keeper/issues/5130)), so memory no longer grows with each burst of proxy downloads until the container is OOM-killed.
+- **Scans with long version strings are stored** instead of losing every finding ([#5534](https://github.com/artifact-keeper/artifact-keeper/issues/5534), migration 339). The line moves from migration 330 to 339.
+- **Images:** the bundled `grype` and `buildctl` and the scanner adapter's `trivy` move to fixed Go dependencies, so the published images scan at zero HIGH and CRITICAL findings ([#5565](https://github.com/artifact-keeper/artifact-keeper/issues/5565), [#5571](https://github.com/artifact-keeper/artifact-keeper/issues/5571)). The scanner adapter moves to 1.5.3.
+
+### 1.11.12 (2026-11-06)
+
+- **Security:** zip 9.1.2 for [GHSA-m665-v7pm-7grj](https://github.com/advisories/GHSA-m665-v7pm-7grj) (critical, [#5440](https://github.com/artifact-keeper/artifact-keeper/issues/5440)); the event stream and the peer and transfer reads are scoped to the caller ([#5393](https://github.com/artifact-keeper/artifact-keeper/issues/5393)); a refused Azure signature no longer puts the source SAS into error messages ([#5181](https://github.com/artifact-keeper/artifact-keeper/issues/5181)); repository create applies the quarantine settings instead of dropping them ([#5324](https://github.com/artifact-keeper/artifact-keeper/issues/5324)).
+- **Format clients that failed outright:** Hugging Face `snapshot_download` against hosted repositories and through Remotes ([#5280](https://github.com/artifact-keeper/artifact-keeper/issues/5280), [#5321](https://github.com/artifact-keeper/artifact-keeper/issues/5321), [#5322](https://github.com/artifact-keeper/artifact-keeper/issues/5322), [#5323](https://github.com/artifact-keeper/artifact-keeper/issues/5323)), `puppet module install` ([#5229](https://github.com/artifact-keeper/artifact-keeper/issues/5229)), Alpine `APKINDEX` identity and provider priority ([#5254](https://github.com/artifact-keeper/artifact-keeper/issues/5254), [#5320](https://github.com/artifact-keeper/artifact-keeper/issues/5320)), Cargo renamed dependencies ([#5227](https://github.com/artifact-keeper/artifact-keeper/issues/5227)), RPM source packages ([#5278](https://github.com/artifact-keeper/artifact-keeper/issues/5278)), Helm upstream indexes with unversioned dependencies ([#5277](https://github.com/artifact-keeper/artifact-keeper/issues/5277)) and npm scoped tarballs with an encoded slash ([#5221](https://github.com/artifact-keeper/artifact-keeper/issues/5221)).
+- **Full backups work on filesystem storage again** ([#5053](https://github.com/artifact-keeper/artifact-keeper/issues/5053)).
+- **Peers:** creating a peer subscription or sync policy with `replication_mode: pull` answers `400` ([#5293](https://github.com/artifact-keeper/artifact-keeper/issues/5293), migration 330, which makes `push` the default). Existing `pull` rows are logged at startup and reported inactive. The line moves from migration 289 to 330.
+
+### 1.11.11 (2026-11-03)
+
+- **SSO and CI OIDC requests send a User-Agent and report the identity provider's HTTP status** ([#5036](https://github.com/artifact-keeper/artifact-keeper/issues/5036)), so an OIDC login behind a web application firewall no longer fails with an invalid JSON error. The npm version route resolves dist-tags such as `latest` ([#5063](https://github.com/artifact-keeper/artifact-keeper/issues/5063)).
+- **What a Remote or an inspect route may reach:** IP-literal upstream destinations are checked against the outbound address policy in every egress routing mode ([#5095](https://github.com/artifact-keeper/artifact-keeper/issues/5095)); OCI scan-on-proxy withholds a manifest it cannot classify under `fail_closed` ([#5097](https://github.com/artifact-keeper/artifact-keeper/issues/5097)); image inspect resolves a digest, its config and its provenance only within the requested repository and image ([#5096](https://github.com/artifact-keeper/artifact-keeper/issues/5096), [#5111](https://github.com/artifact-keeper/artifact-keeper/issues/5111)).
+- **Dependencies:** libz-sys 1.1.31 (RUSTSEC-2026-0418), wasmtime 36.0.20 and pulldown-cmark 0.13.6 (RUSTSEC-2026-0424, RUSTSEC-2026-0433) ([#5107](https://github.com/artifact-keeper/artifact-keeper/issues/5107), [#5162](https://github.com/artifact-keeper/artifact-keeper/issues/5162)). Google Cloud Storage error messages no longer carry the request URL ([#5093](https://github.com/artifact-keeper/artifact-keeper/issues/5093)). No migrations.
+
 ### 1.11.10 (2026-10-29)
 
 - **The PyPI age gate's last-known-good substitute goes through the scan-on-proxy gate** ([#5075](https://github.com/artifact-keeper/artifact-keeper/issues/5075)). A substitute version can now be refused (`403`), withheld (`423`) or served `pending`, as a direct download would be.
@@ -248,4 +277,4 @@ These were reproduced on 1.10.2 and tracked in [#4593](https://github.com/artifa
 
 ---
 
-Full changelogs: [v1.11.0 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.0) and [v1.11.10 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.10). See [Support Policy](/docs/getting-started/support-policy/) for the version-support matrix.
+Full changelogs: [v1.11.0 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.0) and [v1.11.14 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.14). See [Support Policy](/docs/getting-started/support-policy/) for the version-support matrix.

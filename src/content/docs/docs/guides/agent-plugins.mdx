@@ -3,11 +3,7 @@ title: "Agent Plugins Guide"
 description: "Host Claude Code, Cursor, Codex and GitHub Copilot plugin bundles in an Agent Plugins repository and install them from a generated marketplace"
 ---
 
-import ComingIn from '../../../../components/ComingIn.astro';
-
-<ComingIn>
-  The `ak agent plugins` commands on this page (`publish`, `install`, `list`, `update`, `uninstall`, `search`, `delete`) come with the 1.12.0 `ak` CLI.
-</ComingIn>
+Agent Plugins repositories need Artifact Keeper 1.12.0 or later. The `ak agent plugins` commands on this page (`publish`, `install`, `list`, `update`, `uninstall`, `search`, `delete`) need the 1.12.0 or later `ak` CLI.
 
 An Agent Plugins repository stores AI coding-agent plugin bundles as versioned zips and generates the marketplace documents that the agents and the `ak` CLI read. You publish a plugin once, and every supported agent installs it from the same repository:
 
@@ -324,7 +320,7 @@ ak agent plugins search deploy --repo plugins --harness codex
 
 ## Remote repositories
 
-<ComingIn inline /> A Remote Agent Plugins repository proxies and caches a hosted Agent Plugins repository on **another Artifact Keeper**: a site behind a one-way link, a lab enclave or a regional cache serves the central instance's plugins, with the same SHA-256 on every instance, without republishing them. It does not proxy a GitHub-hosted marketplace or any other marketplace format.
+A Remote Agent Plugins repository proxies and caches a hosted Agent Plugins repository on **another Artifact Keeper**: a site behind a one-way link, a lab enclave or a regional cache serves the central instance's plugins, with the same SHA-256 on every instance, without republishing them. It does not proxy a GitHub-hosted marketplace or any other marketplace format.
 
 Create it with `"repo_type": "remote"` and the central repository's base URL as `upstream_url`:
 

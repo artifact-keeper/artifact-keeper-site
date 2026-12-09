@@ -4,22 +4,26 @@ description: Which Artifact Keeper versions receive fixes, how often releases sh
 ---
 
 {/*
-  Sources (checked 2026-11-02):
+  Sources (checked 2026-12-08):
   - Supported versions: upstream SECURITY.md
     (gh api repos/artifact-keeper/artifact-keeper/contents/SECURITY.md)
+  - Maintenance window for the previous minor line: decision D3 in
+    artifact-keeper#6183, enforced by artifact-keeper#6179 (which adds it to
+    RELEASING.md and SECURITY.md)
   - Release cadence and current release: gh release list -R artifact-keeper/artifact-keeper -L 40
   MDX does not allow <!-- --> HTML comments, so this is an MDX comment.
 */}
 
-Only the latest release is supported. Upstream's [SECURITY.md](https://github.com/artifact-keeper/artifact-keeper/blob/main/SECURITY.md) lists:
+The latest release line is supported. When a new minor release ships, the previous minor line gets security fixes and severe (S1/S2) bug fixes only, with no new features, for 30 days; then it reaches end of life. This is decision D3 of the release-engineering plan ([artifact-keeper#6183](https://github.com/artifact-keeper/artifact-keeper/issues/6183)), and [artifact-keeper#6179](https://github.com/artifact-keeper/artifact-keeper/issues/6179) is adding it to the backend's release process and to [SECURITY.md](https://github.com/artifact-keeper/artifact-keeper/blob/main/SECURITY.md), which will carry the exact end-of-life date. Until then, SECURITY.md lists only `main` and the latest release tag as supported.
 
 | Version | Supported |
 |---------|-----------|
 | `main` (development) | Yes |
-| Latest release tag | Yes |
-| Older releases | No |
+| 1.13.x (latest release) | Yes |
+| 1.12.x | Security and S1/S2 fixes only, for 30 days after 1.13.0 was published on 2026-12-08 (through 2027-01-07) |
+| 1.11.x and older | No |
 
-The current release is **v1.11.10** (2026-10-29). Fixes, including security fixes, ship as new releases on the latest line; older lines do not receive backports. Keep your instance on the latest release.
+The current release is **v1.13.0** (2026-12-08). The current 1.12 patch is **v1.12.6** (2026-12-08), which fixes [GHSA-rx87-r8rh-f9wf](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-rx87-r8rh-f9wf); 1.13.0 includes the same fix. Fixes land on the latest line first and are backported only inside the window above. Keep your instance on the latest release, and plan the move from 1.12.x to 1.13.x before the window ends: see the [v1.13.x release notes](/docs/release-notes/v1-13-0/) for the upgrade notes.
 
 ## Cadence
 

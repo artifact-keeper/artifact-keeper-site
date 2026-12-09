@@ -3,8 +3,6 @@ title: "Quickstart Installer"
 description: "One-command setup for Artifact Keeper using the automated installer script"
 ---
 
-import ComingIn from '../../../../components/ComingIn.astro';
-
 The quickstart installer detects your container runtime, generates secure credentials, downloads the compose file, and starts the full stack with a single command.
 
 ## Usage
@@ -47,7 +45,7 @@ The installer brings up the full stack:
 
 | Service | Description |
 |---------|-------------|
-| **Backend** | Rust API server with 39 native format handlers <ComingIn inline feature="Agent Plugins and MCP Registry" /> |
+| **Backend** | Rust API server with 39 native format handlers |
 | **Web UI** | Next.js frontend |
 | **Caddy** | Reverse proxy (HTTP + HTTPS with automatic TLS) |
 | **PostgreSQL 18** | Metadata storage |
@@ -85,7 +83,7 @@ curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/mai
 Install a specific version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/scripts/install.sh | AK_VERSION=1.11.10 bash
+curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/scripts/install.sh | AK_VERSION=1.13.0 bash
 ```
 
 Install in minimal mode (no scanners):
@@ -164,10 +162,12 @@ To upgrade to a newer version, update `ARTIFACT_KEEPER_VERSION` in the `.env` fi
 
 ```bash
 cd artifact-keeper
-# Edit .env: set ARTIFACT_KEEPER_VERSION=1.11.10
+# Edit .env: set ARTIFACT_KEEPER_VERSION=1.13.0
 docker compose pull
 docker compose up -d
 ```
+
+Backend 1.12 and later need web UI 1.12.0 or later. The web image follows `latest` unless you pinned `ARTIFACT_KEEPER_WEB_VERSION` in `.env`; if you did, set it to `1.12.1` or later in the same edit. Read the [release notes](/docs/release-notes/v1-13-0/) for the upgrade notes first.
 
 ### Uninstalling
 

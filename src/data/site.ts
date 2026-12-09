@@ -1,13 +1,13 @@
 // Site-wide constants for the landing pages (/, /cloud/, /privacy/).
 
 /** Release shown in the hero eyebrow, the proof row, the footer and the OG image. */
-export const release = { version: 'v1.11.10', date: '2026-10-29' };
+export const release = { version: 'v1.13.0', date: '2026-12-08' };
 
 /**
  * The release that ships the documented but unreleased features. Pages mark them with
  * <ComingIn /> (src/components/ComingIn.astro) and formats.ts gives them `since`.
  */
-export const nextRelease = '1.12.0';
+export const nextRelease = '1.14.0';
 
 const parts = (v: string) => v.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
 
