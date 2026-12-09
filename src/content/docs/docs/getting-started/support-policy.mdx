@@ -4,26 +4,31 @@ description: Which Artifact Keeper versions receive fixes, how often releases sh
 ---
 
 {/*
-  Sources (checked 2026-12-08):
+  Sources (checked 2026-12-09):
   - Supported versions: upstream SECURITY.md
     (gh api repos/artifact-keeper/artifact-keeper/contents/SECURITY.md)
-  - Maintenance window for the previous minor line: decision D3 in
-    artifact-keeper#6183, enforced by artifact-keeper#6179 (which adds it to
-    RELEASING.md and SECURITY.md)
+  - Supported lines: artifact-keeper#6951 (three newest minor lines, no time
+    limit), which replaced the 30-day window from D3 in artifact-keeper#6183
   - Release cadence and current release: gh release list -R artifact-keeper/artifact-keeper -L 40
   MDX does not allow <!-- --> HTML comments, so this is an MDX comment.
 */}
 
-The latest release line is supported. When a new minor release ships, the previous minor line gets security fixes and severe (S1/S2) bug fixes only, with no new features, for 30 days; then it reaches end of life. This is decision D3 of the release-engineering plan ([artifact-keeper#6183](https://github.com/artifact-keeper/artifact-keeper/issues/6183)), and [artifact-keeper#6179](https://github.com/artifact-keeper/artifact-keeper/issues/6179) is adding it to the backend's release process and to [SECURITY.md](https://github.com/artifact-keeper/artifact-keeper/blob/main/SECURITY.md), which will carry the exact end-of-life date. Until then, SECURITY.md lists only `main` and the latest release tag as supported.
+Artifact Keeper supports the **three newest minor release lines**. When a new minor version ships, the oldest of the three reaches end of life. There is no time limit inside that window. The policy is set in [artifact-keeper#6951](https://github.com/artifact-keeper/artifact-keeper/issues/6951) and stated in [SECURITY.md](https://github.com/artifact-keeper/artifact-keeper/blob/main/SECURITY.md).
 
 | Version | Supported |
 |---------|-----------|
 | `main` (development) | Yes |
-| 1.13.x (latest release) | Yes |
-| 1.12.x | Security and S1/S2 fixes only, for 30 days after 1.13.0 was published on 2026-12-08 (through 2027-01-07) |
-| 1.11.x and older | No |
+| 1.13.x (latest release) | Yes: every fix |
+| 1.12.x | Security fixes and severe (S1/S2) bug fixes |
+| 1.11.x | Security fixes and severe (S1/S2) bug fixes |
+| 1.10.x and older | No |
 
-The current release is **v1.13.0** (2026-12-08). The current 1.12 patch is **v1.12.6** (2026-12-08), which fixes [GHSA-rx87-r8rh-f9wf](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-rx87-r8rh-f9wf); 1.13.0 includes the same fix. Fixes land on the latest line first and are backported only inside the window above. Keep your instance on the latest release, and plan the move from 1.12.x to 1.13.x before the window ends: see the [v1.13.x release notes](/docs/release-notes/v1-13-0/) for the upgrade notes.
+- **Security fixes go to every supported line.** If a fix cannot be backported safely to an older line, its advisory says so and names the release that fixes it.
+- **Older lines never get new features.** Fixes ship only as new patch releases, so run the latest patch of your line.
+
+The current release is **v1.13.0** (2026-12-08). The latest patches are **v1.12.6** and **v1.11.14**.
+
+**Known gaps while backports land:** four advisories published with 1.13.0 ([GHSA-r9h6-3vp3-mpx9](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-r9h6-3vp3-mpx9), [GHSA-755g-4f83-vxj7](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-755g-4f83-vxj7), [GHSA-m5cg-2v6v-hf7w](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-m5cg-2v6v-hf7w) and [GHSA-cq62-w9h8-9q63](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-cq62-w9h8-9q63)) are fixed only in 1.13.0 so far; 1.12.7 will carry them. 1.11.x is also missing the fixes from 1.12.5 and 1.12.6. Until patches ship for your line, upgrading to 1.13.0 is the fix: see the [v1.13.x release notes](/docs/release-notes/v1-13-0/) for the upgrade notes.
 
 ## Cadence
 
