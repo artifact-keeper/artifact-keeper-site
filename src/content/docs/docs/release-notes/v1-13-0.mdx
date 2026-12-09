@@ -11,6 +11,22 @@ description: Load shedding and failure handling, rolling-deploy safe migrations,
 Four security fixes refuse requests that 1.12.x accepted, and several defaults change: the database admission gate, the upstream circuit breaker, `503` instead of `404` from Virtuals during a member outage, and retention passes that delete old health-log and metric rows on the first runs. **If you are upgrading from 1.12.4 or earlier, the 1.12.5 behaviour changes apply as well.** Read **Upgrading** first.
 :::
 
+## Post-quantum TLS
+
+**1.13.0 is the first release with post-quantum cryptography.** Outbound TLS 1.3 connections now offer the hybrid key exchange **X25519MLKEM768** (classical X25519 combined with ML-KEM-768, NIST FIPS 203) first. This protects traffic recorded today against decryption by a future quantum computer ("harvest now, decrypt later"). The session keys stay secret as long as either half holds.
+
+- **Covered by default:**
+  - connections from the UBI image's OpenSSL 3.5 to upstream registries, object storage, peers, webhooks, SSO, OpenSearch, LDAP and SMTP ([#6752](https://github.com/artifact-keeper/artifact-keeper/issues/6752));
+  - rustls connections to Redis (`rediss://`) and sigstore/TUF, which now use aws-lc-rs ([#6731](https://github.com/artifact-keeper/artifact-keeper/issues/6731)).
+- **No breakage:** when the other side does not support it, the same handshake falls back to classical X25519, with no extra round trip and no error.
+- **Not covered yet:**
+  - PostgreSQL connections, whose driver has no ML-KEM; keep the database on a private network.
+  - Certificates and signatures, which stay classical.
+  - The client leg, which is decided by your ingress and the package manager's TLS library.
+- **Check it:** `/health` reports the key exchange each outbound stack offers ([#6733](https://github.com/artifact-keeper/artifact-keeper/issues/6733)).
+- **Turn it off** if something misbehaves: `AK_TLS_PQ=off` (rustls), `AK_TLS_PROVIDER=ring` (the 1.12 provider), or point `OPENSSL_CONF` at the system default.
+- **Full picture:** the [Post-Quantum Cryptography page](/docs/security/post-quantum/) has which clients, ingresses and upstream registries support it.
+
 ## Upgrading
 
 ### Rolling upgrade and migrations
