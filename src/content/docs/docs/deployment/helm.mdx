@@ -44,6 +44,10 @@ The chart generates the JWT secret and the PostgreSQL password and keeps them ac
 This needs chart 1.9.53 or later, the first release with [artifact-keeper-iac#417](https://github.com/artifact-keeper/artifact-keeper-iac/pull/417). Older charts fail with `secrets.jwtSecret is required` until you add `--set secrets.jwtSecret=$(openssl rand -base64 48) --set postgres.auth.password=$(openssl rand -hex 16)`.
 :::
 
+:::note[Chart version and application version]
+Chart 1.9.54, the current chart, still deploys backend 1.11.10, web UI 1.11.2 and scanner adapter 1.5.2 by default (`appVersion` 1.11.10); a chart release for 1.13.0 is in progress. To run the current release with it, set `--set backend.image.tag=1.13.0 --set web.image.tag=1.12.1 --set scannerAdapter.image.tag=1.7.3`. Backend 1.12 and later need web UI 1.12.0 or later, so change the tags together. Read the [1.13.0 upgrade notes](/docs/release-notes/v1-13-0/) first, and coming from 1.11.x the [1.12.x upgrade notes](/docs/release-notes/v1-12-0/) too.
+:::
+
 :::caution[Argo CD and helm template]
 These tools render without access to the cluster, so each render generates new values, and a new PostgreSQL password stops matching the existing database. Set `secrets.jwtSecret` and `postgres.auth.password`, or use `secrets.existingSecret`. See [Generated credentials](https://github.com/artifact-keeper/artifact-keeper-iac/tree/main/charts/artifact-keeper#generated-credentials) in the chart README.
 :::
@@ -166,8 +170,6 @@ Search is handled by a top-level `opensearch:` values block. The chart ships an 
 | `opensearch.persistence.size` | Storage size | `20Gi` |
 | `opensearch.auth.username` | Admin username | `admin` |
 | `opensearch.auth.existingSecret` | Use existing K8s secret for the admin password | `""` |
-
-The chart change that introduces this top-level block is landing in a companion PR to `artifact-keeper-iac`. Until that chart version is released, stick with the previous values schema.
 
 ### Ingress
 
