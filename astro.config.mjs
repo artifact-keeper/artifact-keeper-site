@@ -44,6 +44,7 @@ export default defineConfig({
             { label: 'Installation', slug: 'docs/getting-started/installation' },
             { label: 'Configuration', slug: 'docs/getting-started/configuration' },
             { label: 'Support Policy', slug: 'docs/getting-started/support-policy' },
+            { label: 'Should I Upgrade?', link: '/should-i-upgrade/' },
           ],
         },
         {
