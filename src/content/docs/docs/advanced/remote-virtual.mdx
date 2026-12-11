@@ -109,6 +109,29 @@ will actually apply (`86400` seconds = 24 hours).
 
 Remote repositories are **read-only**. Attempts to upload or publish to a remote repository return `405 Method Not Allowed`. This prevents accidentally pushing packages to a proxy mirror.
 
+### Generic Remotes: forwarding query parameters
+
+<ComingIn version="1.13.0" inline />
+
+By default a Generic Remote fetches its upstream with the path alone and caches the result under the path, so the client's query string is dropped. Some upstreams answer differently by query: `https://go.dev/dl/` is an HTML page, while `https://go.dev/dl/?mode=json` is the JSON release index. To proxy such an upstream, name the query parameters the Remote forwards in `generic_forwarded_query_params`, on create or with a `PATCH`:
+
+```bash
+curl -X PATCH http://localhost:8080/api/v1/repositories/go-dl-remote \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"generic_forwarded_query_params": ["mode", "include"]}'
+```
+
+With this setting, `dl/` and `dl/?mode=json` are fetched and cached as separate entries.
+
+- **Only the named parameters are forwarded.** Every other parameter in the client's query is dropped, so cache busters cannot multiply the cache. Names match exactly and case-sensitively (`mode` does not forward `Mode`).
+- **Forwarded parameters are part of the cache key.** They are sorted by name, so the key does not depend on the client's order. Each distinct value of a named parameter is its own upstream fetch and cache entry, so list only parameters with a small, fixed set of values.
+- **Credentials are never forwarded.** `version`, `ticket`, `token`, `access_token`, `sig`, `signature`, `api_key`, `apikey`, `key`, `auth`, `password`, `sv`, `se`, `sp`, and any name starting with `X-Amz-` or `X-Goog-` are refused in the list (`400`) and never sent upstream.
+- **Limits.** At most 16 names, each 1 to 64 characters of letters, digits, `.`, `_` and `-`. A forwarded query longer than 512 bytes is refused with `400`.
+- **Generic Remotes only.** Setting the list on any other repository is refused with `400`. The repository's details return the list on a Generic Remote (empty when not set). An empty list turns forwarding off again.
+
+With no list set nothing changes: no query is forwarded. Downloads through a Virtual repository do not forward the query to a Generic Remote member.
+
 ## Creating a Virtual Repository
 
 A virtual repository aggregates multiple repositories (local and/or remote) behind a single URL. When a client requests a package, Artifact Keeper searches each member repository in priority order and returns the first match.

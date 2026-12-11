@@ -3,9 +3,11 @@ title: "Age-Gate Quarantine"
 description: "Delay newly published upstream packages until they've aged past a configurable threshold"
 ---
 
+import ComingIn from '../../../../components/ComingIn.astro';
+
 The age gate blocks upstream package versions from being downloaded through a proxy repository until they've existed for a minimum number of days. It targets a specific threat: a freshly compromised or malicious upstream release (a hijacked maintainer account, a supply-chain injection into a popular package) is most dangerous in the first hours or days after publication, before the community or the upstream registry has had a chance to notice and pull it. Delaying young versions gives that detection window a chance to work before your organization's build pipelines ever touch the package.
 
-This is a proxy-side control, distinct from [package curation](/docs/security/curation)'s rule-based evaluation of a staging catalog: the age gate applies directly to the live proxy download and metadata-listing paths for npm, PyPI, and Go module proxy repositories, with no staging step in between.
+This is a proxy-side control, distinct from [package curation](/docs/security/curation)'s rule-based evaluation of a staging catalog: the age gate applies directly to the live proxy download and metadata-listing paths of the proxy repositories listed under [Gated Formats](#gated-formats), with no staging step in between.
 
 ## Gated Formats
 
@@ -14,8 +16,12 @@ The age gate is enforced for:
 | Format | `upstream_publish_time` | `first_seen` |
 |--------|:---:|:---:|
 | npm (and Yarn/pnpm, which speak the npm registry protocol) | Yes | Yes |
-| PyPI (and Poetry, which speaks the PyPI protocol) | Yes | Yes |
+| PyPI (and Poetry and Jupyter, which use the PyPI protocol) | Yes | Yes |
 | Go module proxy | No | Yes |
+| Maven and Gradle | Yes | Yes |
+| Cargo | Yes | No |
+| VS Code extensions | Yes | Yes |
+| MCP Registry | No | Yes |
 
 Any other format has no age-gate support today; the repository configuration endpoint rejects an attempt to enable it.
 
@@ -141,6 +147,16 @@ curl -X POST "https://artifacts.example.com/api/v1/admin/age-gate/reviews/$REVIE
 A version that meets the age threshold is served immediately from its timestamp, whether or not its review row has been formally flipped to `approved`. A background sweep runs every 5 minutes and does the corresponding bookkeeping: it finds every `pending` review whose recorded basis has now aged past its repository's threshold (matched under the repository's *current* policy identity, so a stale basis from before a mode switch or upstream repoint is never auto-approved) and flips it to `approved` with `reviewed_by: null`, distinguishing it from a manual decision.
 
 That distinction matters because an automatic approval is never sticky: it's re-derived on every access. If an admin later raises `min_age_days`, switches modes, or repoints the upstream, a previously auto-approved version that no longer meets the recomputed threshold is voided back to `pending` and blocks again. A **manual** approval, by contrast, holds under the current policy identity even if the threshold is later raised, unless the identity itself changes (a mode switch or repoint), in which case it's also reset. A rejection always blocks regardless of age or policy changes, until explicitly reopened.
+
+## Maven Versions a Listing Has Not Dated
+
+<ComingIn version="1.13.0" inline />
+
+In `upstream_publish_time` mode, a Maven version's publish time is read from its POM. Filtering a `maven-metadata.xml` dates only a limited number of versions per request, and a checksum request (`maven-metadata.xml.sha1`, `.md5`) dates none. Before 1.13.0 every version a request did not get to was recorded as a pending review with no publish time. For a group with hundreds of versions this filled the review queue with versions that are months old.
+
+From 1.13.0 such versions are still left out of that listing, but no review is recorded for them. A later listing dates them, and a download of the version dates it from its own POM and is refused with a review when it is too young. A version whose POM was read but carries no `Last-Modified` date is still withheld and reviewed.
+
+**Existing reviews are not cleaned up.** Pending reviews recorded this way by earlier releases stay in the queue: the auto-approval sweep only approves a review that has a publish time. A download of an old version approves its pending review automatically. To clear the rest, list the repository's pending reviews (see [Listing and Inspecting Reviews](#listing-and-inspecting-reviews)), pick those with `"upstream_published_at": null`, and approve each one. There is no bulk endpoint, so script the loop. An approval lists the version even when it is young, so check the publish date upstream before approving, as you would for any review.
 
 ## See Also
 
