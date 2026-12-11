@@ -1,0 +1,291 @@
+---
+// /should-i-upgrade/: answers "should I upgrade, to what, and what could bite me?" from the version
+// the reader runs. The logic is src/lib/upgrade-advice.ts (tested by scripts/test-upgrade-advice.mjs);
+// the data is src/data/upgrade-snapshot.json, built by scripts/build-upgrade-data.mjs before every build.
+// Everything runs in the browser and the page makes no network calls: nothing selected leaves it.
+// Without JS the page shows the support table and a link to the support policy.
+import LandingLayout from '../layouts/LandingLayout.astro';
+import Navbar from '../components/landing/Navbar.astro';
+import Footer from '../components/landing/Footer.astro';
+import SupportTable from '../components/SupportTable.astro';
+import snapshot from '../data/upgrade-snapshot.json';
+import { allFormats } from '../data/formats';
+import { supportedLines, supportedLinesText } from '../data/support';
+import { FEATURES, cmpV, lineOf, lines, type Snapshot } from '../lib/upgrade-advice';
+
+const snap = snapshot as Snapshot;
+const allLines = lines(snap);
+const groups = allLines.map((line, i) => ({
+  label: i === 0 ? `${line} (newest)` : i < supportedLines ? `${line} (supported)` : `${line} (unsupported)`,
+  versions: snap.versions.filter((x) => lineOf(x.v) === line).sort((a, b) => cmpV(b.v, a.v)),
+}));
+
+const COMMON = ['maven', 'npm', 'pypi', 'docker', 'nuget', 'helm', 'cargo', 'go', 'conda_native', 'generic'];
+const common = COMMON.map((k) => allFormats.find((f) => f.key === k)!).filter(Boolean);
+const more = allFormats.filter((f) => !COMMON.includes(f.key)).sort((a, b) => a.name.localeCompare(b.name));
+const formatNames = Object.fromEntries(allFormats.map((f) => [f.key, f.name]));
+
+const asOf = snap.generatedAt.slice(0, 10);
+const asOfText = `Data as of ${asOf}${snap.source === 'snapshot' ? ' (saved copy: GitHub was unreachable at build time)' : ''}.`;
+---
+
+<LandingLayout
+  title="Should I upgrade? | Artifact Keeper"
+  description="Pick the Artifact Keeper version you run. Get a verdict, the target version, the risk of staying and of upgrading, the upgrade notes that may affect you and the steps for your install."
+>
+  <Navbar solid current="/should-i-upgrade/" />
+  <main id="top">
+    <section class="band sub" id="upgrade" aria-labelledby="up-h1">
+      <div class="wrap">
+        <div class="chap-head">
+          <span class="eyebrow"><span class="pip"></span>Upgrade</span>
+          <p class="kicker">Should I upgrade?</p>
+          <h1 class="h2" id="up-h1">Know what an upgrade will touch before you start it.</h1>
+          <p class="lead">Pick the version you run. You get a verdict, a target, what could bite you and the steps for your install. <strong>It all runs in your browser: nothing you choose is sent anywhere.</strong></p>
+        </div>
+
+        <div class="up-app" id="up-app" data-formats={JSON.stringify(formatNames)} hidden>
+          <form class="up-form card" id="up-form" aria-label="Your installation">
+            <div class="up-field">
+              <label for="up-version">Server version <span class="up-req">required</span></label>
+              <select id="up-version" name="v" aria-describedby="up-version-help up-helm-help" required>
+                <option value="">Choose a version</option>
+                <option value="unknown">I don't know</option>
+                {groups.map((g) => (
+                  <optgroup label={g.label}>
+                    {g.versions.map((x) => <option value={x.v}>{x.v}{x.tagOnly ? ' (tag, no GitHub release)' : ''}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+              <p class="up-help" id="up-version-help">In the web UI, look under the Artifact Keeper logo at the top left: it reads Web x.y.z / Server x.y.z. Use the Server number. Or run <code>curl -s https://YOUR-HOST/health | jq -r .version</code> (no login needed).</p>
+              <p class="up-help" id="up-helm-help"><code>helm list</code> shows the chart's appVersion, not an image tag you override in your values.</p>
+            </div>
+
+            <fieldset class="up-field">
+              <legend>How it's installed</legend>
+              <div class="up-seg">
+                <label><input type="radio" name="i" value="helm" /> Helm</label>
+                <label><input type="radio" name="i" value="compose" /> Docker Compose</label>
+                <label><input type="radio" name="i" value="binary" /> Binary or Windows</label>
+                <label><input type="radio" name="i" value="unsure" /> Not sure</label>
+              </div>
+            </fieldset>
+
+            <fieldset class="up-field">
+              <legend>Replicas</legend>
+              <div class="up-seg">
+                <label><input type="radio" name="r" value="one" /> One</label>
+                <label><input type="radio" name="r" value="many" /> Several (rolling deploys)</label>
+              </div>
+            </fieldset>
+
+            <fieldset class="up-field">
+              <legend>Formats you serve</legend>
+              <p class="up-help" id="up-fmt-help">Leave blank to see every note.</p>
+              <div class="up-chips" aria-describedby="up-fmt-help">
+                {common.map((f) => <label class="up-chip"><input type="checkbox" name="f" value={f.key} /> {f.name}</label>)}
+              </div>
+              <details class="up-more">
+                <summary>More formats</summary>
+                <div class="up-chips">
+                  {more.map((f) => <label class="up-chip"><input type="checkbox" name="f" value={f.key} /> {f.name}</label>)}
+                </div>
+              </details>
+            </fieldset>
+
+            <fieldset class="up-field">
+              <legend>Also true for you <span class="up-opt">optional</span></legend>
+              <div class="up-checks">
+                {FEATURES.map((x) => <label><input type="checkbox" name="x" value={x.key} /> {x.label}</label>)}
+              </div>
+            </fieldset>
+
+            <div class="up-actions">
+              <button class="btn btn-ghost" type="button" id="up-copy"><span>Copy link</span></button>
+              <button class="btn btn-ghost" type="reset" id="up-reset">Reset</button>
+            </div>
+            <p class="up-help">The link carries your selections in its query string. The page reads them in your browser.</p>
+          </form>
+
+          <div class="up-out" id="up-out" aria-live="polite" aria-atomic="false">
+            <p class="up-empty">Choose your server version to see the answer.</p>
+          </div>
+        </div>
+
+        <section class="up-static" aria-labelledby="up-sup-h">
+          <h2 id="up-sup-h">Supported versions</h2>
+          <p>The {supportedLinesText} newest minor lines are supported, with no time limit. The newest gets every fix; the older ones get security fixes and severe (S1/S2) bug fixes. Run the latest patch of your line, and move to the newest line when you can.</p>
+          <SupportTable variant="landing" />
+          <p class="small up-asof">{asOfText} Read the <a href="/docs/getting-started/support-policy/">support policy</a>.</p>
+        </section>
+
+        <nav class="readmore" aria-label="Upgrade guides">
+          <span>Read the guides</span>
+          <ul>
+            <li><a href="/docs/release-notes/v1-13-0/#upgrading">Upgrading to 1.13</a></li>
+            <li><a href="/docs/release-notes/v1-12-0/#upgrading">Upgrading to 1.12</a></li>
+            <li><a href="/docs/deployment/helm/">Helm</a></li>
+            <li><a href="/docs/deployment/docker/">Docker Compose</a></li>
+            <li><a href="/docs/deployment/windows/">Windows</a></li>
+            <li><a href="/docs/advanced/backup/">Backup and recovery</a></li>
+            <li><a href="/docs/reference/environment/">Environment variables</a></li>
+          </ul>
+        </nav>
+      </div>
+    </section>
+  </main>
+  <Footer />
+</LandingLayout>
+
+<script>
+  import snapshot from '../data/upgrade-snapshot.json';
+  import { helmChart, supportedLines, webUi } from '../data/support';
+  import { advise, type Advice, type Inputs, type Install, type Note, type Replicas, type Snapshot } from '../lib/upgrade-advice';
+  import { copyText } from '../scripts/copy';
+
+  const snap = snapshot as Snapshot;
+  const policy = { supportedLines, webUi, helmChart };
+  const app = document.getElementById('up-app') as HTMLElement;
+  const form = document.getElementById('up-form') as HTMLFormElement;
+  const out = document.getElementById('up-out') as HTMLElement;
+  const formatNames: Record<string, string> = JSON.parse(app.dataset.formats || '{}');
+  const FEATURE_NAMES: Record<string, string> = {
+    tokens: 'API tokens', remote: 'Remote or Virtual repositories', generic: 'Generic repositories', redis: 'Redis over TLS',
+    oss: 'Alibaba Cloud OSS', replicas: 'several replicas', helm: 'Helm', compose: 'Docker Compose', binary: 'binary or Windows',
+  };
+  const GH = 'https://github.com/artifact-keeper/artifact-keeper';
+  app.hidden = false;
+
+  // ---------- rendering: escaped text, with `code` and [links](/path/) only ----------
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+  function inline(s: string): string {
+    return s.split(/(`[^`]+`)/).map((part) => {
+      if (/^`[^`]+`$/.test(part)) return `<code>${esc(part.slice(1, -1))}</code>`;
+      return esc(part).replace(/\[([^\]]+)\]\((\/[^)\s]*|https:\/\/github\.com\/[^)\s]*)\)/g, (_m, t, h) => `<a href="${h}">${t}</a>`);
+    }).join('');
+  }
+  const refs = (n: Note) => (n.r ?? []).map((r) => `<a href="${GH}/issues/${r}">#${r}</a>`).join(' ');
+  const matchLabel = (m: string[]) => m.map((t) => (t.startsWith('f:') ? formatNames[t.slice(2)] ?? t.slice(2) : FEATURE_NAMES[t] ?? t));
+  const SECTION: Record<string, string> = { m: 'Migrations', b: 'Behaviour change', s: 'Settings', i: 'Image', k: 'Known issue' };
+
+  function noteItem(n: Note): string {
+    const tags = [
+      n.pinned ? '<span class="up-tag up-tag-always">Always applies</span>' : '',
+      n.a && !n.pinned ? '<span class="up-tag up-tag-act">Action required</span>' : '',
+      n.match ? `<span class="up-tag up-tag-may">May affect you: ${esc(matchLabel(n.match).join(', '))}</span>` : '',
+    ].join('');
+    return `<li><div class="up-note-meta"><span>${esc(n.v)} · ${SECTION[n.s] ?? 'Note'}</span>${tags}</div><p>${inline(n.t)}${n.r?.length ? ` <span class="up-refs">${refs(n)}</span>` : ''}</p></li>`;
+  }
+
+  function gauge(title: string, g: Advice['staying'], id: string): string {
+    const lv = g.level.toLowerCase();
+    return `<div class="up-gauge up-${lv}" role="group" aria-labelledby="${id}">
+      <h3 id="${id}">${title}</h3>
+      <div class="up-meter" aria-hidden="true"><i></i><i></i><i></i></div>
+      <p class="up-level">${g.level}</p>
+      <ul>${g.reasons.map((r) => `<li>${inline(r)}</li>`).join('')}</ul>
+    </div>`;
+  }
+
+  function render(a: Advice): string {
+    if (a.verdict.code === 'choose') return `<p class="up-empty">${esc(a.verdict.summary)}</p>`;
+    const v = a.verdict;
+    const advs = a.advisories.length
+      ? `<details class="up-advs"><summary>${a.advisories.length} published ${a.advisories.length === 1 ? 'advisory affects' : 'advisories affect'} ${esc(a.from ?? '')}</summary><ul>${a.advisories
+          .map((x) => `<li><span class="up-sev up-sev-${esc(x.sev)}">${esc(x.sev)}</span> <a href="${GH}/security/advisories/${esc(x.id)}">${esc(x.id)}</a> ${esc(x.sum)}</li>`)
+          .join('')}</ul></details>`
+      : '';
+    const t = a.target;
+    const target = `<div class="up-block up-target">
+        <h3>Target</h3>
+        <p class="up-ver">${esc(t.version)}${a.verdict.code === 'current' ? '' : ` <span class="small">released ${esc(t.date)}</span>`}</p>
+        ${t.minimum ? `<p>or at minimum <b>${esc(t.minimum)}</b>, the latest patch of your line.</p>` : ''}
+        ${t.minimumNote ? `<p class="small">${inline(t.minimumNote)}</p>` : ''}
+        ${advs}
+      </div>`;
+    if (v.code === 'current') {
+      return `<div class="up-block up-verdict up-v-${v.code}"><p class="up-v-label">${esc(v.label)}</p><p>${inline(v.summary)}</p></div>${target}
+        <div class="up-gauges">${gauge('Risk of staying', a.staying, 'up-g1')}${gauge('Risk of upgrading', a.upgrading, 'up-g2')}</div>`;
+    }
+    const top = a.bite.top.map(noteItem).join('');
+    const rest = a.bite.rest;
+    const byVersion = new Map<string, Note[]>();
+    for (const n of rest) byVersion.set(n.v, [...(byVersion.get(n.v) ?? []), n]);
+    const full = rest.length
+      ? `<details class="up-full"><summary>Full details: ${rest.length} more ${rest.length === 1 ? 'note' : 'notes'}</summary>${[...byVersion.entries()]
+          .reverse()
+          .map(([ver, ns]) => `<h4>${esc(ver)}</h4><ul class="up-notes">${ns.map(noteItem).join('')}</ul>`)
+          .join('')}${a.bite.hiddenOtherFormats ? `<p class="small">${a.bite.hiddenOtherFormats} notes about formats you did not select are left out.</p>` : ''}</details>`
+      : '';
+    return `
+      <div class="up-block up-verdict up-v-${v.code}"><p class="up-v-label">${esc(v.label)}</p><p>${inline(v.summary)}</p></div>
+      ${target}
+      <div class="up-gauges">${gauge('Risk of staying', a.staying, 'up-g1')}${gauge('Risk of upgrading', a.upgrading, 'up-g2')}</div>
+      <div class="up-block">
+        <h3>What could bite you</h3>
+        <p class="small">Matches come from keywords in the upgrade notes, so they say "may affect you": check the note before you act on it.</p>
+        ${top ? `<ul class="up-notes">${top}</ul>` : '<p>No upgrade notes for this hop.</p>'}
+        ${full}
+      </div>
+      <div class="up-block">
+        <h3>Steps</h3>
+        ${a.path.length ? `<h4>Upgrade path</h4><ol class="up-path">${a.path.map((p) => `<li${p.notTested ? ' class="up-untested"' : ''}>${p.notTested ? '<span class="up-tag up-tag-act">Not tested</span> ' : ''}${inline(p.text)}</li>`).join('')}</ol>` : ''}
+        <h4>Then</h4>
+        <ol class="up-steps">${a.steps.map((s) => `<li>${inline(s)}</li>`).join('')}</ol>
+      </div>
+      <p class="small up-asof">Data as of ${esc(snap.generatedAt.slice(0, 10))}${snap.source === 'snapshot' ? ' (saved copy)' : ''}. Releases, advisories and notes come from the artifact-keeper repository at build time.</p>`;
+  }
+
+  // ---------- state in the URL ----------
+  function read(): Inputs {
+    const fd = new FormData(form);
+    return {
+      version: String(fd.get('v') || ''),
+      install: String(fd.get('i') || '') as Install,
+      replicas: String(fd.get('r') || '') as Replicas,
+      formats: fd.getAll('f').map(String),
+      features: fd.getAll('x').map(String),
+    };
+  }
+  function toQuery(i: Inputs): string {
+    // Built by hand so the comma lists stay readable (URLSearchParams would write %2C).
+    const enc = (vals: string[]) => vals.map(encodeURIComponent).join(',');
+    const q: string[] = [];
+    if (i.version) q.push(`v=${enc([i.version])}`);
+    if (i.install) q.push(`i=${enc([i.install])}`);
+    if (i.replicas) q.push(`r=${enc([i.replicas])}`);
+    if (i.formats.length) q.push(`f=${enc(i.formats)}`);
+    if (i.features.length) q.push(`x=${enc(i.features)}`);
+    return q.length ? `?${q.join('&')}` : '';
+  }
+  function load() {
+    const q = new URLSearchParams(location.search);
+    const v = q.get('v');
+    const sel = form.elements.namedItem('v') as HTMLSelectElement;
+    if (v && [...sel.options].some((o) => o.value === v)) sel.value = v;
+    for (const name of ['i', 'r']) {
+      const val = q.get(name);
+      form.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`).forEach((el) => { el.checked = el.value === val; });
+    }
+    for (const name of ['f', 'x']) {
+      const vals = (q.get(name) || '').split(',').filter(Boolean);
+      form.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`).forEach((el) => { el.checked = vals.includes(el.value); });
+    }
+    const moreChecked = form.querySelector('.up-more input:checked');
+    if (moreChecked) (form.querySelector('.up-more') as HTMLDetailsElement).open = true;
+  }
+  function update() {
+    const i = read();
+    history.replaceState(null, '', `${location.pathname}${toQuery(i)}${location.hash}`);
+    out.innerHTML = render(advise(snap, policy, i));
+  }
+
+  load();
+  update();
+  form.addEventListener('change', update);
+  form.addEventListener('submit', (e) => e.preventDefault());
+  form.addEventListener('reset', () => setTimeout(update, 0));
+  document.getElementById('up-copy')?.addEventListener('click', (e) => {
+    copyText(`${location.origin}${location.pathname}${toQuery(read())}`, e.currentTarget as HTMLElement);
+  });
+</script>

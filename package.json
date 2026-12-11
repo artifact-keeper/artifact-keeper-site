@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
+    "prebuild": "node scripts/build-upgrade-data.mjs",
     "build": "astro build",
     "preview": "astro preview",
-    "land-mask": "node scripts/build-land-mask.mjs"
+    "land-mask": "node scripts/build-land-mask.mjs",
+    "upgrade-data": "node scripts/build-upgrade-data.mjs",
+    "test": "node --experimental-strip-types scripts/test-upgrade-advice.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.2.0",

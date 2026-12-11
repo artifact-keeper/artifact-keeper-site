@@ -785,3 +785,77 @@ article.legal a:hover{text-decoration-thickness:2px}
 .wl-error[hidden]{display:none}
 .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 .waitlist .wl-form{position:relative}
+
+/* ---------- /should-i-upgrade/ ---------- */
+.up-app{margin-top:clamp(32px,4vw,48px);display:grid;gap:20px;align-items:start}
+.up-app[hidden]{display:none}
+@media (min-width:1024px){.up-app{grid-template-columns:minmax(300px,.85fr) minmax(0,1.5fr)}.up-form{position:sticky;top:calc(var(--nav-h) + 16px)}}
+.up-form{display:grid;gap:22px;padding:22px}
+.up-field{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.up-field > label,.up-field > legend{font:600 15px var(--font-display);color:var(--ink);letter-spacing:-.01em;padding:0;margin-bottom:2px}
+.up-req,.up-opt{font:500 10.5px var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-left:6px}
+.up-help{font-size:13px;line-height:1.5;color:var(--muted)}
+.up-help code,.up-out code{font-size:.88em;background:var(--chip);border:1px solid var(--chip-line);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.up-form select{width:100%;height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line2);background:var(--bg);color:var(--ink);font:500 15px var(--font-body)}
+.up-seg,.up-chips{display:flex;flex-wrap:wrap;gap:8px}
+.up-seg label,.up-chip{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line2);font-size:14px;color:var(--ink2);cursor:pointer;background:transparent}
+.up-seg label:has(input:checked),.up-chip:has(input:checked){border-color:var(--accent-ink);background:var(--chip);color:var(--ink)}
+.up-seg input,.up-chip input,.up-checks input{accent-color:var(--accent)}
+.up-seg label:has(input:focus-visible),.up-chip:has(input:focus-visible){outline:2px solid var(--accent2);outline-offset:2px}
+.up-more summary{cursor:pointer;font:500 14px var(--font-body);color:var(--accent-ink);margin:4px 0 8px}
+.up-checks{display:grid;gap:8px}
+.up-checks label{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--ink2);cursor:pointer}
+.up-checks input{margin-top:4px}
+.up-actions{display:flex;flex-wrap:wrap;gap:10px}
+.up-actions .btn{height:40px;padding:0 16px;font-size:14px}
+.up-out{display:grid;gap:16px;min-width:0}
+.up-empty{padding:28px;border:1px dashed var(--line2);border-radius:var(--radius);color:var(--muted)}
+.up-block{padding:22px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);min-width:0}
+.up-block h3,.up-gauge h3{font-size:13px;font-family:var(--font-mono);font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--accent2);margin-bottom:10px}
+.up-block h4{font:600 15px var(--font-display);color:var(--ink);margin:16px 0 8px}
+.up-block p + p{margin-top:8px}
+.up-block a,.up-gauge a{color:var(--accent-ink)}
+.up-verdict{border-width:1px 1px 1px 4px}
+.up-v-label{font:700 clamp(1.6rem,1.2rem + 1.4vw,2.3rem)/1.1 var(--font-display);letter-spacing:-.025em;color:var(--ink);margin-bottom:6px}
+.up-v-upgrade-now,.up-v-find-version{border-left-color:var(--refuse)}
+.up-v-patch-now{border-left-color:var(--warn)}
+.up-v-recommended{border-left-color:var(--accent)}
+.up-v-current{border-left-color:var(--ok)}
+.up-ver{font:700 1.8rem/1.1 var(--font-display);letter-spacing:-.02em;color:var(--ink)}
+.up-ver .small{font-family:var(--font-body);font-weight:400;letter-spacing:0;margin-left:8px}
+.up-advs{margin-top:12px}
+.up-advs summary,.up-full summary{cursor:pointer;font:500 14px var(--font-body);color:var(--accent-ink)}
+.up-advs ul{margin:10px 0 0;padding-left:0;list-style:none;display:grid;gap:6px;font-size:13.5px;color:var(--ink2)}
+.up-sev{display:inline-block;min-width:64px;font:500 10.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;padding:2px 6px;border-radius:6px;border:1px solid var(--line2);text-align:center}
+.up-sev-critical,.up-sev-high{color:var(--refuse);border-color:var(--refuse)}
+.up-sev-medium,.up-sev-moderate{color:var(--warn);border-color:var(--warn)}
+.up-gauges{display:grid;gap:16px}
+@media (min-width:640px){.up-gauges{grid-template-columns:1fr 1fr}}
+.up-gauge{padding:20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);min-width:0}
+.up-meter{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.up-meter i{height:8px;border-radius:4px;background:var(--line)}
+.up-low .up-meter i:nth-child(1){background:var(--ok)}
+.up-medium .up-meter i:nth-child(-n+2){background:var(--warn)}
+.up-high .up-meter i{background:var(--refuse)}
+.up-level{font:700 1.3rem var(--font-display);margin-top:8px;color:var(--ink)}
+.up-gauge ul{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--ink2);display:grid;gap:4px}
+.up-notes{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:12px}
+.up-notes li{padding-top:12px;border-top:1px solid var(--line)}
+.up-notes li:first-child{border-top:0;padding-top:0}
+.up-notes p{font-size:14.5px;color:var(--ink2)}
+.up-note-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:4px;font:500 11.5px var(--font-mono);color:var(--muted)}
+.up-tag{font:500 10.5px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1px solid var(--line2);color:var(--muted)}
+.up-tag-act,.up-tag-always{color:var(--refuse);border-color:var(--refuse)}
+.up-tag-may{color:var(--accent-ink);border-color:var(--chip-line);background:var(--chip)}
+.up-refs{font-size:12.5px;white-space:nowrap}
+.up-full{margin-top:16px}
+.up-path,.up-steps{margin:0;padding-left:22px;display:grid;gap:8px;font-size:14.5px;color:var(--ink2)}
+.up-untested{color:var(--ink)}
+.up-asof{margin-top:4px}
+.up-static{margin-top:clamp(40px,5vw,64px);max-width:860px}
+.up-static h2{font-size:clamp(1.4rem,1.2rem + .8vw,1.9rem);letter-spacing:-.02em}
+.up-static > p{color:var(--muted);margin:10px 0 18px;max-width:700px}
+.up-static .up-asof{margin-top:12px}
+.up-static a{color:var(--accent-ink)}
+.up-tbl{table-layout:auto}
+.up-tbl td,.up-tbl tbody th,.up-tbl thead th:not(:first-child){width:auto}

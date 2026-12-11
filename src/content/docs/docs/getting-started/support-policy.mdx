@@ -3,6 +3,9 @@ title: Support Policy
 description: Which Artifact Keeper versions receive fixes, how often releases ship, and how to report a security issue.
 ---
 
+import SupportTable from '../../../../components/SupportTable.astro';
+import { supportedLinesText } from '../../../../data/support';
+
 {/*
   Sources (checked 2026-12-09):
   - Supported versions: upstream SECURITY.md
@@ -10,23 +13,19 @@ description: Which Artifact Keeper versions receive fixes, how often releases sh
   - Supported lines: artifact-keeper#6951 (three newest minor lines, no time
     limit), which replaced the 30-day window from D3 in artifact-keeper#6183
   - Release cadence and current release: gh release list -R artifact-keeper/artifact-keeper -L 40
+  - The table below derives from `supportedLines` in src/data/support.ts and the release
+    list read at build time (src/data/upgrade-snapshot.json).
   MDX does not allow <!-- --> HTML comments, so this is an MDX comment.
 */}
 
-Artifact Keeper supports the **three newest minor release lines**. When a new minor version ships, the oldest of the three reaches end of life. There is no time limit inside that window. The policy is set in [artifact-keeper#6951](https://github.com/artifact-keeper/artifact-keeper/issues/6951) and stated in [SECURITY.md](https://github.com/artifact-keeper/artifact-keeper/blob/main/SECURITY.md).
+Artifact Keeper supports the **{supportedLinesText} newest minor release lines**. When a new minor version ships, the oldest of them reaches end of life. There is no time limit inside that window. The policy is set in [artifact-keeper#6951](https://github.com/artifact-keeper/artifact-keeper/issues/6951) and stated in [SECURITY.md](https://github.com/artifact-keeper/artifact-keeper/blob/main/SECURITY.md).
 
-| Version | Supported |
-|---------|-----------|
-| `main` (development) | Yes |
-| 1.13.x (latest release) | Yes: every fix |
-| 1.12.x | Security fixes and severe (S1/S2) bug fixes |
-| 1.11.x | Security fixes and severe (S1/S2) bug fixes |
-| 1.10.x and older | No |
+<SupportTable />
 
 - **Security fixes go to every supported line.** If a fix cannot be backported safely to an older line, its advisory says so and names the release that fixes it.
 - **Older lines never get new features.** Fixes ship only as new patch releases, so run the latest patch of your line.
 
-The current release is **v1.13.0** (2026-12-08). The latest patches are **v1.12.6** and **v1.11.14**.
+The current release is **v1.13.0** (2026-12-08). The latest patch of each supported line is in the table above. To check whether your version needs an upgrade, and what the upgrade involves, use [Should I upgrade?](/should-i-upgrade/).
 
 **Known gaps while backports land:** four advisories published with 1.13.0 ([GHSA-r9h6-3vp3-mpx9](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-r9h6-3vp3-mpx9), [GHSA-755g-4f83-vxj7](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-755g-4f83-vxj7), [GHSA-m5cg-2v6v-hf7w](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-m5cg-2v6v-hf7w) and [GHSA-cq62-w9h8-9q63](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-cq62-w9h8-9q63)) are fixed only in 1.13.0 so far; 1.12.7 will carry them. 1.11.x is also missing the fixes from 1.12.5 and 1.12.6. Until patches ship for your line, upgrading to 1.13.0 is the fix: see the [v1.13.x release notes](/docs/release-notes/v1-13-0/) for the upgrade notes.
 
