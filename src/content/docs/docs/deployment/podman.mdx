@@ -89,7 +89,7 @@ podman volume export artifact-keeper_artifact_storage --output artifacts-backup.
 
 Artifact Keeper listens on port 30080 of the host, over plain HTTP. To use it on the host itself, or through the SSH tunnel above, you do not need to change the firewall.
 
-To let other machines connect, put a reverse proxy or load balancer with HTTPS in front, and let it forward to port 30080. Open only the HTTPS port of the proxy to your network, and keep 30080 and 30443 closed. Which firewall rules you need depends on your network, so check with the people who manage it. On a host without a firewall, both ports can already be reached from other machines.
+To let other machines connect, put a reverse proxy or load balancer with HTTPS in front, and let it forward to port 30080. Open only the HTTPS port of the proxy to your network. Keep 30443 closed. Keep 30080 closed too, or, if the proxy runs on another machine, open it to that machine only. Which firewall rules you need depends on your network, so check with the people who manage it. On a host without a firewall, both ports can already be reached from other machines. Also raise the upload limit of the proxy if it has one: see [Large uploads fail with 413](/docs/deployment/reverse-proxy/#large-uploads-fail-with-413).
 
 Then tell the backend its public address. Create `docker-compose.override.yml` next to the Compose file, and run `podman compose up -d`:
 
