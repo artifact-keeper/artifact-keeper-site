@@ -29,7 +29,7 @@ index = "sparse+http://localhost:8080/cargo/cargo-local/"
 default = "artifact-keeper"
 ```
 
-Replace `cargo-local` with your repository key. Keep the trailing slash, and do not add `index/`: Cargo reads `config.json` from this URL, and a URL that ends in `/index/` fails with `config.json not found in registry`.
+Replace `cargo-local` with your repository key. Keep the trailing slash, and do not add `index/`: Cargo reads `config.json` from this URL, and there is none under `/index/`, so Cargo cannot use the registry.
 
 Or configure without making it the default:
 
@@ -52,6 +52,21 @@ Or use environment variable:
 ```bash
 export CARGO_REGISTRIES_ARTIFACT_KEEPER_TOKEN="your-auth-token"
 ```
+
+New repositories are private by default. For a private repository, also turn on Cargo's token provider. Add this line to the `[registry]` table in `~/.cargo/config.toml`, or create the table if you do not have one:
+
+```toml
+[registry]
+global-credential-providers = ["cargo:token"]
+```
+
+In CI, you can set an environment variable instead:
+
+```bash
+export CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS="cargo:token"
+```
+
+Without the provider, `cargo fetch`, `cargo build` and `cargo publish` stop with `authenticated registries require a credential-provider to be configured`.
 
 ## Publishing Crates
 
