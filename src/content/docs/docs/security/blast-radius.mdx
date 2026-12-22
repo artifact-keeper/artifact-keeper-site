@@ -9,17 +9,17 @@ When a new CVE lands, the first question is "who is exposed?" Artifact Keeper's 
 
 Given a CVE id — or a single artifact — the report tells you:
 
-- **Which artifacts** carry the finding and have been downloaded.
+- **How many artifacts** carry the finding and have been downloaded.
 - **Which users and IPs** downloaded them (with per-downloader counts and first/last download times).
 - **How exposed** each affected repository is, via a per-repository access-scope classification.
 
 :::note
-This analysis reports who **downloaded** a vulnerable artifact. Full enumeration of every principal who *could* access it but has not downloaded it (expanding all roles and groups) is deferred to a follow-up phase; the per-repository `access_scope` gives you the exposure signal in the meantime.
+The report is built from stored scan findings. An artifact that was not scanned, or whose scan failed, does not appear, so an empty report does not prove that nobody is exposed.
 :::
 
 ## Endpoints
 
-Both endpoints are admin-only (download attribution is sensitive) and require an administrator bearer token; non-admin callers receive `403 Forbidden`.
+All endpoints are admin-only (download attribution is sensitive) and require an administrator bearer token. Other callers receive `403 Forbidden`, and so do administrator tokens restricted to certain repositories.
 
 ### Blast Radius for a CVE
 
@@ -27,7 +27,7 @@ Both endpoints are admin-only (download attribution is sensitive) and require an
 GET /api/v1/admin/security/cve/{cve_id}/blast-radius
 ```
 
-`cve_id` is matched exactly against the canonical id stored by the scanners (e.g. `CVE-2021-44228`).
+`cve_id` is matched exactly, including case, against the canonical id stored by the scanners (e.g. `CVE-2021-44228`).
 
 ```bash
 curl -H "Authorization: Bearer $ADMIN_TOKEN" \
@@ -40,11 +40,22 @@ curl -H "Authorization: Bearer $ADMIN_TOKEN" \
 GET /api/v1/admin/security/artifact/{artifact_id}/blast-radius
 ```
 
-Reports who downloaded one specific artifact, regardless of which CVE flagged it.
+Reports who downloaded one specific artifact, regardless of which CVE flagged it. An artifact without any scan finding gives an empty report.
+
+### Who Could Access It
+
+```bash
+GET /api/v1/admin/security/cve/{cve_id}/accessible-users?repository_id={repository_id}
+GET /api/v1/admin/security/artifact/{artifact_id}/accessible-users
+```
+
+These list users who can read the repository but have not downloaded the affected artifact. The CVE form requires `repository_id`. Both take `page` and `per_page`.
+
+The `exposure` field says whether there is a list: `enumerable` comes with `accessible_not_downloaded`, while `everyone` (public and internal repositories) and `effectively-everyone` (at least 90% of active users have access) come without one.
 
 ### Query Parameters
 
-Both endpoints accept the same optional filters, which scope the downloader analysis to a time window and paginate the downloaders list:
+Both blast-radius endpoints accept the same optional filters, which scope the downloader analysis to a time window and paginate the downloaders list:
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -87,16 +98,25 @@ Both endpoints accept the same optional filters, which scope the downloader anal
   ],
   "total_downloaders": 6,
   "page": 1,
-  "per_page": 20
+  "per_page": 20,
+  "proxy_exposure": {
+    "coverage": "included",
+    "affected_digest_count": 1,
+    "affected_repo_count": 1,
+    "download_count": 8,
+    "downloader_user_count": 2,
+    "anonymous_download_present": false
+  }
 }
 ```
 
 Notes on the shape:
 
-- `summary` counts are scoped to the requested download window. `anonymous_download_present` flags whether any download in the window was unauthenticated.
+- `summary` counts are scoped to the requested download window, including `affected_artifact_count` and `affected_repo_count`: they count only artifacts and repositories with a download in the window. `anonymous_download_present` flags whether any download in the window was unauthenticated.
 - `downloaders` collapses events per principal; the anonymous bucket appears as a single row with `user_id: null`. `username` is `null` for anonymous or deleted users. `total_downloaders` is the pagination total (the anonymous bucket counts as one).
 - `ip_addresses` is a **bounded sample** (up to 50 distinct IPs per downloader); `distinct_ip_count` remains the exact total.
-- `affected_repos` lists **every** repository holding an affected artifact — independent of the download window, so you see exposure even before the first pull. The list is bounded (up to 200 entries) while `summary.affected_repo_count` remains the true total.
+- `affected_repos` lists **every** repository holding an affected artifact — independent of the download window, so you see exposure even before the first pull. The list stops at 200 entries, and no field tells you that it was cut.
+- `proxy_exposure` counts downloads of affected files cached from an upstream by a remote repository. Those downloads are **only** counted here. They are not in `summary`, `affected_repos` or `downloaders`, so check this block even when the rest of the report is empty. In a report for one artifact, `coverage` is `not_applicable`.
 
 ## Exposure Classes
 
@@ -105,6 +125,7 @@ Each affected repository is classified by how widely it is reachable:
 | `access_scope` | Meaning |
 |----------------|---------|
 | `public` | Anyone, including anonymous clients, can read the repository. |
+| `internal` | Every signed-in user can read the repository. |
 | `restricted_acl` | Private, with at least one explicit ACL entry granting specific users or groups access. |
 | `restricted_roles` | Private with no repository ACL entries; access flows only through role assignments and admin rights. |
 
@@ -114,7 +135,7 @@ A public repository is, by definition, readable by an unbounded and unknowable p
 
 ## Admin Web UI
 
-Blast radius is surfaced in the admin security area of the web console. From a CVE finding you can open its blast-radius view to see the summary counts, the affected repositories with their exposure classes highlighted, and the paginated downloaders table with per-user IP samples. As with the API, the view is admin-only.
+The web UI has a **Blast Radius** page in the **Security** section. As with the API, the data is admin-only.
 
 ## See Also
 

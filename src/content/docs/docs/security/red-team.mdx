@@ -3,29 +3,40 @@ title: "Security Testing"
 description: "Red team security testing suite for validating Artifact Keeper hardening"
 ---
 
-Artifact Keeper includes a comprehensive red team testing suite with 15 automated security tests covering OWASP Top 10 vulnerabilities and enterprise security concerns.
+The [backend repository](https://github.com/artifact-keeper/artifact-keeper) includes a red team suite with 15 automated security tests, under `scripts/redteam/`.
+
+:::danger
+Do not run the suite against a production instance. It sends bursts of failed logins, uploads test data, creates a repository and probes for injection flaws. The login bursts use up rate limits.
+:::
 
 ## Running the Tests
 
+Run the suite from a checkout of the backend repository. The Compose test stack starts a disposable instance and a container with the tools the tests need:
+
 ```bash
 # Run all 15 tests
-./scripts/redteam/run-all.sh
+docker compose -f docker-compose.test.yml --profile redteam up \
+  --build --abort-on-container-exit
 
-# Run a specific test
-./scripts/redteam/run-all.sh --test 04-auth
+# Run one test, matched by part of its name
+docker compose -f docker-compose.test.yml --profile redteam run --rm redteam \
+  bash /scripts/run-all.sh --test cors
 
-# Filter by severity
-./scripts/redteam/run-all.sh --severity HIGH
+# Delete the test stack and its volumes
+docker compose -f docker-compose.test.yml --profile redteam down -v --remove-orphans
 ```
 
-The test suite expects a running Artifact Keeper instance (default: `http://backend:8080`). Configure the target via environment variables:
+The runner accepts a `--severity` option but ignores it. All selected tests always run.
 
-```bash
-REGISTRY_URL="http://localhost:8080"
-GRPC_URL="localhost:9090"
-ADMIN_USER="admin"
-ADMIN_PASS="admin123"
-```
+These environment variables set the target:
+
+| Variable | Default |
+|----------|---------|
+| `REGISTRY_URL` | `http://backend:8080` |
+| `GRPC_URL` | `backend:9090` |
+| `ADMIN_USER` | `admin` |
+| `ADMIN_PASS` | The test stack's admin password |
+| `RESULTS_DIR` | `/results` |
 
 ## Test Suite
 
@@ -35,13 +46,13 @@ ADMIN_PASS="admin123"
 | 02 | Security Headers | X-Frame-Options, CSP, HSTS, X-Content-Type-Options |
 | 03 | CORS Policy | Cross-origin resource sharing is properly restricted |
 | 04 | Auth Bypass | Protected endpoints enforce authentication; format-specific uploads require auth |
-| 05 | Default Credentials | No hardcoded or weak default admin credentials |
+| 05 | Default Credentials | Common default passwords, peer API keys and database and search service credentials are refused |
 | 06 | gRPC Unauth | gRPC service (port 9090) requires authentication |
-| 07 | OCI DoS | Resistance to denial-of-service via oversized OCI layer uploads |
-| 08 | Path Traversal | Artifact download cannot escape repository root (URL-encoded, Unicode, double-encoded variants) |
-| 09 | SQL Injection | Parameterized queries prevent injection in search and filter parameters |
-| 10 | Rate Limiting | Brute force and DoS protection on login and API endpoints |
-| 11 | WASM Plugin Security | Plugin sandboxing and capability restrictions |
+| 07 | OCI DoS | Whether an OCI layer upload has a size limit |
+| 08 | Path Traversal | Artifact download cannot escape repository root (plain, URL-encoded and double-encoded variants) |
+| 09 | SQL Injection | Injection attempts against the search and repository list parameters, including a `sqlmap` run |
+| 10 | Rate Limiting | Bursts of requests to the login and repository list endpoints are rate limited |
+| 11 | WASM Plugin Security | Plugin endpoints require authentication; plugin install rejects dangerous Git URLs. It does not test the sandbox itself. |
 | 12 | Info Disclosure | No stack traces, internal paths, or version numbers leaked |
 | 13 | SSRF Prevention | Webhook URL validation blocks private IPs, cloud metadata endpoints, and internal services |
 | 14 | API Key Exposure | Sensitive fields (api_key, password_hash, totp_secret) never appear in API responses |
@@ -49,7 +60,7 @@ ADMIN_PASS="admin123"
 
 ## Report Output
 
-Tests generate a JSON report at `results/redteam-report.json`:
+The runner writes a JSON report to `$RESULTS_DIR/redteam-report.json`:
 
 ```json
 {
@@ -65,9 +76,10 @@ Tests generate a JSON report at `results/redteam-report.json`:
   ],
   "summary": {
     "pass": 42,
-    "fail": 0,
+    "fail": 1,
     "warn": 5,
-    "info": 8
+    "info": 8,
+    "findings": 1
   }
 }
 ```
@@ -84,20 +96,4 @@ Tests generate a JSON report at `results/redteam-report.json`:
 
 ## CI/CD Integration
 
-The test runner exits with non-zero status if any findings are detected, making it suitable as a CI gate:
-
-```yaml
-# GitHub Actions example
-- name: Red Team Security Tests
-  run: |
-    docker compose up -d
-    ./scripts/redteam/run-all.sh
-```
-
-## Vulnerabilities Found and Fixed
-
-The v1.0.0-a2 red team scan identified and hardened 7 vulnerabilities, including:
-
-- **Peer API key exposure** -- `GET /api/v1/peers` previously returned plaintext `api_key` field. Now redacted from all API responses.
-- **SSRF via webhook URLs** -- webhook creation now validates URLs against private IP ranges and cloud metadata endpoints.
-- Test 14 includes regression tests to ensure these fixes are not accidentally reverted.
+The runner exits with a non-zero status if any check fails or the report cannot be read. Warnings do not fail the run, even when they add a finding to the report. Checks that need an admin token are skipped with a warning when login fails. A green run therefore does not prove that every check ran: read the warnings and findings too.
