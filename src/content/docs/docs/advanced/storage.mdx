@@ -97,8 +97,9 @@ S3_REGION=us-east-1
 S3_ENDPOINT=https://minio.example.com
 S3_ACCESS_KEY_ID=minioadmin
 S3_SECRET_ACCESS_KEY=minioadmin
-S3_FORCE_PATH_STYLE=true  # Required for MinIO
 ```
+
+MinIO needs path-style addressing, which is the default.
 
 #### DigitalOcean Spaces
 
@@ -141,14 +142,15 @@ By default, artifact downloads are proxied through the Artifact Keeper backend. 
 STORAGE_BACKEND=s3
 S3_BUCKET=artifact-keeper-prod
 S3_REGION=us-east-1
-S3_REDIRECT_DOWNLOADS=true        # Enable 302 redirects
-S3_PRESIGN_EXPIRY=3600            # URL expiry in seconds (default: 1 hour)
+PRESIGNED_DOWNLOADS_ENABLED=true    # Enable presigned downloads
+S3_REDIRECT_DOWNLOADS=true          # Enable 302 redirects for S3
+PRESIGNED_DOWNLOAD_EXPIRY_SECS=300  # URL expiry in seconds (default: 5 minutes)
 ```
 
 #### How It Works
 
 1. Client requests artifact download from Artifact Keeper
-2. Backend generates a presigned S3 URL (valid for `S3_PRESIGN_EXPIRY` seconds)
+2. Backend generates a presigned S3 URL (valid for `PRESIGNED_DOWNLOAD_EXPIRY_SECS` seconds)
 3. Backend returns `302 Found` with `Location` header pointing to S3
 4. Client downloads directly from S3 using the presigned URL
 
@@ -182,7 +184,7 @@ The `X-Artifact-Storage` header indicates how the artifact was served:
 #### Security Considerations
 
 - Presigned URLs grant temporary access to the specific object
-- URLs expire after `S3_PRESIGN_EXPIRY` seconds
+- URLs expire after `PRESIGNED_DOWNLOAD_EXPIRY_SECS` seconds
 - Authentication is still enforced at the backend before generating URLs
 - S3 bucket should block public access; only presigned URLs work
 
@@ -508,7 +510,6 @@ services:
       S3_ENDPOINT: http://minio:9000
       S3_ACCESS_KEY_ID: minioadmin
       S3_SECRET_ACCESS_KEY: minioadmin
-      S3_FORCE_PATH_STYLE: "true"
     depends_on:
       - minio
 
@@ -847,29 +848,11 @@ cargo run --bin migrate-storage -- \
 ```bash
 # Use faster filesystem for metadata
 STORAGE_PATH=/mnt/ssd/artifacts
-
-# Enable direct I/O for large files
-STORAGE_DIRECT_IO=true
-
-# Adjust buffer sizes
-STORAGE_BUFFER_SIZE=1048576  # 1 MB
 ```
 
 ### S3
 
-```bash
-# Multipart upload threshold
-S3_MULTIPART_THRESHOLD=104857600  # 100 MB
-
-# Chunk size for multipart uploads
-S3_MULTIPART_CHUNK_SIZE=10485760  # 10 MB
-
-# Connection pooling
-S3_MAX_CONNECTIONS=50
-
-# Enable transfer acceleration (AWS S3 only)
-S3_USE_TRANSFER_ACCELERATION=true
-```
+Multipart uploads are automatic; there is no threshold or chunk size to set. To take download traffic off the backend, use [S3 direct downloads](#s3-direct-downloads-302-redirects).
 
 ## Backup Considerations
 
