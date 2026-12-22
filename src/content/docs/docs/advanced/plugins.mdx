@@ -3,7 +3,6 @@ title: "WASM Plugin System"
 description: "Extend Artifact Keeper with custom format handlers using WebAssembly plugins"
 ---
 
-import ComingIn from '../../../../components/ComingIn.astro';
 
 Artifact Keeper supports custom package format handlers via WebAssembly (WASM) plugins. If the 39 built-in format handlers don't cover your needs, you can write a plugin that handles your custom format, compile it to WASM, and install it without modifying or rebuilding the server.
 
@@ -323,24 +322,21 @@ curl https://registry.example.com/api/v1/plugins \
 ### System-wide settings
 
 ```bash
-# Plugin system (on unless set to false or 0)
+# Enable plugin system
 PLUGINS_ENABLED=true
 
-# Local directory for plugin modules (default ./plugins)
-PLUGINS_DIR=/var/lib/artifact-keeper/plugins
+# Plugin storage path
+PLUGINS_PATH=/var/lib/artifact-keeper/plugins
 
-# Plugin signatures: required by default, verified against this Ed25519 key
-PLUGINS_REQUIRE_SIGNED=true
-PLUGINS_TRUSTED_PUBKEY=<base64-encoded Ed25519 public key>
+# Default resource limits (can be overridden per plugin in plugin.toml)
+PLUGIN_MAX_MEMORY_MB=256
+PLUGIN_MAX_CPU_MS=5000
+PLUGIN_MAX_EXECUTION_TIME_MS=30000
 ```
-
-Resource limits are set per plugin in `plugin.toml` (see [Plugin crashes or times out](#plugin-crashes-or-times-out)). See the [environment variable reference](/docs/reference/environment/#plugins) for details.
 
 ### Running several replicas
 
-<ComingIn version="1.13.0" inline />
-
-From 1.13.0 a plugin works the same whichever replica it was installed through.
+Since 1.13.0, a plugin works the same whichever replica it was installed through.
 
 - **The module is stored in the database.** Installing or reloading a plugin stores its WASM module in the database, checked by SHA-256 every time it is loaded. `PLUGINS_DIR` is only a local cache: a replica uses its file while the hash still matches, and otherwise loads the stored copy and rewrites the file. Each replica can have its own `PLUGINS_DIR`, and it does not need to survive a restart.
 - **Every replica follows a change.** Install, enable, disable, reload and uninstall notify every replica, which then loads or unloads plugins to match. Each replica also checks at startup and every 5 minutes, so a missed notification still converges.

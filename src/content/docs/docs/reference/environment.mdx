@@ -119,7 +119,7 @@ These settings apply to local users only. SSO users authenticate through their i
 | `OIDC_SCOPES` | No | `openid,email,profile` | OIDC scopes (comma-separated) |
 | `OIDC_USERNAME_CLAIM` | No | `preferred_username` | OIDC claim for username |
 | `OIDC_EMAIL_CLAIM` | No | `email` | OIDC claim for email |
-| `OIDC_DISPLAY_NAME_CLAIM` | No | - | Since 1.13.0. OIDC claim for the user's display name. When unset, or when the token does not carry it, the display name comes from `name`, then from `given_name` and `family_name`. Refreshed on every login. |
+| `OIDC_NAME_CLAIM` | No | `name` | OIDC claim for full name |
 | `OIDC_GROUPS_CLAIM` | No | `groups` | OIDC claim for groups |
 | `OIDC_MAP_GROUPS_TO_GROUPS` | No | `false` | Reflect OIDC group claims as local Artifact Keeper groups. Accepts `true`/`1` or `false`/`0`. |
 | `OIDC_AUTO_CREATE_USERS` | No | `true` | Auto-provision users on first OIDC login. Accepts `true`/`1` or `false`/`0`. |
@@ -288,10 +288,16 @@ Read by the **backend** process.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `PLUGINS_ENABLED` | No | `true` | Enable the WASM plugin system. Only `false` or `0` turns it off. |
-| `PLUGINS_DIR` | No | `./plugins` | Local directory for plugin modules. Since 1.13.0 the module of an installed plugin is stored in the database and this directory is only a per-replica cache; it does not need to be shared between replicas or survive a restart. See [Running several replicas](/docs/advanced/plugins/#running-several-replicas). |
-| `PLUGINS_REQUIRE_SIGNED` | No | `true` | Require a valid signature to install or reload a plugin. Only `false` or `0` turns it off. With it on and no trusted key configured, every install is refused. |
-| `PLUGINS_TRUSTED_PUBKEY` | No | - | Base64-encoded Ed25519 public key used to verify plugin signatures |
+| `PLUGINS_ENABLED` | No | `false` | Enable plugin system |
+| `PLUGINS_PATH` | No | `/var/lib/artifact-keeper/plugins` | Plugin storage path |
+| `PLUGIN_MAX_MEMORY_MB` | No | `256` | Max memory per plugin (MB) |
+| `PLUGIN_MAX_CPU_MS` | No | `5000` | Max CPU time per plugin (ms) |
+| `PLUGIN_MAX_EXECUTION_TIME_MS` | No | `30000` | Max execution time per plugin (ms) |
+| `PLUGIN_ALLOW_NETWORK` | No | `false` | Allow plugins network access |
+| `PLUGIN_REQUIRE_SIGNATURE` | No | `false` | Require plugin signature verification |
+| `PLUGIN_TRUSTED_KEYS` | No | - | Path to trusted signature keys |
+| `PLUGIN_ALLOWED_SOURCES` | No | - | Allowed plugin sources (comma-separated) |
+| `PLUGIN_LOG_LEVEL` | No | `info` | Plugin log level |
 
 ## Webhooks
 
@@ -416,7 +422,7 @@ Read by the **backend** process. Since 1.13.0.
 |----------|----------|---------|-------------|
 | `AK_UPSTREAM_CIRCUIT_FAILURES` | No | `5` | Consecutive upstream failures (connect errors, timeouts, `502`, `503`, `504`) after which a Remote stops contacting that upstream host for a while. Each failure must come within `AK_UPSTREAM_CIRCUIT_WINDOW_SECS` of the previous one. |
 | `AK_UPSTREAM_CIRCUIT_WINDOW_SECS` | No | `120` | Longest gap between two failures that still counts them as consecutive |
-| `AK_UPSTREAM_CIRCUIT_OPEN_SECS` | No | `10` | How long the upstream is skipped once the circuit opens, before one request probes it. While it is open, a Remote serves its stale copy when it has one, and a virtual repository moves on to its next member. `0` turns the circuit breaker off and contacts the upstream on every request, as before 1.13.0. |
+| `AK_UPSTREAM_CIRCUIT_OPEN_SECS` | No | `10` | How long the upstream is skipped once the circuit opens, before one request probes it. While it is open, a Remote serves an expired cached copy only within the stale-if-error grace (`PROXY_STALE_IF_ERROR_GRACE_SECS`, `3600` by default), and a virtual repository moves on to its next member unless its `virtual_member_fallback` is `strict`. `0` turns the circuit breaker off and contacts the upstream on every request, as before 1.13.0. |
 | `AK_UPSTREAM_CIRCUIT_MAX_OPEN_SECS` | No | `300` | Each failed probe doubles the open period, up to this cap |
 | `AK_UPSTREAM_CIRCUIT_SLOW_CALL_SECS` | No | `10` | A request that waited this long for response headers before the server gave up counts as a failure. `0` turns this off. |
 | `PROXY_CACHE_CATALOG_SYNC_COMMIT` | No | `false` | `true` makes the catalog write of a proxy cache fill commit synchronously. By default it commits without waiting for the WAL flush, so concurrent cold fills into one Remote do not queue; a database crash or failover can then lose the catalog rows of the last fraction of a second of fills (the cached files stay, and the recatalog sweep below restores the rows). |

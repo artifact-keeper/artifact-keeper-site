@@ -3,8 +3,6 @@ title: "Health Checks"
 description: "Health check endpoints for Kubernetes probes, Docker healthchecks, and monitoring dashboards"
 ---
 
-import ComingIn from '../../../../components/ComingIn.astro';
-
 :::caution[Upgrading from 1.1.x?]
 This page describes 1.2.x and later. The search backend changed from Meilisearch to OpenSearch. See the [migration guide](/docs/deployment/migration-meili-to-opensearch/) for env var changes, port changes, and rollout steps.
 :::
@@ -45,7 +43,7 @@ Verifies that the server is ready to accept traffic by checking three things:
 
 Returns `200 OK` when all checks pass, or `503 Service Unavailable` when any check fails.
 
-<ComingIn version="1.13.0" inline /> From the moment the backend receives a stop signal (SIGTERM, Ctrl+C or a Windows service stop), `/readyz` answers `503` at once without probing anything: `status` is `not_ready`, `failing` is `["shutting_down"]`, and the database and migration checks read `not_checked`. `/livez` and `/health` are not affected, so nothing restarts the process while it drains. Set `SHUTDOWN_DRAIN_SECS` (see [Environment Variables](/docs/reference/environment/#core-settings)) to keep serving for a few seconds after the signal, so the load balancer stops sending traffic before the listeners close.
+Since 1.13.0, from the moment the backend receives a stop signal (SIGTERM, Ctrl+C or a Windows service stop), `/readyz` answers `503` at once without probing anything: `status` is `not_ready`, `failing` is `["shutting_down"]`, and the database and migration checks read `not_checked`. `/livez` and `/health` are not affected, so nothing restarts the process while it drains. Set `SHUTDOWN_DRAIN_SECS` (see [Environment Variables](/docs/reference/environment/#core-settings)) to keep serving for a few seconds after the signal, so the load balancer stops sending traffic before the listeners close.
 
 ```json
 {
@@ -183,9 +181,7 @@ The `db_pool` block (and the `commit`/`dirty` build fields) shown above appear o
 
 ### TLS key exchange (`crypto`)
 
-<ComingIn version="1.13.0" inline />
-
-`/health` also reports which TLS key exchange groups each outbound TLS stack offers, and whether they include hybrid post-quantum key exchange. There is one entry per stack:
+Since 1.13.0, `/health` also reports which TLS key exchange groups each outbound TLS stack offers, and whether they include hybrid post-quantum key exchange. There is one entry per stack:
 
 | Key | Library | Used by |
 |-----|---------|---------|

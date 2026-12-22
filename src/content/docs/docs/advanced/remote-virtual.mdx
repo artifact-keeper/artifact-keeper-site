@@ -3,7 +3,6 @@ title: "Remote & Virtual Repositories"
 description: "Set up pull-through caching with remote repositories and aggregate multiple sources with virtual repositories."
 ---
 
-import ComingIn from '../../../../components/ComingIn.astro';
 
 Artifact Keeper supports three repository types beyond standard hosted repositories:
 
@@ -111,7 +110,7 @@ Remote repositories are **read-only**. Attempts to upload or publish to a remote
 
 ### Generic Remotes: forwarding query parameters
 
-<ComingIn version="1.13.0" inline />
+Since 1.13.0.
 
 By default a Generic Remote fetches its upstream with the path alone and caches the result under the path, so the client's query string is dropped. Some upstreams answer differently by query: `https://go.dev/dl/` is an HTML page, while `https://go.dev/dl/?mode=json` is the JSON release index. To proxy such an upstream, name the query parameters the Remote forwards in `generic_forwarded_query_params`, on create or with a `PATCH`:
 
