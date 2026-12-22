@@ -46,7 +46,7 @@ Choose the deployment path that matches your environment:
 
 - **Docker Compose:** The updated `docker-compose.yml` in the 1.2 release ships OpenSearch 2.19.1. See the [Docker Compose deployment guide](/docs/deployment/docker) for the full service list and volume layout.
 - **Kubernetes (Helm):** The 1.2 chart introduces a top-level `opensearch:` values block. See the [Helm chart deployment guide](/docs/deployment/helm) for the available parameters.
-- **AWS EC2:** The Packer AMI and Docker Compose snippet have been updated. See the [AWS deployment guide](/docs/deployment/aws).
+- **AWS EC2:** See the [AWS deployment guide](/docs/deployment/aws) for the current options.
 - **Windows Server:** The optional OpenSearch setup is documented in the [Windows Server guide](/docs/deployment/windows).
 
 On Linux hosts, raise `vm.max_map_count` to 262144 before starting OpenSearch. This is an OpenSearch bootstrap requirement:

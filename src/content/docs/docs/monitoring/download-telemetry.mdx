@@ -3,28 +3,33 @@ title: "Download Telemetry"
 description: "Per-download client IP and user attribution across all package formats in Artifact Keeper"
 ---
 
-Artifact Keeper records the real client IP and authenticated user for every artifact download, across all 39 native package formats, into the `download_statistics` table. This gives administrators per-download attribution — "who pulled this, and from where" — that powers usage reporting, incident response, and the [CVE blast-radius](/docs/security/blast-radius) analysis.
+Artifact Keeper records the client IP and authenticated user of artifact downloads, for hosted artifacts and for files served through remote (proxy) repositories. This gives administrators per-download attribution — "who pulled this, and from where" — that powers usage reporting, incident response, and the [CVE blast-radius](/docs/security/blast-radius) analysis.
 
 ## What Gets Captured
 
-For each content-serving request, Artifact Keeper records:
+For each recorded download, Artifact Keeper stores:
 
 - **Client IP** — the resolved real client address (see [Real-Client-IP Resolution](#real-client-ip-resolution) below)
 - **User** — the authenticated principal, or `null` for anonymous downloads
 - **User agent** — the request's `User-Agent` header, when present
 - **Timestamp** — when the download was served
 
-Recording is best-effort and never blocks or rejects a download: an anonymous request records a `null` user, and an unresolvable client records a `null` IP — never a sentinel such as `0.0.0.0`.
+Recording is best-effort and never blocks or rejects a download. Events can be lost under heavy load or if the backend stops before writing them; `ak_download_events_dropped_total` counts events dropped from the write queue. Do not treat this data as a complete audit record. `HEAD` requests are not recorded. An anonymous request records a `null` user, and an unresolvable client records a `null` IP — never a sentinel such as `0.0.0.0`.
 
 ### Coverage
 
-Attribution covers **every** content-serving path, not just the native package-manager routes. In this release, recording was extended to close the remaining gaps:
+Besides the native package-manager routes, recording covers:
 
-- The generic `/artifacts/{path}` download branch
-- Virtual-repository member-local download branches
-- Presigned-redirect download paths (object-storage backends)
+- The generic download route
+- Downloads through a virtual repository
+- Presigned-redirect downloads (object-storage backends). The row is written when the redirect is issued
+- Files served through a remote repository, listed with `source` set to `proxy`
 
-The result is uniform per-download attribution regardless of format or storage backend.
+Downloading an older revision of a [versioned artifact](/docs/advanced/versioning) with `?version=` is not recorded.
+
+### Retention
+
+Rows are kept until their artifact or repository is removed. Since 1.12.0 you can set `DOWNLOAD_STATS_RETENTION_DAYS` to delete rows older than that many days. This also lowers download counts, removes old entries from [blast-radius](/docs/security/blast-radius) reports, and makes `no_downloads_days` lifecycle policies forget those downloads, so an artifact last downloaded before the period can be deleted. Keep the period longer than any such policy.
 
 ## Real-Client-IP Resolution
 
@@ -34,7 +39,7 @@ When Artifact Keeper runs behind a reverse proxy or load balancer, the socket pe
 - `X-Forwarded-For` is believed **only when the peer is inside a configured trusted-proxy CIDR range**.
 - If nothing resolves, the IP is recorded as `null`.
 
-The trusted-proxy ranges are configured with the `RATE_LIMIT_TRUSTED_PROXY_CIDRS` environment variable (the same allowlist the rate limiter uses). It is empty by default, which means XFF is ignored and the socket peer is always used.
+The trusted-proxy ranges are configured with the `RATE_LIMIT_TRUSTED_PROXY_CIDRS` environment variable (the same allowlist the rate limiter uses). It is empty by default, which means XFF is ignored and the socket peer is always used. The bundled Docker Compose file sets it to its own network, `172.30.0.0/24`.
 
 ```bash
 # Trust XFF only from your ingress / load-balancer subnets
@@ -45,11 +50,9 @@ RATE_LIMIT_TRUSTED_PROXY_CIDRS="10.0.0.0/8,192.168.0.0/16"
 If you terminate connections behind a proxy but leave `RATE_LIMIT_TRUSTED_PROXY_CIDRS` empty, every download will be attributed to the proxy's IP. Set it to the CIDR ranges of your trusted proxies so the real client IP is recorded. Conversely, listing an untrusted range here would let clients in that range spoof their attributed IP via XFF — only list infrastructure you control.
 :::
 
-This resolution rule also closed a trusted-proxy XFF-spoofing gap on the download path, so an untrusted peer can no longer steer its recorded IP through a forged `X-Forwarded-For` header.
-
 ## Querying Downloads
 
-Download telemetry is queried through admin-only endpoints. They require an administrator bearer token; download attribution is sensitive, so non-admin callers receive `403 Forbidden`.
+Download telemetry is queried through admin-only endpoints. They require an administrator bearer token; download attribution is sensitive, so non-admin callers and admin tokens restricted to specific repositories receive `403 Forbidden`.
 
 ### List Downloads
 
@@ -63,6 +66,9 @@ All filters are optional and combine with AND semantics:
 |-----------|------|-------------|
 | `artifact_id` | UUID | Downloads of one artifact |
 | `user_id` | UUID | Downloads by one user |
+| `downloader` | string | `all` (default), `anonymous` or `authenticated`. Since 1.12.0 |
+| `source` | string | `hosted` or `proxy`; omit for both |
+| `repository_id` | UUID | Downloads served from one repository |
 | `ip` | string | Downloads from one client IP (exact match) |
 | `from` | RFC 3339 | Inclusive lower bound on `downloaded_at` |
 | `to` | RFC 3339 | Inclusive upper bound on `downloaded_at` |
@@ -75,7 +81,10 @@ Events are returned newest-first.
 {
   "downloads": [
     {
+      "source": "hosted",
       "artifact_id": "1122aabb-ccdd-eeff-0011-223344556677",
+      "repository_id": "3344ccdd-eeff-0011-2233-445566778899",
+      "path": "my-lib/1.2.3/my-lib-1.2.3.tgz",
       "user_id": "9a8b7c6d-5e4f-3a2b-1c0d-9e8f7a6b5c4d",
       "username": "alice",
       "ip_address": "203.0.113.9",
@@ -89,7 +98,7 @@ Events are returned newest-first.
 }
 ```
 
-`username` is populated when the download was authenticated and the user still exists; `ip_address` is `null` for legacy rows and unresolvable clients.
+`username` is populated when the download was authenticated and the user still exists; `ip_address` is `null` for legacy rows and unresolvable clients. `artifact_id` is `null` for `proxy` rows; use `repository_id` and `path` instead.
 
 ### Downloads by IP
 
@@ -109,7 +118,7 @@ curl -H "Authorization: Bearer $ADMIN_TOKEN" \
   "https://artifacts.example.com/api/v1/admin/downloads/by-user/9a8b7c6d-5e4f-3a2b-1c0d-9e8f7a6b5c4d"
 ```
 
-Both scoped endpoints accept the same `artifact_id`, `from`, `to`, `page`, and `per_page` filters as `GET /downloads` and return the same response shape.
+Both scoped endpoints accept the other filters of `GET /api/v1/admin/downloads` and return the same response shape. On the by-user endpoint, `downloader=anonymous` returns `400`, as it does with the `user_id` filter.
 
 ## See Also
 
