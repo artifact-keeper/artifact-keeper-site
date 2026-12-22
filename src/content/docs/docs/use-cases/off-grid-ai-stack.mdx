@@ -4,11 +4,10 @@ description: "Run a whole AI stack (a local model, MCP tools, an agent plugin an
 ---
 
 import { Aside } from '@astrojs/starlight/components';
-import ComingIn from '../../../../components/ComingIn.astro';
 
-<ComingIn>
-  The walkthrough ran on the CI images of Artifact Keeper `main` at `88f23c51`. Cache-only Remotes, cache seeding, the model-file scanner, the `UPSTREAM_FETCHED` audit event, the switch that pauses upstream jobs, the scanner adapter's offline mode, config export, and the MCP Registry and Agent Plugins formats all ship in 1.12.0. Each is marked where it appears below.
-</ComingIn>
+<Aside type="note" title="Needs Artifact Keeper 1.12.0 or later">
+  Cache-only Remotes, cache seeding, the model-file scanner, the `UPSTREAM_FETCHED` audit event, the switch that pauses upstream jobs, the scanner adapter's offline mode, config export, and the MCP Registry and Agent Plugins formats all arrived in 1.12.0. The run on this page used pre-release images of `main` at `88f23c51`, and the walkthrough still pins them.
+</Aside>
 
 **Run your whole AI stack (models, MCP tools, agent plugins and every package under them) from one registry you own, on a network nothing leaves.**
 
@@ -18,18 +17,7 @@ That is a problem anywhere the internet is not: a factory floor, a ship, a class
 
 The [off-grid AI stack walkthrough](https://github.com/artifact-keeper/walkthroughs/tree/main/off-grid-ai-stack) puts every layer behind one Artifact Keeper instance. It seeds the registry while the network is up, vets what came in, cuts the cable, and runs an agent that still answers. Then it proves that nothing left: a logging proxy, the audit log and the network itself all check it, and a control opens one hole on purpose to show they would have seen it. `make all` builds it from an empty registry and `make gates` checks every claim on this page. No account is needed anywhere: no Hugging Face token, no API key, no Claude login.
 
-{/*
-  DEMO VIDEO SLOT. A separate effort is recording the demo (beats in off-grid-ai-stack/demo/SCRIPT.md of
-  artifact-keeper/walkthroughs). When the file exists, replace the Aside below with a <video controls
-  preload="none" playsinline> served from public/use-cases/off-grid-ai-stack.mp4 (see docs/use-case-videos.md).
-  Do not put a stand-in video here.
-*/}
-
-<Aside type="note" title="Demo video: coming soon">
-  A two-to-three-minute recording of this run (seed, vet, cut, the agent, zero egress) is being made and will
-  play here. Until then, the terminal recordings it is cut from are in the walkthrough's
-  [`demo/casts/`](https://github.com/artifact-keeper/walkthroughs/tree/main/off-grid-ai-stack/demo/casts).
-</Aside>
+Terminal recordings of this run are in the walkthrough's [`demo/casts/`](https://github.com/artifact-keeper/walkthroughs/tree/main/off-grid-ai-stack/demo/casts).
 
 ## The stack in one diagram
 
@@ -71,7 +59,7 @@ Each step below is one `make` target in the [lab](https://github.com/artifact-ke
 
 Everything the site will need is listed in one file, [`seed/manifest.toml`](https://github.com/artifact-keeper/walkthroughs/blob/main/off-grid-ai-stack/seed/manifest.toml). `make seed` pulls all of it through Artifact Keeper while the network is up: images by digest, Python and npm packages, the model at a commit, one public MCP server by name and version, and the plugin. Anything not in the manifest is not on the site afterwards.
 
-<ComingIn inline /> The model is not downloaded by a client. The `hf-hub` Remote fills its own cache from a list of commit-pinned paths with the cache-seed API:
+The model is not downloaded by a client. The `hf-hub` Remote fills its own cache from a list of commit-pinned paths with the cache-seed API:
 
 ```console
 == 2. the model: a cache-seed job on hf-hub, commit-pinned paths (Qwen/Qwen2.5-1.5B-Instruct-GGUF@91cad51170dc)
@@ -79,7 +67,7 @@ Everything the site will need is listed in one file, [`seed/manifest.toml`](http
 {"status":"completed","summary":{"pending":0,"cached":3,"already_cached":0,"refused":0,"failed":0,"cached_bytes":1117332630}}
 ```
 
-<ComingIn inline /> The public MCP server, `io.github.daedalus/mcp-sqlite3` 0.1.3, is seeded by name and version with a reason on record. That is two requests to the official registry instead of paging its 221,769 entries:
+The public MCP server, `io.github.daedalus/mcp-sqlite3` 0.1.3, is seeded by name and version with a reason on record. That is two requests to the official registry instead of paging its 221,769 entries:
 
 ```bash
 POST /api/v1/repositories/mcp-official/mcp/seed
@@ -91,7 +79,7 @@ Full detail: [Step 2, Seed the stack](https://artifact-keeper.github.io/walkthro
 
 ### 2. Vet: the model goes through a door that scans it
 
-<ComingIn inline /> `make vet` publishes the seeded model to `hf-models`, a Local repository where every upload is scanned, including by the model-file scanner. A policy serves a file only once a scan has completed with nothing at or above medium. Two counter-examples go through the same door: the first 4 MiB of the real GGUF, and a 31-byte pickle that imports `os.system`.
+`make vet` publishes the seeded model to `hf-models`, a Local repository where every upload is scanned, including by the model-file scanner. A policy serves a file only once a scan has completed with nothing at or above medium. Two counter-examples go through the same door: the first 4 MiB of the real GGUF, and a 31-byte pickle that imports `os.system`.
 
 ```console
     findings: [{"severity":"medium","rule":"model.gguf.malformed","title":"GGUF header is malformed: file"}]
@@ -106,13 +94,13 @@ The real model scans clean and is served. The two counter-examples are quarantin
 
 ![The model scanner's finding on acme-lab/backdoored: CRITICAL, model.pickle.dangerous-global, "Pickle imports a code-execution primitive: os.system", source model-scanner](./off-grid/s08-scan-pickle.png)
 
-<ComingIn inline /> The same step imports the trivy database, seeded through the registry, into the scanner adapter running in offline mode, and scans the llama.cpp image with no network beyond the stack. It also exports the whole configuration as one document and writes the inventory of record: 85 items, each with its SHA-256.
+The same step imports the trivy database, seeded through the registry, into the scanner adapter running in offline mode, and scans the llama.cpp image with no network beyond the stack. It also exports the whole configuration as one document and writes the inventory of record: 85 items, each with its SHA-256.
 
 Full detail: [Step 3, Vet what you seeded](https://artifact-keeper.github.io/walkthroughs/off-grid-ai-stack/3-vet-what-you-seeded/).
 
 ### 3. Disconnect: a handful of settings and a network with no route out
 
-<ComingIn inline /> `make disconnect` pauses the scheduled upstream jobs, sets every Remote to cache-only, exports the configuration again, writes down the counters the zero-egress checks start from, and recreates every container on a network with no default route and no NAT.
+`make disconnect` pauses the scheduled upstream jobs, sets every Remote to cache-only, exports the configuration again, writes down the counters the zero-egress checks start from, and recreates every container on a network with no default route and no NAT.
 
 ```bash
 PATCH /api/v1/admin/settings/system {"upstream_jobs_paused": true}
@@ -135,7 +123,7 @@ Full detail: [Step 4, Disconnect](https://artifact-keeper.github.io/walkthroughs
 
 ### 4. The agent: it still answers
 
-<ComingIn inline /> On the disconnected site, `make agent` pulls the llama.cpp image again through the registry, downloads the vetted model with the stock `hf download` (`HF_ENDPOINT` points at `hf-models`), and installs every Python package from the registry alone, hash-checked. Then a small Python agent installs its plugin from Artifact Keeper, verifies its SHA-256, and starts an MCP server only if the registry `mcp-all` lists that package at the installed version. The local model calls the inventory tool and answers:
+On the disconnected site, `make agent` pulls the llama.cpp image again through the registry, downloads the vetted model with the stock `hf download` (`HF_ENDPOINT` points at `hf-models`), and installs every Python package from the registry alone, hash-checked. Then a small Python agent installs its plugin from Artifact Keeper, verifies its SHA-256, and starts an MCP server only if the registry `mcp-all` lists that package at the installed version. The local model calls the inventory tool and answers:
 
 ```console
   [   8.4s] llm-turn: {"turn": 0, "seconds": 4.2, "tool_calls": ["stock_level"], "content": ""}
@@ -153,7 +141,7 @@ Full detail: [Step 5, Run the agent offline](https://artifact-keeper.github.io/w
 
 ### 5. Prove zero egress: the network, two records and a control
 
-No single measurement proves that nothing left, so gate G7 makes several independent ones. A probe joins each running container's network namespace and finds no route out. <ComingIn inline /> The egress ledger gained no connection, the audit log gained no `UPSTREAM_FETCHED` row, the cache metrics show the site was served from cache, and the site serves exactly the seeded inventory.
+No single measurement proves that nothing left, so gate G7 makes several independent ones. A probe joins each running container's network namespace and finds no route out. The egress ledger gained no connection, the audit log gained no `UPSTREAM_FETCHED` row, the cache metrics show the site was served from cache, and the site serves exactly the seeded inventory.
 
 ```console
 PASS              G7a  no route out from any of the 8 running containers (stack, ledger, llama-server)
@@ -178,7 +166,7 @@ Full detail: [Step 7, Prove nothing leaves](https://artifact-keeper.github.io/wa
 
 ### 6. Fails safely: a fast, clear no
 
-<ComingIn inline /> What was not seeded is not fetched and not waited on. Gate G6 asks for five things nobody seeded, one per kind of Remote, and each is a `404` in milliseconds, a status a client does not retry:
+What was not seeded is not fetched and not waited on. Gate G6 asks for five things nobody seeded, one per kind of Remote, and each is a `404` in milliseconds, a status a client does not retry:
 
 ```console
 a model file nobody seeded (hf-hub): GET /huggingface/hf-hub/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf -> HTTP 404 in 42 ms
@@ -246,8 +234,8 @@ It is the last of a series. Each of the others puts one layer of the stack behin
 
 And the docs for each piece:
 
-- [MCP Registry](/docs/guides/mcp-registry/) <ComingIn inline />
-- [Agent Plugins](/docs/guides/agent-plugins/) <ComingIn inline />
+- [MCP Registry](/docs/guides/mcp-registry/)
+- [Agent Plugins](/docs/guides/agent-plugins/)
 - [Hugging Face](/docs/guides/more-formats/#huggingface)
 - [Air-Gapped Deployments](/docs/deployment/air-gapped/)
 - [Vulnerability Scanning](/docs/security/scanning/)

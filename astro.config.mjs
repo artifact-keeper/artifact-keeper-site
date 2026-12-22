@@ -50,7 +50,7 @@ export default defineConfig({
         {
           label: 'Use Cases',
           items: [
-            { label: 'Off-Grid AI Stack', slug: 'docs/use-cases/off-grid-ai-stack', badge: comingBadge },
+            { label: 'Off-Grid AI Stack', slug: 'docs/use-cases/off-grid-ai-stack' },
           ],
         },
         {

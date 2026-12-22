@@ -45,7 +45,7 @@ curl -X POST -H "Authorization: Bearer $HIGH_ADMIN_TOKEN" -H 'Content-Type: appl
   --data @import.json "$HIGH/api/v1/admin/config/import?mode=apply"
 ```
 
-The document carries each repository and its per-repository settings, including the cache TTL, `on_upstream_not_found`, stale-if-error grace, upstream filter and egress proxy of a Remote. Credentials are never exported: they appear as `secret_ref` placeholders that the import's `secrets` map fills. `apply` is idempotent and never deletes. The document does not carry the cache-only `upstream_mode`, scan policies, curation rules, the age gate or permissions; set those separately. See [config as code](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/config-as-code.md).
+The document carries each repository and its per-repository settings, including the cache TTL, `on_upstream_not_found`, stale-if-error grace, upstream filter and egress proxy of a Remote. Credentials are never exported: they appear as `secret_ref` placeholders that the import's `secrets` map fills. `apply` is idempotent and never deletes. The document carries the cache-only `upstream_mode`. It does not carry scan policies, curation rules, the age gate or permissions; set those separately. See [config as code](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/config-as-code.md).
 
 ## Images
 
