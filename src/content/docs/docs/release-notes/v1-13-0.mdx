@@ -1,0 +1,179 @@
+---
+title: v1.13.x
+description: Load shedding and failure handling, rolling-deploy safe migrations, per-Remote upstream limits, conda lockfile warming, hybrid post-quantum TLS, and patch releases with security fixes
+---
+
+1.13.0 (2026-12-08) is a minor release: 162 changelog entries across about 166 merged pull requests since 1.12.4. Its themes are staying up under load and failure, and closing the gaps around repository access. The backend sheds database load with a retryable `503` instead of letting every request time out together ([#4182](https://github.com/artifact-keeper/artifact-keeper/issues/4182), [#6344](https://github.com/artifact-keeper/artifact-keeper/issues/6344)), replays a read that lost its connection in a PostgreSQL switchover ([#5941](https://github.com/artifact-keeper/artifact-keeper/issues/5941)), stops contacting an upstream that keeps failing ([#5013](https://github.com/artifact-keeper/artifact-keeper/issues/5013)), drains before it stops ([#5921](https://github.com/artifact-keeper/artifact-keeper/issues/5921)), and checks that every new migration keeps the previous release working during a rolling deploy ([#5920](https://github.com/artifact-keeper/artifact-keeper/issues/5920)). Remote repositories gain per-Remote upstream byte limits ([#6400](https://github.com/artifact-keeper/artifact-keeper/issues/6400)), registry rate limits ([#6401](https://github.com/artifact-keeper/artifact-keeper/issues/6401)), a background re-catalog sweep ([#6429](https://github.com/artifact-keeper/artifact-keeper/issues/6429)) and a verified cache-hit stream ([#4323](https://github.com/artifact-keeper/artifact-keeper/issues/4323)). Conda fleets can warm a Remote from a lockfile ([#4184](https://github.com/artifact-keeper/artifact-keeper/issues/4184)). Outbound TLS offers hybrid post-quantum key exchange (X25519MLKEM768) by default ([#6731](https://github.com/artifact-keeper/artifact-keeper/issues/6731), [#6752](https://github.com/artifact-keeper/artifact-keeper/issues/6752)); see [Post-Quantum Cryptography](/docs/security/post-quantum/).
+
+1.13.0 also contains every fix shipped in 1.12.5 and the serde_json update shipped in 1.12.6. From 1.12.5, 18 of its entries are already deployed. See [v1.12.x](/docs/release-notes/v1-12-0/) for the 1.12 line. Deploy the latest 1.13 patch, listed in the [Support Policy](/docs/getting-started/support-policy/); see **Patches** below.
+
+:::caution[Read the upgrade notes before you deploy]
+Four security fixes refuse requests that 1.12.x accepted, and several defaults change: the database admission gate, the upstream circuit breaker, `503` instead of `404` from Virtuals during a member outage, and retention passes that delete old health-log and metric rows on the first runs. **If you are upgrading from 1.12.4 or earlier, the 1.12.5 behaviour changes apply as well.** Read **Upgrading** first.
+:::
+
+## Post-quantum TLS
+
+**1.13.0 is the first release with post-quantum cryptography.** Outbound TLS 1.3 connections now offer the hybrid key exchange **X25519MLKEM768** (classical X25519 combined with ML-KEM-768, NIST FIPS 203) first. This protects traffic recorded today against decryption by a future quantum computer ("harvest now, decrypt later"). The session keys stay secret as long as either half holds.
+
+- **Covered by default:**
+  - connections from the UBI image's OpenSSL 3.5 to upstream registries, object storage, peers, webhooks, SSO, OpenSearch, LDAP and SMTP ([#6752](https://github.com/artifact-keeper/artifact-keeper/issues/6752));
+  - rustls connections to Redis (`rediss://`) and sigstore/TUF, which now use aws-lc-rs ([#6731](https://github.com/artifact-keeper/artifact-keeper/issues/6731)).
+- **No breakage:** when the other side does not support it, the same handshake falls back to classical X25519, with no extra round trip and no error.
+- **Not covered yet:**
+  - PostgreSQL connections, whose driver has no ML-KEM; keep the database on a private network.
+  - Certificates and signatures, which stay classical.
+  - The client leg, which is decided by your ingress and the package manager's TLS library.
+- **Check it:** `/health` reports the key exchange each outbound stack offers ([#6733](https://github.com/artifact-keeper/artifact-keeper/issues/6733)).
+- **Turn it off** if something misbehaves: `AK_TLS_PQ=off` (rustls), `AK_TLS_PROVIDER=ring` (the 1.12 provider), or point `OPENSSL_CONF` at the system default.
+- **Full picture:** the [Post-Quantum Cryptography page](/docs/security/post-quantum/) has which clients, ingresses and upstream registries support it.
+
+## Upgrading
+
+:::danger[From 1.11.16, 1.11.17, 1.12.8 or 1.12.9: check the target version]
+These four patches carry database migrations that some releases with a higher version number do not have. Once one of them has run on your database, those releases **refuse to start** (`VersionMissing`).
+
+| Your database last ran | Lowest 1.12 release that starts | Lowest 1.13 release that starts |
+|------------------------|---------------------------------|---------------------------------|
+| 1.11.16 | 1.12.8 | 1.13.2 |
+| 1.11.17 | 1.12.9 | 1.13.3 |
+| 1.12.8 | 1.12.8 | 1.13.2 |
+| 1.12.9 | 1.12.9 | 1.13.3 |
+
+With Helm, check the backend version that your chart deploys by default: chart 1.9.55 deploys 1.13.0, which none of these four can move to. Set `backend.image.tag` as described in [Helm upgrading](/docs/deployment/helm/#upgrading).
+:::
+
+### Rolling upgrade and migrations
+
+- **A rolling upgrade from 1.12.x is supported.** Every new migration is an expand, except 439, a contract of 279, which shipped in 1.11.0. A 1.12 pod that restarts during the rollout still fails with `VersionMissing`, so give the old deployment `SKIP_MIGRATIONS=true` or finish the rollout promptly. **From 1.13.0 on, set `MIGRATIONS_IGNORE_MISSING=true` on deployments that roll** ([#5920](https://github.com/artifact-keeper/artifact-keeper/issues/5920)).
+- **The new `artifact-keeper db-migrate` subcommand** runs the migrations from a pre-upgrade job, so a long migration no longer runs inside the startup probe budget ([#6194](https://github.com/artifact-keeper/artifact-keeper/issues/6194)).
+- **Upgrading from 1.12.4 or 1.12.5 runs 22 migrations** (401 to 459). From 1.12.3 or earlier, the earlier 1.12.x upgrade notes apply first. The ones to plan for:
+  - **Brief exclusive locks with a 5-second `lock_timeout`** on `scan_results`, `webhooks`, `sync_tasks`, `artifacts`, `upload_sessions` and `oci_blobs` (catalog-only, no rewrite). **439 locks `proxy_cache_artifacts` and `proxy_download_statistics` together** ([#6504](https://github.com/artifact-keeper/artifact-keeper/issues/6504)); under heavy proxy traffic it may need a quiet moment or a retry. A migration that cannot take its lock fails, the server exits, and the next start retries it.
+  - **Concurrent index builds** in 417, 428, 447 and 457.
+  - **414** adds statement-level triggers on `artifacts`, `proxy_cache_artifacts`, `download_statistics` and `proxy_download_statistics` for `GET /api/v1/admin/stats` ([#3094](https://github.com/artifact-keeper/artifact-keeper/issues/3094)).
+  - **421** keeps existing `popularity` curation rules blocking all-ASCII lookalikes ([#5840](https://github.com/artifact-keeper/artifact-keeper/issues/5840)); **420** allows unrated (NULL) health scores ([#5656](https://github.com/artifact-keeper/artifact-keeper/issues/5656)).
+- **Rolling back to 1.12.4 or 1.12.5** with `SKIP_MIGRATIONS=true` is supported. After a rollback, fold `row_count_deltas` periodically (414), and give unrated health scores a value before starting the older binary (420). The backend's `docs/operations/rollback.md` has the statements.
+
+### Requests that are now refused (security fixes)
+
+- **API tokens without `read:artifacts` or `write:artifacts` stop reading `internal` and `private` repositories** ([#6898](https://github.com/artifact-keeper/artifact-keeper/issues/6898), [GHSA-cq62-w9h8-9q63](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-cq62-w9h8-9q63)). Tokens minted only for, say, `trigger:sync` or `promote:artifacts` get the anonymous answer there. **Minting a token with an empty scope list is refused with `400`.** Mint a replacement that adds `read:artifacts` where the token needs to read.
+- **A cross-origin web application that sends `Authorization: Basic` on mutations gets `403`** ([#6902](https://github.com/artifact-keeper/artifact-keeper/issues/6902), [GHSA-755g-4f83-vxj7](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-755g-4f83-vxj7)). Use a Bearer API token. On plain HTTP behind a reverse proxy that rewrites `Host`, preserve `Host` or use a token.
+- **HTML, SVG and XML files in Generic repositories download instead of rendering in the browser**, and JavaScript files are served as `text/plain` ([#6905](https://github.com/artifact-keeper/artifact-keeper/issues/6905), [GHSA-r9h6-3vp3-mpx9](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-r9h6-3vp3-mpx9)). Serve hosted documentation or coverage reports from a separate origin. Package managers are unaffected.
+- **CVE trends for a repository the caller cannot read answer `404`**, and the SBOM listing and CVE history leave out repositories the caller cannot read ([#6900](https://github.com/artifact-keeper/artifact-keeper/issues/6900), [GHSA-m5cg-2v6v-hf7w](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-m5cg-2v6v-hf7w)).
+- **PyPI `.metadata` requests follow their distribution's refusal** ([#6439](https://github.com/artifact-keeper/artifact-keeper/issues/6439), [#6444](https://github.com/artifact-keeper/artifact-keeper/issues/6444)), and a gated Maven listing whose metadata cannot be filtered answers `503` ([#6382](https://github.com/artifact-keeper/artifact-keeper/issues/6382)).
+- **A repository-scoped token updates and deletes only its own build records** ([#6096](https://github.com/artifact-keeper/artifact-keeper/issues/6096)).
+
+### Default changes
+
+- **Database admission gate** ([#4182](https://github.com/artifact-keeper/artifact-keeper/issues/4182), [#6344](https://github.com/artifact-keeper/artifact-keeper/issues/6344)). Under a burst on a busy pool, requests can get `503 POOL_EXHAUSTED` with `Retry-After`. `/health` and `/readyz` use their own pool, **one more PostgreSQL connection per replica**. `DATABASE_REQUEST_ACQUIRE_WAIT_MS=0` turns the gate off. Maven 3.8 does not retry a `503` by default.
+- **Upstream circuit breaker on** ([#5013](https://github.com/artifact-keeper/artifact-keeper/issues/5013)). After 5 consecutive failures a Remote stops contacting that upstream host for a while. `AK_UPSTREAM_CIRCUIT_OPEN_SECS=0` keeps the 1.12 behaviour.
+- **Virtual repositories answer `503` with `Retry-After: 1` instead of `404` during a member outage** across npm, PyPI, Cargo, Composer, Helm, OCI, RubyGems, Hex and conda ([#5620](https://github.com/artifact-keeper/artifact-keeper/issues/5620), [#6417](https://github.com/artifact-keeper/artifact-keeper/issues/6417), [#6426](https://github.com/artifact-keeper/artifact-keeper/issues/6426)).
+- **Reads survive a PostgreSQL switchover** ([#5941](https://github.com/artifact-keeper/artifact-keeper/issues/5941)); `DATABASE_READ_RETRY=false` turns it off.
+- **A vulnerability-database update no longer re-scans every cached proxy package at once** ([#6300](https://github.com/artifact-keeper/artifact-keeper/issues/6300)). On `fail_open`, a pull whose stored verdict is `vulnerable` is refused until it is re-graded. `PROXY_SCAN_DB_GRACE_HOURS=0` keeps the old behaviour.
+- **Webhook deliveries go out within seconds**, and a failing endpoint backs off as a whole ([#5195](https://github.com/artifact-keeper/artifact-keeper/issues/5195)).
+- **Retention passes delete old rows on the first runs after the upgrade:** the health log keeps 30 days (`HEALTH_LOG_RETENTION_DAYS`, [#6656](https://github.com/artifact-keeper/artifact-keeper/issues/6656)) and daily metric snapshots 400 days (`METRICS_SNAPSHOT_RETENTION_DAYS`, [#6659](https://github.com/artifact-keeper/artifact-keeper/issues/6659)). **Set either to `0` before upgrading to keep every row.**
+- **`S3_PRESIGN_EXPIRY_SECS` is now honoured** as a deprecated alias of `PRESIGNED_DOWNLOAD_EXPIRY_SECS` ([#6633](https://github.com/artifact-keeper/artifact-keeper/issues/6633)). A deployment that set only the old variable now signs presigned URLs for that long instead of 300 seconds; check the value before upgrading.
+- **Alibaba Cloud OSS:** an `*.aliyuncs.com` `S3_ENDPOINT` uses virtual-hosted style by default ([#6644](https://github.com/artifact-keeper/artifact-keeper/issues/6644)). **Action required** if you used the bucket host as `S3_ENDPOINT`: move the objects to the bucket root first, or set `S3_VIRTUAL_HOSTED_STYLE=false`.
+- **TLS** offers X25519MLKEM768 first on rustls and OpenSSL connections ([#6731](https://github.com/artifact-keeper/artifact-keeper/issues/6731), [#6752](https://github.com/artifact-keeper/artifact-keeper/issues/6752)). If a `rediss://` handshake fails after the upgrade, set `AK_TLS_PQ=off`. See [Post-Quantum Cryptography](/docs/security/post-quantum/).
+- **Unrated artifacts** have a `null` `health_score` and `health_grade` instead of `100` / `A` ([#5656](https://github.com/artifact-keeper/artifact-keeper/issues/5656)). API clients must accept `null`.
+- **NuGet, Chocolatey and PowerShell Remotes cache a package version's files for good** ([#5363](https://github.com/artifact-keeper/artifact-keeper/issues/5363)).
+- **WASM plugins** are stored in the database and loaded on every replica ([#6639](https://github.com/artifact-keeper/artifact-keeper/issues/6639)).
+
+### Upgrade notes from the patches
+
+- **1.13.1:** new chunked uploads to Generic repositories take their package name and version from a `<name>/<version>/<file>` path ([#6919](https://github.com/artifact-keeper/artifact-keeper/issues/6919)). Repair older uploads with `POST /api/v1/admin/packages/backfill?repository_key=<key>`. No migrations.
+- **1.13.2:** the security fixes change what is served.
+  - pip can resolve an older version, because held and rejected files are no longer listed ([#7182](https://github.com/artifact-keeper/artifact-keeper/issues/7182)).
+  - On a repository with a scan policy or an upload hold, `?version=` serves only the current revision of a Generic or ML model artifact ([#7183](https://github.com/artifact-keeper/artifact-keeper/issues/7183)).
+  - A license expression that contains a denied license is denied, also when it is one side of an `OR`, unless the allow list names the whole expression ([#7187](https://github.com/artifact-keeper/artifact-keeper/issues/7187)). Version-bounded PyPI and npm curation rules can match different versions ([#7186](https://github.com/artifact-keeper/artifact-keeper/issues/7186)).
+  - Pushes of held or rejected artifacts to peers wait for the release; copies already on peers stay ([#7184](https://github.com/artifact-keeper/artifact-keeper/issues/7184)).
+  - apk-tools before 2.7.0 (Alpine 3.5 and older) no longer trusts Alpine indexes ([#6813](https://github.com/artifact-keeper/artifact-keeper/issues/6813)).
+  - **After upgrading:** push again any OCI tag that an earlier restart moved back ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)). To correct SBOMs of artifacts whose scan was reused, call `POST /api/v1/admin/rescan-for-inventory` with `{"limit": 1000}` (the maximum; the default is 100), wait for those scans to finish, and repeat while `artifacts_enqueued` is 1000 or still falling ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)). It does not have to reach 0: artifacts in which the scanner finds no packages are queued again on every call, and 1,000 or more of those keep it at 1000.
+- **1.13.3:** check API tokens, promotion grants and hosted OS-package repositories.
+  - **Tokens need the matching scope** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)): `write:artifacts` to generate or convert an SBOM, `delete:artifacts` to delete one, and `write:artifacts` or `promote:artifacts` to request an approval. A repository-restricted token cannot check licenses against the global policy; give its repository a policy of its own.
+  - **Promoting needs a grant on the target, public or private, for administrators too** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)). The repository's creator has one. Anyone else needs a role or a permission rule on the repository or its project. Reviewing an approval takes the same check. Rejecting an artifact needs a grant on its staging repository.
+  - **Repository-restricted tokens and CI OIDC sessions cannot create, rename or delete groups or change their members** ([#7365](https://github.com/artifact-keeper/artifact-keeper/issues/7365)).
+  - **Hosted Debian, RPM and Alpine packages are graded against a distribution release** ([#7363](https://github.com/artifact-keeper/artifact-keeper/issues/7363)). Without a usable release the scan is recorded as partial: `block_unscanned` refuses the package once it is scanned, and a quality gate with `min_security_score` refuses its promotion. **After upgrading**, set the release with `PUT /api/v1/repositories/{key}/security/os-release` and a body such as `{"os_release": "debian:12"}`. Then rescan with `POST /api/v1/security/scan` and `{"repository_id": "<id>", "bypass_dedup": true}` (administrators only, with a token that is not restricted to repositories), and read the same `os-release` route until `rescan_pending` and `scans_running` are 0.
+  - **`SKIP_MIGRATIONS=true` refuses to start on a database that lacks a migration the image contains** ([#6591](https://github.com/artifact-keeper/artifact-keeper/issues/6591)). Run `artifact-keeper db-migrate` first. A database ahead of the image, as after a rollback, still starts.
+  - A Git LFS batch with more than 1,000 objects gets `413` ([#7163](https://github.com/artifact-keeper/artifact-keeper/issues/7163)).
+
+### New settings in 1.13.0
+
+New settings are listed in [Environment Variables](/docs/reference/environment/) and in the [1.13.0 release notes](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.13.0). The scanner adapter moves to 1.7.3, which behaves as 1.7.2.
+
+## Highlights
+
+### Security
+
+- **Advisories fixed in 1.13.0:** [GHSA-cq62-w9h8-9q63](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-cq62-w9h8-9q63) (API tokens without an artifact read or write scope could read internal and private repositories; low), [GHSA-755g-4f83-vxj7](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-755g-4f83-vxj7) (cross-site form POST could publish packages with cached Basic credentials; medium), [GHSA-m5cg-2v6v-hf7w](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-m5cg-2v6v-hf7w) (SBOM and CVE overviews did not follow repository access; medium) and [GHSA-r9h6-3vp3-mpx9](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-r9h6-3vp3-mpx9) (stored artifacts could render as active content in the instance origin; high). See each advisory for affected versions.
+- **Also included:** [GHSA-rx87-r8rh-f9wf](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-rx87-r8rh-f9wf) (denial of service through deeply nested JSON; high), fixed in 1.12.6 as well, and the three 1.12.5 advisories [GHSA-jx5x-9mjr-9hfj](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-jx5x-9mjr-9hfj), [GHSA-w5vm-m86f-xwmj](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-w5vm-m86f-xwmj) and [GHSA-8jr5-m466-gr96](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-8jr5-m466-gr96).
+- **Other security work.** Cached proxy files recorded as legacy rows pass the cache's hold, TTL and scan-verdict checks ([#6416](https://github.com/artifact-keeper/artifact-keeper/issues/6416), [#6433](https://github.com/artifact-keeper/artifact-keeper/issues/6433)); bounded archive reads for Go module zips and ZIP ingests ([#6405](https://github.com/artifact-keeper/artifact-keeper/issues/6405), [#5526](https://github.com/artifact-keeper/artifact-keeper/issues/5526)); the SSRF guard exempts only the egress proxy in use ([#6359](https://github.com/artifact-keeper/artifact-keeper/issues/6359)).
+- **Supply chain.** The backend binary embeds its dependency list (`cargo auditable`), and Trivy blocks publication on Rust crate findings ([#6180](https://github.com/artifact-keeper/artifact-keeper/issues/6180)); release binaries are compiled from scratch ([#6178](https://github.com/artifact-keeper/artifact-keeper/issues/6178), [#6766](https://github.com/artifact-keeper/artifact-keeper/issues/6766)). wasmtime moves to the 48 LTS line at 48.0.11 for 16 RustSec advisories ([#6276](https://github.com/artifact-keeper/artifact-keeper/issues/6276), [#6843](https://github.com/artifact-keeper/artifact-keeper/issues/6843)).
+
+### Features
+
+- **Resilience.** The database admission gate ([#4182](https://github.com/artifact-keeper/artifact-keeper/issues/4182), [#6344](https://github.com/artifact-keeper/artifact-keeper/issues/6344)), read replay across a switchover ([#5941](https://github.com/artifact-keeper/artifact-keeper/issues/5941)), the upstream circuit breaker ([#5013](https://github.com/artifact-keeper/artifact-keeper/issues/5013)), and a shutdown drain with `SHUTDOWN_DRAIN_SECS` ([#5921](https://github.com/artifact-keeper/artifact-keeper/issues/5921)).
+- **Rolling deploys.** Expand/contract checks on migrations, `MIGRATIONS_IGNORE_MISSING` and `db-migrate` ([#5920](https://github.com/artifact-keeper/artifact-keeper/issues/5920), [#6194](https://github.com/artifact-keeper/artifact-keeper/issues/6194)).
+- **Remotes.** Per-Remote `max_object_bytes` and `bytes_per_day` upstream limits ([#6400](https://github.com/artifact-keeper/artifact-keeper/issues/6400)), registry rate limits ([#6401](https://github.com/artifact-keeper/artifact-keeper/issues/6401)), streamed cache hits verified against their SHA-256 ([#4323](https://github.com/artifact-keeper/artifact-keeper/issues/4323)), the re-catalog sweep ([#6429](https://github.com/artifact-keeper/artifact-keeper/issues/6429)), and Generic Remotes that forward chosen query parameters ([#6563](https://github.com/artifact-keeper/artifact-keeper/issues/6563)).
+- **Conda.** Warm a Remote from a lockfile ([#4184](https://github.com/artifact-keeper/artifact-keeper/issues/4184)), `Range` on package downloads ([#4183](https://github.com/artifact-keeper/artifact-keeper/issues/4183)), and a CEP 47 `indexed_timestamp` that respects holds ([#6525](https://github.com/artifact-keeper/artifact-keeper/issues/6525)).
+- **Auth.** The display name comes from `OIDC_DISPLAY_NAME_CLAIM`, and sign-out can end the provider's session with RP-initiated logout, off by default ([#6505](https://github.com/artifact-keeper/artifact-keeper/issues/6505)).
+- **Maven age gate** follow-ups and age-gate decisions visible through Maven virtuals on every replica ([#6735](https://github.com/artifact-keeper/artifact-keeper/issues/6735), [#6786](https://github.com/artifact-keeper/artifact-keeper/issues/6786), [#6345](https://github.com/artifact-keeper/artifact-keeper/issues/6345)).
+- **Operations.** `/health` reports the TLS key exchange each outbound stack offers ([#6733](https://github.com/artifact-keeper/artifact-keeper/issues/6733)); build records can be deleted and expire ([#6096](https://github.com/artifact-keeper/artifact-keeper/issues/6096), [#6099](https://github.com/artifact-keeper/artifact-keeper/issues/6099)); filesystem storage warns at 95% disk use ([#5191](https://github.com/artifact-keeper/artifact-keeper/issues/5191)); vulnerability-database age is reported, with an optional staleness warning ([#5177](https://github.com/artifact-keeper/artifact-keeper/issues/5177)).
+- **Storage.** Virtual-hosted-style S3 and Alibaba Cloud OSS ([#6288](https://github.com/artifact-keeper/artifact-keeper/issues/6288), [#6644](https://github.com/artifact-keeper/artifact-keeper/issues/6644)), an S3 read-inactivity timeout ([#5230](https://github.com/artifact-keeper/artifact-keeper/issues/5230)), and presigned downloads that keep the file name ([#6495](https://github.com/artifact-keeper/artifact-keeper/issues/6495)).
+
+### Fixes
+
+- **Lifecycle and deletes.** Sweeps update each format's derived state as a single delete does ([#6469](https://github.com/artifact-keeper/artifact-keeper/issues/6469), [#6581](https://github.com/artifact-keeper/artifact-keeper/issues/6581)) and keep the children of a live image index ([#6588](https://github.com/artifact-keeper/artifact-keeper/issues/6588)).
+- **PyPI.** Gzip index reads, the root index served from the catalog, and `HEAD` of a cached distribution on presigned deployments ([#5983](https://github.com/artifact-keeper/artifact-keeper/issues/5983), [#6402](https://github.com/artifact-keeper/artifact-keeper/issues/6402), [#6418](https://github.com/artifact-keeper/artifact-keeper/issues/6418)).
+- **Replication.** A push made as a peer drops off the network is delivered after the heal ([#6134](https://github.com/artifact-keeper/artifact-keeper/issues/6134)), and a refused push is re-driven once the cause clears ([#6457](https://github.com/artifact-keeper/artifact-keeper/issues/6457), [#6723](https://github.com/artifact-keeper/artifact-keeper/issues/6723)).
+
+### Known issues at 1.13.0
+
+- An OIDC user who enrolled Artifact Keeper TOTP gets a local sign-out only; the provider session stays open ([#6744](https://github.com/artifact-keeper/artifact-keeper/issues/6744)).
+- Downloads through a Virtual repository do not forward the query to a Generic Remote member ([#6712](https://github.com/artifact-keeper/artifact-keeper/issues/6712)).
+- Conda packages migrated from Artifactory carry no dependencies in their repodata record yet ([#5266](https://github.com/artifact-keeper/artifact-keeper/issues/5266)).
+- The usage-ledger side effects of [#6598](https://github.com/artifact-keeper/artifact-keeper/issues/6598) are tracked in [#6745](https://github.com/artifact-keeper/artifact-keeper/issues/6745).
+- The web UI is released separately. Use web 1.12.2 or later: in 1.12.1 and earlier, PDF previews can render blank against backend 1.13.
+
+## Patches
+
+### 1.13.3 (2026-12-21)
+
+**This release refuses calls that 1.13.2 accepted**; see **Upgrade notes from the patches**.
+
+- **Access control:** SBOM, license policy, approval and promotion routes follow the token's scopes and repository list ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)), and group management needs an unrestricted credential ([#7365](https://github.com/artifact-keeper/artifact-keeper/issues/7365)).
+- **Scanning:** hosted Debian, RPM and Alpine packages are graded against a distribution release ([#7363](https://github.com/artifact-keeper/artifact-keeper/issues/7363)). A failed Grype database probe no longer makes cached verdicts stale ([#7256](https://github.com/artifact-keeper/artifact-keeper/issues/7256)), and Grype unpacks image layers in the scan workspace instead of `/tmp` ([#7258](https://github.com/artifact-keeper/artifact-keeper/issues/7258)).
+- **Storage:** deletes run only within their lease ([#7290](https://github.com/artifact-keeper/artifact-keeper/issues/7290)), trash is kept for its full retention window ([#7291](https://github.com/artifact-keeper/artifact-keeper/issues/7291)), and a restore no longer overwrites artifacts redeployed since the backup ([#6976](https://github.com/artifact-keeper/artifact-keeper/issues/6976)).
+- **Proxy:** a cancelled chunked fill no longer caches a partial body ([#7212](https://github.com/artifact-keeper/artifact-keeper/issues/7212)). The Package Age Policy no longer holds Debian, RPM, Alpine, Conda and Helm indexes ([#7250](https://github.com/artifact-keeper/artifact-keeper/issues/7250)) or NuGet and Terraform version listings ([#7232](https://github.com/artifact-keeper/artifact-keeper/issues/7232)).
+- **Clients:** `git lfs pull` works without credentials on a public repository ([#6757](https://github.com/artifact-keeper/artifact-keeper/issues/6757)), and new hosted npm publishes carry `dist.shasum` ([#6367](https://github.com/artifact-keeper/artifact-keeper/issues/6367)).
+- **Setting:** `SCAN_RESULT_RETENTION_DAYS` turns on an hourly job that deletes superseded scan results; it is off by default ([#7233](https://github.com/artifact-keeper/artifact-keeper/issues/7233)).
+- **Dependencies:** wasmtime 48.0.12 for RUSTSEC-2026-0691, 0692 and 0693 ([#7356](https://github.com/artifact-keeper/artifact-keeper/issues/7356)), curl 8.24.0 ([#6961](https://github.com/artifact-keeper/artifact-keeper/issues/6961)), and golang.org/x/net 0.64.0 in the bundled `buildctl`, `grype` and trivy for CVE-2026-97044 ([#7381](https://github.com/artifact-keeper/artifact-keeper/issues/7381)). The scanner adapter moves to 1.7.6.
+- **Eight migrations** (469, 470, 478, 481 to 485):
+  - 469 drops a duplicate index on `artifacts` and 478 builds one, both `CONCURRENTLY`; 470 adds three indexes for artifact deletes with a plain `CREATE INDEX`, which blocks writes to those tables while it runs.
+  - 481 removes permission rules whose repository or group is gone ([#7217](https://github.com/artifact-keeper/artifact-keeper/issues/7217)). 482 corrects the recorded size of multi-arch tags ([#6845](https://github.com/artifact-keeper/artifact-keeper/issues/6845)).
+  - 483 marks existing zero-finding scans of hosted Debian, RPM and Alpine packages as partial, in batches of 5,000. 484 and 485 build indexes `CONCURRENTLY`.
+
+### 1.13.2 (2026-12-15)
+
+A security patch release. **Several fixes refuse downloads, versions or packages that 1.13.1 served, and two need a one-time action**; see **Upgrade notes from the patches**.
+
+- **Twelve advisories:**
+  - **Scan verdicts and holds:** partial rescans could clear a vulnerable verdict ([GHSA-59r3-w7wc-7j42](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-59r3-w7wc-7j42), medium); the quarantine status depended on scanner order ([GHSA-rj72-8v4h-v48g](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-rj72-8v4h-v48g), medium); older Generic and ML model revisions ignored the artifact's hold ([GHSA-38rx-4226-p94m](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-38rx-4226-p94m), medium); held and rejected artifacts were replicated to peers ([GHSA-rphp-f8hv-jhq3](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-rphp-f8hv-jhq3), medium); PyPI indexes listed held distributions ([GHSA-jgxc-xr3r-4jch](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-jgxc-xr3r-4jch), low); a nested virtual's scan-on-proxy policy was ignored ([GHSA-cfmw-q8vq-q4gv](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-cfmw-q8vq-q4gv), low).
+  - **Policies:** PyPI and npm curation rules used the wrong version ordering ([GHSA-mgvw-7cm5-2jcr](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-mgvw-7cm5-2jcr), medium); license policies missed a denied license inside a compound expression ([GHSA-2jfp-mc9m-x79q](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-2jfp-mc9m-x79q), low).
+  - **Access and isolation:** removing administrator rights took up to 5 minutes to reach cached API tokens ([GHSA-59pj-c674-835f](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-59pj-c674-835f), medium); caches could serve a previous repository's content after its key was reused ([GHSA-r6vp-hhh9-xm97](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-r6vp-hhh9-xm97), medium); Remote path templates expanded text taken from the request ([GHSA-pmhv-9r7x-w9rh](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-pmhv-9r7x-w9rh), low).
+  - **Denial of service:** crafted lockfiles could tie up CPU ([GHSA-pvhg-qq6c-fwj7](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-pvhg-qq6c-fwj7), medium).
+- **Signing:** Alpine indexes are signed with RSA SHA-256 instead of SHA-1 ([#6813](https://github.com/artifact-keeper/artifact-keeper/issues/6813)), and new Hex registry keys are RSA-4096 ([#6814](https://github.com/artifact-keeper/artifact-keeper/issues/6814)).
+- **Upload sessions:** an OCI or Incus/LXC upload can only be continued by the user who started it ([#7024](https://github.com/artifact-keeper/artifact-keeper/issues/7024), [#6992](https://github.com/artifact-keeper/artifact-keeper/issues/6992)).
+- **Fixes:** NuGet V3 registrations list dependencies ([#6647](https://github.com/artifact-keeper/artifact-keeper/issues/6647)), Cargo's resolver sees the minimum Rust version of hosted crates ([#6790](https://github.com/artifact-keeper/artifact-keeper/issues/6790)), a reused scan keeps the full SBOM ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)), and a restart no longer moves an OCI tag back to an imported manifest ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)).
+- **Migrations 479 and 480**, both light: a nullable column on `proxy_scan_results` and a trigger on `users`.
+
+### 1.13.1 (2026-12-13)
+
+- **Generic:** chunked uploads appear in Packages ([#6919](https://github.com/artifact-keeper/artifact-keeper/issues/6919)).
+- **Remotes** pass on the upstream's `Last-Modified` header ([#6921](https://github.com/artifact-keeper/artifact-keeper/issues/6921)), and Debian pool downloads skip a storage read for each cached index ([#6650](https://github.com/artifact-keeper/artifact-keeper/issues/6650)).
+- **Dependency-Track** findings load for large projects ([#6839](https://github.com/artifact-keeper/artifact-keeper/issues/6839)).
+- **Dependencies:** lettre 0.11.26 for RUSTSEC-2026-0665, 0668 and 0669 ([#7006](https://github.com/artifact-keeper/artifact-keeper/issues/7006)), and klauspost/compress 1.20.2 in the bundled `buildctl` and trivy for CVE-2026-116591 ([#7053](https://github.com/artifact-keeper/artifact-keeper/issues/7053)). The scanner adapter moves to 1.7.4.
+- No migrations.
+
+---
+
+Full changelogs: [v1.13.0 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.13.0) and [v1.13.3 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.13.3). See [Support Policy](/docs/getting-started/support-policy/) for the version-support matrix.

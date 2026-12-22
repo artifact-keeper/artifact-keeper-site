@@ -3,7 +3,33 @@ title: "Helm Chart Deployment"
 description: "Deploy Artifact Keeper on Kubernetes using the official Helm chart"
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Aside, Code } from '@astrojs/starlight/components';
+import { release } from '../../../../data/site';
+import { helmChart, webUi } from '../../../../data/support';
+import snapshot from '../../../../data/upgrade-snapshot.json';
+import { canStartOn, cmpV } from '../../../../lib/upgrade-advice';
+
+export const backendVersion = release.version.replace(/^v/, '');
+export const adapterVersionUrl = `https://github.com/artifact-keeper/artifact-keeper/blob/${release.version}/docker/scanner-adapter/VERSION`;
+/** Releases whose database the chart's default backend refuses to start on. */
+export const refused = snapshot.versions.map((x) => x.v).filter((v) => !canStartOn(v, helmChart.backend)).sort(cmpV);
+export const imageTags = `backend:
+  image:
+    tag: "${backendVersion}"
+web:
+  image:
+    tag: "${webUi.recommended}"
+scannerAdapter:
+  image:
+    tag: "ADAPTER_VERSION"`;
+export const upgradeCommand = `helm repo update
+
+helm upgrade ak artifact-keeper/artifact-keeper \\
+  --namespace artifact-keeper \\
+  -f my-values.yaml
+
+# Check rollout status
+kubectl rollout status deployment/ak-artifact-keeper-backend -n artifact-keeper`;
 
 :::caution[Upgrading from 1.1.x?]
 This page describes 1.2.x and later. The search backend changed from Meilisearch to OpenSearch. See the [migration guide](/docs/deployment/migration-meili-to-opensearch/) for env var changes, port changes, and rollout steps.
@@ -13,12 +39,12 @@ This page describes 1.2.x and later. The search backend changed from Meilisearch
 The Helm chart, Terraform modules, ArgoCD configs, and monitoring stack are provided as **getting started templates**. They should be reviewed and modified to match your specific infrastructure requirements, security policies, and operational needs before use in production.
 :::
 
-Deploy Artifact Keeper on Kubernetes using the official Helm chart. The chart includes all services: backend API, web frontend, PostgreSQL, OpenSearch, Trivy, and DependencyTrack.
+Deploy Artifact Keeper on Kubernetes using the official Helm chart. The chart includes all services: backend API, web frontend, PostgreSQL, OpenSearch, Trivy, the scanner adapter, and DependencyTrack.
 
 ## Prerequisites
 
-- Kubernetes 1.24+ cluster
-- Helm 3.10+
+- Kubernetes 1.26+ cluster
+- Helm 3.12+
 - kubectl configured
 
 ## Quick Start
@@ -42,6 +68,10 @@ The chart generates the JWT secret and the PostgreSQL password and keeps them ac
 
 :::note[Chart version]
 This needs chart 1.9.53 or later, the first release with [artifact-keeper-iac#417](https://github.com/artifact-keeper/artifact-keeper-iac/pull/417). Older charts fail with `secrets.jwtSecret is required` until you add `--set secrets.jwtSecret=$(openssl rand -base64 48) --set postgres.auth.password=$(openssl rand -hex 16)`.
+:::
+
+:::note[Chart version and application version]
+The chart is released separately from the backend and the web UI, so its default image tags can be older than the newest releases. Chart {helmChart.version} deploys backend {helmChart.backend} and web UI {helmChart.web} by default; the newest backend release is {backendVersion}. To see what the newest chart was built for, run `helm show chart artifact-keeper/artifact-keeper` and read `appVersion`. To run a newer release than the chart's default, [set the image tags](#upgrading).
 :::
 
 :::caution[Argo CD and helm template]
@@ -81,15 +111,20 @@ helm install ak charts/artifact-keeper/ \
 
 ## Environment Overlays
 
-The chart ships with three value files:
+The chart includes these value files, among others:
 
 | File | Use Case | Replicas | PostgreSQL | Features |
 |------|----------|----------|------------|----------|
-| `values.yaml` | Development | 1 | In-cluster | All services, dev credentials |
-| `values-staging.yaml` | Staging | 2 | In-cluster | HPA, PDB, NetworkPolicy, monitoring |
+| `values.yaml` | Development | 1 | In-cluster | Default services, generated credentials, NetworkPolicy, TLS |
+| `values-staging.yaml` | Staging | 2 | In-cluster | HPA, PDB, NetworkPolicy, monitoring, TLS |
 | `values-production.yaml` | Production | 3+ | External (RDS) | HPA, PDB, NetworkPolicy, monitoring, TLS |
 
+`values-staging.yaml` sets the backend and web image tags to `dev`, which are development builds. Set `backend.image.tag` and `web.image.tag` to run a release. It also turns off generated credentials, so set `secrets.jwtSecret` and `postgres.auth.password`.
+
 ## Architecture
+
+The edge deployment is off by default (`edge.enabled: false`). OpenSearch runs as a Deployment with one replica, and as a StatefulSet with two or more.
+
 
 ```mermaid
 graph TD
@@ -101,7 +136,7 @@ graph TD
         WEB["Web Frontend\n(Deployment)"]
         EDGE["Edge Replication\n(Deployment)"]
         PG["PostgreSQL\n(StatefulSet)"]
-        MS["OpenSearch\n(StatefulSet)"]
+        MS["OpenSearch\n(Deployment)"]
         TV["Trivy\n(Deployment)"]
         DT["DependencyTrack\n(Deployment)"]
         HPA["HPA"]
@@ -128,12 +163,20 @@ graph TD
 |-----------|-------------|---------|
 | `backend.enabled` | Enable backend | `true` |
 | `backend.replicaCount` | Number of replicas | `1` |
-| `backend.image.tag` | Image tag | `dev` |
+| `backend.image.tag` | Image tag | Pinned in each chart release |
 | `backend.resources.requests.cpu` | CPU request | `250m` |
 | `backend.resources.requests.memory` | Memory request | `256Mi` |
 | `backend.persistence.size` | Storage size | `10Gi` |
 | `backend.autoscaling.enabled` | Enable HPA | `false` |
 | `backend.podDisruptionBudget.enabled` | Enable PDB | `false` |
+
+### Web UI and Scanner Adapter
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `web.image.tag` | Web UI image tag | Pinned in each chart release |
+| `scannerAdapter.enabled` | Enable the scanner adapter | `true` |
+| `scannerAdapter.image.tag` | Scanner adapter image tag, versioned separately from the backend | Pinned in each chart release |
 
 ### Database
 
@@ -156,18 +199,16 @@ graph TD
 
 ### Search (OpenSearch)
 
-Search is handled by a top-level `opensearch:` values block. The chart ships an in-cluster single-node OpenSearch StatefulSet by default. For external OpenSearch clusters (managed service, existing shared cluster), disable the in-cluster deployment and point the backend at the external endpoint via `backend.env`.
+Search is handled by a top-level `opensearch:` values block. The chart ships an in-cluster single-node OpenSearch Deployment by default. For external OpenSearch clusters (managed service, existing shared cluster), disable the in-cluster deployment and set `backend.env.OPENSEARCH_URL` to the external endpoint. The default network policy blocks ports other than 443, such as 9200; see [Production Deployment](#production-deployment).
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `opensearch.enabled` | Deploy in-cluster OpenSearch | `true` |
 | `opensearch.image.repository` | OpenSearch image | `opensearchproject/opensearch` |
 | `opensearch.image.tag` | Image tag | `2.19.1` |
-| `opensearch.persistence.size` | Storage size | `20Gi` |
+| `opensearch.persistence.size` | Storage size | `5Gi` |
 | `opensearch.auth.username` | Admin username | `admin` |
-| `opensearch.auth.existingSecret` | Use existing K8s secret for the admin password | `""` |
-
-The chart change that introduces this top-level block is landing in a companion PR to `artifact-keeper-iac`. Until that chart version is released, stick with the previous values schema.
+| `opensearch.auth.password` | Admin password, required when `opensearch.disableSecurityPlugin` is `false` | `""` |
 
 ### Ingress
 
@@ -176,7 +217,7 @@ The chart change that introduces this top-level block is landing in a companion 
 | `ingress.enabled` | Enable Ingress | `true` |
 | `ingress.className` | Ingress class | `nginx` |
 | `ingress.host` | Hostname | `artifacts.example.com` |
-| `ingress.tls.enabled` | Enable TLS | `false` |
+| `ingress.tls.enabled` | Enable TLS | `true` |
 
 ### Monitoring
 
@@ -184,7 +225,7 @@ The chart change that introduces this top-level block is landing in a companion 
 |-----------|-------------|---------|
 | `serviceMonitor.enabled` | Enable Prometheus ServiceMonitor | `false` |
 | `serviceMonitor.interval` | Scrape interval | `30s` |
-| `networkPolicy.enabled` | Enable NetworkPolicy | `false` |
+| `networkPolicy.enabled` | Enable NetworkPolicy | `true` |
 
 ## Production Deployment
 
@@ -192,9 +233,11 @@ For production, we recommend:
 
 1. **Use external PostgreSQL (RDS)** — Set `postgres.enabled: false` and configure `externalDatabase.*`
 2. **Use S3 for artifact storage** — Configure S3 env vars in `backend.env`
-3. **Enable TLS** — Set `ingress.tls.enabled: true` with cert-manager
+3. **Use TLS** — Keep `ingress.tls.enabled: true`. The chart does not create the certificate: create the TLS Secret named in `ingress.tls.secretName` (default `artifact-keeper-tls`), or have cert-manager create it by setting `ingress.annotations`, for example `cert-manager.io/cluster-issuer: letsencrypt-prod`
 4. **Enable monitoring** — Set `serviceMonitor.enabled: true` with kube-prometheus-stack
-5. **Enable network policies** — Set `networkPolicy.enabled: true`
+5. **Keep network policies on** — Leave `networkPolicy.enabled: true`, and check that it fits your cluster. Policies take effect only if your cluster's network plugin enforces them.
+   - **Incoming:** from outside the release, only ingress-nginx in the `ingress-nginx` namespace and pods in the `monitoring` namespace can reach the backend and web UI. For other namespaces set `networkPolicy.ingressNamespace` and `networkPolicy.monitoringNamespace`; for another ingress controller set `networkPolicy.ingressPeers`.
+   - **Outgoing:** the backend can reach only DNS, PostgreSQL on 5432, HTTPS on 443 and the chart's own services. For anything else, such as Redis, LDAP, SMTP or an external OpenSearch on 9200, add your own NetworkPolicy
 6. **Use external secrets** — Use `externalDatabase.existingSecret` for database credentials
 
 ## Upgrading from Meilisearch (1.1 to 1.2)
@@ -203,29 +246,45 @@ Artifact Keeper 1.2 replaces Meilisearch with OpenSearch as the search backend. 
 
 ## Using Docker Hub Instead of ghcr.io
 
-To pull the backend and web images from Docker Hub instead of the default ghcr.io:
+To pull the backend, web and scanner adapter images from Docker Hub instead of the default ghcr.io:
 
 ```bash
 helm install artifact-keeper artifact-keeper/artifact-keeper \
-  --set backend.image.registry=docker.io \
-  --set backend.image.repository=artifactkeeper/backend \
-  --set web.image.registry=docker.io \
-  --set web.image.repository=artifactkeeper/web
+  --set backend.image.repository=docker.io/artifactkeeper/backend \
+  --set web.image.repository=docker.io/artifactkeeper/web \
+  --set scannerAdapter.image.repository=docker.io/artifactkeeper/scanner-adapter
 ```
 
-The scanner adapter and Trivy images are published only on ghcr.io, so they stay there. Don't use `global.imageRegistry` for this: it would point them at Docker Hub paths that don't exist.
+The chart's Trivy image is published only on ghcr.io, so it stays there. Don't use `global.imageRegistry` for this: it would point the images at Docker Hub paths that don't exist.
 
 ## Upgrading
 
-```bash
-# Upgrade with new values
-helm upgrade ak charts/artifact-keeper/ \
-  -f charts/artifact-keeper/values-production.yaml \
-  --namespace artifact-keeper
+[Back up the database](/docs/advanced/backup/) first. Then use [Should I upgrade?](/should-i-upgrade/) to find the upgrade path and the release notes to read for your version. Read the chart's [upgrade notes](https://github.com/artifact-keeper/artifact-keeper-iac/tree/main/charts/artifact-keeper#upgrading) too.
 
-# Check rollout status
-kubectl rollout status deployment/ak-artifact-keeper-backend -n artifact-keeper
-```
+{refused.length > 0 && (
+  <Aside type="danger" title="The chart's default backend can be too old for your database">
+    Chart {helmChart.version} deploys backend {helmChart.backend} by default. That backend refuses to start on a database that one of these releases has migrated: {refused.join(', ')}. If you run one of them, set <code>backend.image.tag</code> in your values file, to the release you run or a newer one that has its migrations. The <a href="/docs/release-notes/v1-13-0/#upgrading">upgrade notes</a> list the lowest release that starts.
+  </Aside>
+)}
+
+Set the image tags of the release you want in your values file, here `my-values.yaml`:
+
+<Code code={imageTags} lang="yaml" />
+
+Then upgrade with that file:
+
+<Code code={upgradeCommand} lang="bash" />
+
+:::caution[Keep the image tags in your values file]
+Don't pass them with `--set`: the next `helm upgrade` that uses `-f` or `--set` drops them. If an upgrade leaves the tags out, Helm deploys the chart's default backend. When that is older than the backend that last migrated your database, it does not start (`VersionMissing`). By default the chart stops the old backend pods first, so the backend is then down.
+:::
+
+- Replace `ADAPTER_VERSION` with the scanner adapter version that belongs to the backend release: for {release.version} it is in <a href={adapterVersionUrl}>docker/scanner-adapter/VERSION</a>.
+- Backend {webUi.neededFromBackend} and later need web UI {webUi.minimum} or later, so change the tags together.
+- Tags in your values file override the chart's defaults, so update them on every upgrade. Remove the backend and scanner adapter tags only when the chart's `appVersion` is a release that starts on your database: see the table in the [upgrade notes](/docs/release-notes/v1-13-0/#upgrading).
+- Pass your whole values file on every upgrade. If you installed with `--set`, save those values first with `helm get values ak --namespace artifact-keeper -o yaml > my-values.yaml`. The file can contain secrets.
+
+If you installed from the chart's repository, update your clone and use `charts/artifact-keeper/` with the same `-f` files instead.
 
 ## Uninstalling
 

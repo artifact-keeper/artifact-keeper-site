@@ -3,23 +3,33 @@ title: Support Policy
 description: Which Artifact Keeper versions receive fixes, how often releases ship, and how to report a security issue.
 ---
 
+import SupportTable from '../../../../components/SupportTable.astro';
+import { release } from '../../../../data/site';
+import { supportedLinesText } from '../../../../data/support';
+
 {/*
-  Sources (checked 2026-11-02):
+  Sources (checked 2026-12-21):
   - Supported versions: upstream SECURITY.md
     (gh api repos/artifact-keeper/artifact-keeper/contents/SECURITY.md)
-  - Release cadence and current release: gh release list -R artifact-keeper/artifact-keeper -L 40
+  - Supported lines: artifact-keeper#6951 (three newest minor lines, no time
+    limit), which replaced the 30-day window from D3 in artifact-keeper#6183
+  - Release cadence: gh release list -R artifact-keeper/artifact-keeper -L 40
+  - Current release: read at build time (src/data/release.ts)
+  - The table below derives from `supportedLines` in src/data/support.ts and the release
+    list read at build time (src/data/upgrade-snapshot.json).
   MDX does not allow <!-- --> HTML comments, so this is an MDX comment.
 */}
 
-Only the latest release is supported. Upstream's [SECURITY.md](https://github.com/artifact-keeper/artifact-keeper/blob/main/SECURITY.md) lists:
+Artifact Keeper supports the **{supportedLinesText} newest minor release lines**. When a new minor version ships, the oldest of them reaches end of life. There is no time limit inside that window. The policy is set in [artifact-keeper#6951](https://github.com/artifact-keeper/artifact-keeper/issues/6951) and stated in [SECURITY.md](https://github.com/artifact-keeper/artifact-keeper/blob/main/SECURITY.md).
 
-| Version | Supported |
-|---------|-----------|
-| `main` (development) | Yes |
-| Latest release tag | Yes |
-| Older releases | No |
+<SupportTable />
 
-The current release is **v1.11.10** (2026-10-29). Fixes, including security fixes, ship as new releases on the latest line; older lines do not receive backports. Keep your instance on the latest release.
+- **Security fixes go to every supported line.** If a fix cannot be backported safely to an older line, its advisory says so and names the release that fixes it.
+- **Older lines never get new features.** Fixes ship only as new patch releases, so run the latest patch of your line.
+
+The current release is **{release.version}** ({release.date}). The latest patch of each supported line is in the table above. To check whether your version needs an upgrade, and what the upgrade involves, use [Should I upgrade?](/should-i-upgrade/).
+
+Each published [security advisory](https://github.com/artifact-keeper/artifact-keeper/security/advisories) names the affected versions and the release that fixes them.
 
 ## Cadence
 

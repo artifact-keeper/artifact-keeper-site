@@ -1,9 +1,11 @@
 ---
-title: "Remote & Virtual Repositories"
-description: "Set up pull-through caching with remote repositories and aggregate multiple sources with virtual repositories."
+title: "Proxy Caching: Remote & Virtual Repositories"
+description: "Proxy upstream package registries with remote repositories, host your own packages in local repositories, and combine both with virtual repositories."
 ---
 
-Artifact Keeper supports three repository types beyond standard hosted repositories:
+Artifact Keeper calls a repository that proxies an upstream registry a **remote repository**. If you are looking for a package proxy, registry mirror, or pull-through cache, create a remote repository. To publish your own packages, create a **local repository**.
+
+These three repository types cover hosting, proxying, and aggregation:
 
 | Type | Purpose |
 |------|---------|
@@ -13,11 +15,36 @@ Artifact Keeper supports three repository types beyond standard hosted repositor
 
 Remote and virtual repositories let you use Artifact Keeper as a transparent caching proxy in front of public registries like PyPI, npmjs.com, crates.io, Maven Central, and others.
 
+## Repository Types and Storage Backends
+
+Repository type controls how packages are served. A **storage backend** controls where Artifact Keeper stores their bytes, such as a filesystem or S3 bucket. A local repository can use cloud storage; “local” means hosted by Artifact Keeper, not necessarily stored on local disk.
+
+The terms **proxy cache** and **proxy-cache backend** refer to the cached upstream content and the storage implementation used to persist it. `proxy-cache/` is an internal storage namespace. It is not another repository type or a value to set for `STORAGE_BACKEND`. Configure proxying with `repo_type: "remote"` and `upstream_url`; configure storage separately.
+
+The proxy cache uses the instance's `STORAGE_BACKEND` when that is `filesystem`, `s3` or `gcs`. On an Azure Blob instance it uses Azure only when `AZURE_PROXY_CACHE_ENABLED=true` is set (1.12.0 and later). Otherwise the cache is kept on the local filesystem under `STORAGE_PATH`, and a remote repository must be created with `"storage_backend": "filesystem"`. See [Storage Backends](/docs/advanced/storage) for storage configuration.
+
+A package proxy is also distinct from a [reverse proxy](/docs/deployment/reverse-proxy), such as Nginx or Caddy, placed in front of Artifact Keeper for HTTPS and routing.
+
+## Choosing Where to Push and Pull
+
+For a setup with private packages and public dependencies:
+
+1. Publish your own packages to a **local** repository, such as `pypi-local`.
+2. Create a **remote** repository, such as `pypi-remote`, pointing at PyPI. Packages are fetched on demand; creating the repository does not download the entire upstream registry.
+3. Optionally combine both in a **virtual** repository, such as `pypi`, with the local member first.
+4. Configure clients to install from the virtual repository, while publishing directly to the local repository. If you only need an upstream cache, clients can install from the remote repository directly.
+
+For the PyPI example below, installations use `/pypi/pypi/simple/` and uploads target `/pypi/pypi-local/`. The first `pypi` is the package format route; the next segment is the repository key.
+
 ## Supported Formats
 
 Remote proxy and virtual resolution is supported for **all** package formats:
 
 npm, PyPI, Maven, Cargo, Go, Hex, RubyGems, NuGet, Helm, Conan, Composer, CocoaPods, Swift SPM, Pub (Dart/Flutter), Sbt, CRAN, Conda, RPM, Debian, Alpine, Git LFS, Chef, Puppet, Ansible, Terraform, VS Code Extensions, JetBrains Plugins, Hugging Face, and Protobuf/BSR.
+
+Agent Plugins repositories support Remote with one rule: the upstream is a hosted Agent Plugins repository on another Artifact Keeper (`https://central.example.com/agentplugins/<key>`), not a GitHub-hosted marketplace, and every archive is checked against the SHA-256 the upstream lists before it is cached. Virtual Agent Plugins repositories are not supported yet: creating one is refused with `400`. See the [Agent Plugins guide](/docs/guides/agent-plugins/#remote-repositories).
+
+MCP Registry repositories support Remote and Virtual too, with their own rules: by default a Remote MCP repository serves only the upstream servers an administrator approved, and a Virtual never serves a name from a Remote member when a hosted member holds it. See the [MCP Registry guide](/docs/guides/mcp-registry/#remote-and-virtual-repositories).
 
 ## Creating a Remote Repository
 
@@ -77,7 +104,7 @@ curl -X PUT "http://localhost:8080/api/v1/repositories/pypi-remote/cache-ttl" \
   -d '{"cache_ttl_seconds": 3600}'
 ```
 
-`cache_ttl_seconds` must be between `1` and `2592000` (30 days). Writes are
+`cache_ttl_seconds` must be between `1` and `315360000` (about 10 years). Writes are
 only accepted on remote (proxy) repositories.
 
 Read the current TTL for any repository:
@@ -102,6 +129,29 @@ will actually apply (`86400` seconds = 24 hours).
 ### Write Protection
 
 Remote repositories are **read-only**. Attempts to upload or publish to a remote repository return `405 Method Not Allowed`. This prevents accidentally pushing packages to a proxy mirror.
+
+### Generic Remotes: forwarding query parameters
+
+Since 1.13.0.
+
+By default a Generic Remote fetches its upstream with the path alone and caches the result under the path, so the client's query string is dropped. Some upstreams answer differently by query: `https://go.dev/dl/` is an HTML page, while `https://go.dev/dl/?mode=json` is the JSON release index. To proxy such an upstream, name the query parameters the Remote forwards in `generic_forwarded_query_params`, on create or with a `PATCH`:
+
+```bash
+curl -X PATCH http://localhost:8080/api/v1/repositories/go-dl-remote \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"generic_forwarded_query_params": ["mode", "include"]}'
+```
+
+With this setting, `dl/` and `dl/?mode=json` are fetched and cached as separate entries.
+
+- **Only the named parameters are forwarded.** Every other parameter in the client's query is dropped, so cache busters cannot multiply the cache. Names match exactly and case-sensitively (`mode` does not forward `Mode`).
+- **Forwarded parameters are part of the cache key.** They are sorted by name, so the key does not depend on the client's order. Each distinct value of a named parameter is its own upstream fetch and cache entry, so list only parameters with a small, fixed set of values.
+- **Credentials are never forwarded.** `version`, `ticket`, `token`, `access_token`, `sig`, `signature`, `api_key`, `apikey`, `key`, `auth`, `password`, `sv`, `se`, `sp`, and any name starting with `X-Amz-` or `X-Goog-` are refused in the list (`400`) and never sent upstream.
+- **Limits.** At most 16 names, each 1 to 64 characters of letters, digits, `.`, `_` and `-`. A forwarded query longer than 512 bytes is refused with `400`.
+- **Generic Remotes only.** Setting the list on any other repository is refused with `400`. The repository's details return the list on a Generic Remote (empty when not set). An empty list turns forwarding off again.
+
+With no list set nothing changes: no query is forwarded. Downloads through a Virtual repository do not forward the query to a Generic Remote member.
 
 ## Creating a Virtual Repository
 
@@ -173,6 +223,10 @@ Members with a **lower priority number** are checked first. If a package is foun
 
 Like remote repos, virtual repositories are **read-only**. Uploads must target a specific local repository directly.
 
+### Access
+
+Members keep their own permissions. **To read through a virtual, the principal needs read on each private member it should see.** Public and internal members need no grant for a signed-in user. If every member is private, a grant on the virtual alone yields an empty channel. For example, a group granted `read` on a Maven virtual whose only member is a private remote, but not on that remote, gets a 404 for every artifact requested through the virtual. See [Virtual Repositories](/docs/advanced/auth#virtual-repositories) for a group-grant example and the `X-AK-Virtual-Members-Notice` header the listing endpoints add in that case.
+
 ### npm scope policy (v1.5.1)
 
 npm virtual repositories support an optional, admin-defined **scope allow-list** (#2327): a Remote member whose scope does not match the policy is skipped before it is ever queried, so a broad linked upstream (e.g. `registry.npmjs.org`) can be restricted to specific `@scope` names. It is configured per repository (`npm_allowed_scopes` / `npm_allow_unscoped`) via the admin-only, Remote-only `PUT`/`GET /api/v1/repositories/{key}/npm-scope-policy` endpoints. The default is unchanged — with no policy, all scopes are allowed. For scoped-package usage on the client side, see the [npm Registry Guide](/docs/guides/npm).
@@ -184,13 +238,13 @@ Once your repositories are set up, point your package manager at the virtual (or
 ### PyPI / pip
 
 ```bash
-pip install --index-url http://localhost:8080/pypi/simple my-package
+pip install --index-url http://localhost:8080/pypi/pypi/simple/ my-package
 ```
 
 ### npm
 
 ```bash
-npm config set registry http://localhost:8080/npm/
+npm config set registry http://localhost:8080/npm/npm-remote/
 npm install my-package
 ```
 
@@ -199,7 +253,7 @@ npm install my-package
 ```toml
 # .cargo/config.toml
 [registries.myregistry]
-index = "sparse+http://localhost:8080/cargo/pypi-remote/index/"
+index = "sparse+http://localhost:8080/cargo/cargo-remote/"
 ```
 
 ### Maven
@@ -263,7 +317,7 @@ curl -s -X POST "$AK_URL/api/v1/repositories/python/members" \
   -d '{"member_key":"pypi-cache","priority":2}'
 
 # 5. Configure pip to use it
-pip config set global.index-url "$AK_URL/python/simple"
+pip config set global.index-url "$AK_URL/pypi/python/simple/"
 pip config set global.trusted-host "$(echo $AK_URL | sed 's|https\?://||;s|:.*||')"
 
 # 6. Install packages — internal packages resolve first, public ones are cached

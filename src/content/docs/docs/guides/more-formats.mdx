@@ -23,49 +23,52 @@ Install the HuggingFace Hub library:
 pip install huggingface_hub
 ```
 
-Configure authentication:
-
-```python
-from huggingface_hub import login
-
-# Login with token
-login(token="your_artifact_keeper_token")
-```
-
-Or set environment variable:
+Point the client at the repository with environment variables. `huggingface_hub`
+takes its server from `HF_ENDPOINT` and its credential from `HF_TOKEN`, and
+`transformers` and `sentence-transformers` read the same variables:
 
 ```bash
-export HUGGING_FACE_HUB_TOKEN=your_artifact_keeper_token
 export HF_ENDPOINT=https://artifacts.example.com/huggingface/main
+export HF_TOKEN=your_artifact_keeper_token
 ```
+
+`HF_ENDPOINT` includes the `/huggingface/<repo_key>` prefix, with no trailing
+slash. `HF_TOKEN` is an **Artifact Keeper** API token, not a Hugging Face one
+(`read:artifacts` is enough to download); `huggingface_hub` sends it as
+`Authorization: Bearer <token>`. Leave it unset for a public repository.
+
+Do not use `login()` or `hf auth login` for Artifact Keeper: they check the
+token with the Hub's `whoami` call, which Artifact Keeper does not implement.
+And do not leave a real Hugging Face token in `HF_TOKEN` (or in
+`~/.cache/huggingface/token` from an earlier login) while `HF_ENDPOINT` points
+at Artifact Keeper: it is sent to Artifact Keeper, which refuses it with `401`.
 
 #### Uploading Models
 
-Upload a model to Artifact Keeper:
+`huggingface_hub`'s `upload_file`, `upload_folder` and `create_commit` use the
+Hub's commit API, which Artifact Keeper does not implement. Upload files to a
+local repository one at a time with Artifact Keeper's own route, naming the
+file in `X-Filename` (a path such as `onnx/model.onnx` is allowed):
 
-```python
-from huggingface_hub import HfApi
-
-api = HfApi(endpoint="https://artifacts.example.com/huggingface/main")
-
-# Upload entire model directory
-api.upload_folder(
-    folder_path="./my-model",
-    repo_id="myorg/my-model",
-    repo_type="model",
-)
-
-# Upload single file
-api.upload_file(
-    path_or_fileobj="./model.safetensors",
-    path_in_repo="model.safetensors",
-    repo_id="myorg/my-model",
-)
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $AK_TOKEN" \
+  -H "X-Filename: model.safetensors" \
+  --data-binary @model.safetensors \
+  https://artifacts.example.com/huggingface/main/api/models/myorg/my-model/upload/main
 ```
+
+The token needs `write:artifacts` and write permission on the repository. A
+published file is immutable: uploading to a path that already holds a file
+answers `409`. Upload every file of a revision to that revision (`upload/v1.0.0`
+for `revision="v1.0.0"`). See
+[Publishing to a Local repository](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/huggingface.md#publishing-to-a-local-repository)
+for size limits and streaming.
 
 #### Downloading Models
 
-Download models from your private repository:
+With `HF_ENDPOINT` and `HF_TOKEN` set as above, download models from your
+private repository:
 
 ```python
 from huggingface_hub import hf_hub_download
@@ -75,14 +78,10 @@ from transformers import AutoModel
 model_path = hf_hub_download(
     repo_id="myorg/my-model",
     filename="model.safetensors",
-    endpoint="https://artifacts.example.com/huggingface/main",
 )
 
-# Load model with transformers
-model = AutoModel.from_pretrained(
-    "myorg/my-model",
-    endpoint="https://artifacts.example.com/huggingface/main",
-)
+# Load model with transformers (reads HF_ENDPOINT too)
+model = AutoModel.from_pretrained("myorg/my-model")
 ```
 
 #### Snapshots and Revisions
@@ -92,38 +91,46 @@ Work with specific model versions:
 ```python
 from huggingface_hub import snapshot_download
 
-# Download entire model snapshot
+# Download entire model snapshot (from HF_ENDPOINT)
 snapshot_download(
     repo_id="myorg/my-model",
     revision="v1.0.0",
-    endpoint="https://artifacts.example.com/huggingface/main",
 )
 ```
+
+`snapshot_download` and `hf download` against a hosted (local) repository need
+the fix in [artifact-keeper#5300](https://github.com/artifact-keeper/artifact-keeper/pull/5300),
+which shipped in 1.11.12 and is in every 1.12 and later release.
+Earlier releases leave out the `id` field `huggingface_hub` requires in model
+info, so the first call fails. The
+[private model hub walkthrough](https://github.com/artifact-keeper/walkthroughs/tree/main/private-model-hub)
+runs these calls end to end against a hosted repository and a Hub remote.
 
 #### Remote Repositories and Xet Storage
 
 When a HuggingFace repository is configured as **remote** (pull-through to
-`https://huggingface.co`), disabling Xet on the client is recommended:
+`https://huggingface.co`), point `HF_ENDPOINT` at it and download as usual:
 
 ```bash
-export HF_HUB_DISABLE_XET=1
 export HF_ENDPOINT=https://artifacts.example.com/huggingface/hf-remote
 
 hf download openai-community/gpt2
 ```
 
-:::caution
-Without `HF_HUB_DISABLE_XET=1`, `hf download` fails with a `404` on
-`/api/models/{model_id}/xet-read-token/{revision}`.
-
 The Hub now serves most models through Xet, its content-addressed storage
-backend. `huggingface_hub` detects Xet-backed files from the upstream file
-listing and then requests a Xet access token, which Artifact Keeper does not
-issue. Setting the variable makes the client use the ordinary `/resolve/`
-download path, which is fully supported.
+backend, and `huggingface_hub` switches to Xet when the file metadata says a
+file is Xet-backed. Artifact Keeper does not issue Xet access tokens, so it
+strips the Xet fields (`xetHash`, `xetEnabled`) from the metadata it proxies,
+and clients keep using the ordinary `/resolve/` download path, which is fully
+supported and goes through the cache.
+
+:::tip
+If a client still tries Xet (a `404` on
+`/api/models/{model_id}/xet-read-token/{revision}` in its log), set
+`HF_HUB_DISABLE_XET=1` on the client.
 :::
 
-Disabling Xet does not change what you get: the downloaded files are
+Using `/resolve/` instead of Xet does not change what you get: the downloaded files are
 byte-identical, and integrity is still verified against the upstream checksum.
 Only the transfer mechanism differs — plain HTTP range downloads instead of
 Xet's chunked deduplication.
@@ -131,6 +138,27 @@ Xet's chunked deduplication.
 This applies to remote (proxying) repositories only. Hosted repositories that
 you upload models to yourself are unaffected, since their files never come from
 the Hub.
+
+#### Restricting Which Models a Remote Can Fetch
+
+An upstream filter limits a remote repository to the models you approve. A
+Hugging Face remote requests model info as `api/models/<org>/<name>...` and
+files as `<org>/<name>/resolve/...`, so the pattern must match both shapes:
+a filter on only one of them makes `snapshot_download` and `hf download` fail
+on their first call.
+
+```bash
+curl -X PUT https://artifacts.example.com/api/v1/repositories/hf-remote/upstream-filter \
+  -H "Authorization: Bearer $AK_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"include_patterns": ["^(api/models/)?(sentence-transformers|Qwen)/[^/]+(/|$)"]}'
+```
+
+A refused model answers `404` without the Hub being contacted. See
+[Restricting which models a Remote can fetch](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/huggingface.md#restricting-which-models-a-remote-can-fetch)
+for look-alike organisations, single models and case, and
+[Upstream filters](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/upstream-filter.md)
+for how filters work in every format.
 
 ### ML Model (Generic)
 
@@ -292,6 +320,14 @@ publishPlugin {
 ```bash
 ./gradlew publishPlugin
 ```
+
+### Agent Plugins
+
+Host Claude Code, Cursor, Codex and GitHub Copilot plugin bundles in a hosted `agentplugins` repository, or proxy another Artifact Keeper's with a remote one. Claude Code adds the generated marketplace directly with `claude plugin marketplace add`; the other agents install through `ak agent plugins install`. See the [Agent Plugins guide](/docs/guides/agent-plugins/).
+
+### MCP Registry
+
+Host a private catalog of Model Context Protocol servers in an `mcp` repository. It speaks the MCP registry API v0.1, so VS Code's MCP gallery, GitHub Copilot's private registry policy and `mcp-publisher` use it in place of the public registry. See the [MCP Registry guide](/docs/guides/mcp-registry/).
 
 ### JupyterLab Extensions
 
@@ -686,6 +722,8 @@ curl -fsS -X PUT \
 
 ## CI/CD Integration
 
+A repository has one format, so these examples use a `generic` repository (`main`) and a `huggingface` repository (`models`).
+
 ### GitHub Actions Example
 
 ```yaml
@@ -715,15 +753,48 @@ jobs:
 
       - name: Upload ML Model
         run: |
-          pip install huggingface_hub
-          python -c "
-          from huggingface_hub import HfApi
-          api = HfApi(endpoint='https://artifacts.example.com/huggingface/main')
-          api.upload_folder(folder_path='./models', repo_id='myorg/model')
-          "
-        env:
-          HUGGING_FACE_HUB_TOKEN: ${{ secrets.ARTIFACT_KEEPER_TOKEN }}
+          cd models
+          find . -type f | sed 's|^\./||' | while read -r f; do
+            curl -fsS -X POST \
+              -H "Authorization: Bearer ${{ secrets.ARTIFACT_KEEPER_TOKEN }}" \
+              -H "X-Filename: $f" \
+              --data-binary "@$f" \
+              https://artifacts.example.com/huggingface/models/api/models/myorg/model/upload/${{ github.ref_name }} || exit 1
+          done
 ```
+
+### GitLab CI Example
+
+Store the token as a masked CI/CD variable named `ARTIFACT_KEEPER_TOKEN`. If you also mark it protected, protect your `v*` tags, or tag pipelines cannot read it.
+
+```yaml
+upload:
+  stage: deploy
+  image: alpine:3.20
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  before_script:
+    - apk add --no-cache curl make
+  script:
+    - make build
+    - |
+      curl -fsS -X PUT \
+        -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+        -H "Content-Type: application/gzip" \
+        --data-binary @dist/output.tar.gz \
+        "https://artifacts.example.com/api/v1/repositories/main/artifacts/releases/${CI_COMMIT_TAG}/output.tar.gz"
+    - |
+      cd models
+      find . -type f | sed 's|^\./||' | while read -r f; do
+        curl -fsS -X POST \
+          -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+          -H "X-Filename: $f" \
+          --data-binary "@$f" \
+          "https://artifacts.example.com/huggingface/models/api/models/myorg/model/upload/${CI_COMMIT_TAG}" || exit 1
+      done
+```
+
+Both uploads are write-once by default: re-running the job for the same tag fails with HTTP 409.
 
 ## Best Practices
 
@@ -754,7 +825,7 @@ jobs:
 
 ## Remote & Virtual Repositories
 
-All formats on this page support remote proxy and virtual repository aggregation.
+All formats on this page support remote proxy and virtual repository aggregation, except Agent Plugins: an Agent Plugins remote proxies only another Artifact Keeper's hosted Agent Plugins repository, and virtual Agent Plugins repositories are not supported yet.
 
 ### Common Upstream URLs
 

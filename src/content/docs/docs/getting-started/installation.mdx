@@ -21,7 +21,7 @@ The included `docker-compose.yml` provides a complete setup:
 
 | Service | ghcr.io (default) | Docker Hub | Description |
 |---------|-------------------|------------|-------------|
-| **Backend** | `ghcr.io/artifact-keeper/artifact-keeper-backend` | `artifactkeeper/backend` | Rust API server (37 native format handlers) |
+| **Backend** | `ghcr.io/artifact-keeper/artifact-keeper-backend` | `artifactkeeper/backend` | Rust API server (39 native format handlers) |
 | **Web UI** | `ghcr.io/artifact-keeper/artifact-keeper-web` | `artifactkeeper/web` | Next.js frontend |
 | **Caddy** | `caddy:2-alpine` | | Reverse proxy with automatic TLS |
 | **PostgreSQL** | `postgres:18-alpine` | | Metadata database (volume at `/var/lib/postgresql`) |
@@ -171,7 +171,7 @@ sudo systemctl status artifact-keeper
 
 ### Windows Service (Beta)
 
-Artifact Keeper runs as a native Windows Service on Windows Server 2019, 2022, and 2025. An MSI installer handles service registration, directory creation, and configuration. A standalone binary is also available for manual setup. Windows support is currently in beta.
+Artifact Keeper runs as a native Windows Service on Windows Server 2019, 2022, and 2025. You install the backend from the release zip and register it as a service. There is no MSI installer. Windows support is currently in beta.
 
 See the full [Windows Server deployment guide](/docs/deployment/windows) for installation steps, service configuration, and production hardening.
 

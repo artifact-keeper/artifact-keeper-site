@@ -1,19 +1,43 @@
 // Site-wide constants for the landing pages (/, /cloud/, /privacy/).
+import snapshot from './upgrade-snapshot.json';
+import { currentRelease } from './release';
+import type { Snapshot } from '../lib/upgrade-advice';
 
-/** Release shown in the hero eyebrow, the proof row, the footer and the OG image. */
-export const release = { version: 'v1.11.10', date: '2026-10-29' };
+/**
+ * Release shown in the hero eyebrow, the proof row, the footer and the support policy.
+ * Read from the build-time release list (src/data/release.ts); do not edit by hand.
+ * public/og-image.png is a static file and does not follow it.
+ */
+export const release = currentRelease(snapshot as Snapshot);
+
+/**
+ * The release that ships the documented but unreleased features. Pages mark them with
+ * <ComingIn /> (src/components/ComingIn.astro) and formats.ts gives them `since`.
+ */
+export const nextRelease = '1.14.0';
+
+const parts = (v: string) => v.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
+
+/** True once `release` above is `version` or newer: "Coming in" notices hide themselves. */
+export function isReleased(version: string): boolean {
+  const [have, want] = [parts(release.version), parts(version)];
+  for (let i = 0; i < 3; i++) {
+    if ((have[i] ?? 0) !== (want[i] ?? 0)) return (have[i] ?? 0) > (want[i] ?? 0);
+  }
+  return true;
+}
 
 /**
  * Contact points.
  * - `support`: community and product contact (footer, Cloud fallback card, privacy page).
- * - `enterprise`: address for enterprise support and services. Not decided yet: while it is
+ * - `enterprise`: address for enterprise support and services (OpenTeams). While it is
  *   null, enterprise calls to action show only the OpenTeams link. Set it to a string to
  *   render the address (selectable text, copy button, mailto) next to that link.
  * - `openteams`: enterprise support, migration and managed hosting are delivered by OpenTeams.
  */
 export const contacts = {
   support: 'support@artifactkeeper.com',
-  enterprise: null as string | null,
+  enterprise: 'connect@openteams.com' as string | null,
   openteams: 'https://openteams.com/artifact-keeper/',
 };
 
@@ -27,7 +51,8 @@ export const contacts = {
  * - With JS and an ID set: the page POSTs JSON to https://api.getwaitlist.com/api/v1/signup
  *   ({ email, waitlist_id, metadata: { company, source } }) and shows "You're on the list. Check
  *   your inbox to confirm your spot." (GetWaitlist email verification is on; referrals are off).
- *   On any failure it falls back to FormSubmit, so a signup is never lost.
+ *   On a network error or a 5xx it falls back to FormSubmit, so a signup is never lost; a 4xx (address
+ *   rejected or already registered) is shown inline instead. A filled `_honey` sends nothing.
  * - FormSubmit (https://formsubmit.co, no account): the first submission sends a one-time
  *   activation email to the target address; after that every signup is forwarded to it.
  *   Without JS the form always POSTs here and FormSubmit redirects to `_next` (/cloud/?joined=1),

@@ -7,10 +7,10 @@ Artifact Keeper provides a Cargo-compatible registry using the sparse registry p
 
 ## Endpoint
 
-Cargo operations use the `/cargo` endpoint:
+Each Cargo repository has its own registry URL, which includes the repository key:
 
 ```
-http://localhost:8080/cargo
+http://localhost:8080/cargo/<repo-key>/
 ```
 
 This implements the [Cargo sparse registry protocol](https://doc.rust-lang.org/cargo/reference/registry-index.html#sparse-protocol).
@@ -23,17 +23,19 @@ Configure Cargo to use Artifact Keeper by creating or editing `.cargo/config.tom
 
 ```toml
 [registries.artifact-keeper]
-index = "sparse+http://localhost:8080/cargo/"
+index = "sparse+http://localhost:8080/cargo/cargo-local/"
 
 [registry]
 default = "artifact-keeper"
 ```
 
+Replace `cargo-local` with your repository key. Keep the trailing slash, and do not add `index/`: Cargo reads `config.json` from this URL, and there is none under `/index/`, so Cargo cannot use the registry.
+
 Or configure without making it the default:
 
 ```toml
 [registries.artifact-keeper]
-index = "sparse+http://localhost:8080/cargo/"
+index = "sparse+http://localhost:8080/cargo/cargo-local/"
 ```
 
 ### Authentication
@@ -50,6 +52,21 @@ Or use environment variable:
 ```bash
 export CARGO_REGISTRIES_ARTIFACT_KEEPER_TOKEN="your-auth-token"
 ```
+
+New repositories are private by default. For a private repository, also turn on Cargo's token provider. Add this line to the `[registry]` table in `~/.cargo/config.toml`, or create the table if you do not have one:
+
+```toml
+[registry]
+global-credential-providers = ["cargo:token"]
+```
+
+In CI, you can set an environment variable instead:
+
+```bash
+export CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS="cargo:token"
+```
+
+Without the provider, `cargo fetch`, `cargo build` and `cargo publish` stop with `authenticated registries require a credential-provider to be configured`.
 
 ## Publishing Crates
 
@@ -171,17 +188,7 @@ version = "1.0.0-rc.1"
 
 ### Yanking Versions
 
-Yank a published version (marks as discouraged but doesn't delete):
-
-```bash
-cargo yank --vers 0.1.0 --registry artifact-keeper
-```
-
-Un-yank a version:
-
-```bash
-cargo yank --vers 0.1.0 --undo --registry artifact-keeper
-```
+Artifact Keeper does not support `cargo yank` or `cargo yank --undo`. To replace a bad release, publish a new version.
 
 ## Multiple Registries
 
@@ -189,10 +196,10 @@ cargo yank --vers 0.1.0 --undo --registry artifact-keeper
 
 ```toml
 [registries.artifact-keeper]
-index = "sparse+http://localhost:8080/cargo/"
+index = "sparse+http://localhost:8080/cargo/cargo-local/"
 
 [registries.company-internal]
-index = "sparse+http://internal-registry:8080/cargo/"
+index = "sparse+http://internal-registry:8080/cargo/cargo-local/"
 
 [registries.crates-io]
 index = "https://github.com/rust-lang/crates.io-index"
@@ -305,6 +312,7 @@ jobs:
       - name: Publish to Artifact Keeper
         env:
           CARGO_REGISTRIES_ARTIFACT_KEEPER_TOKEN: ${{ secrets.CARGO_TOKEN }}
+          CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: cargo:token
         run: |
           cargo publish --registry artifact-keeper
 ```
@@ -315,6 +323,8 @@ jobs:
 publish:
   image: rust:latest
   stage: deploy
+  variables:
+    CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: "cargo:token"
   script:
     - echo "[registries.artifact-keeper]" > ~/.cargo/credentials.toml
     - echo "token = \"$CARGO_TOKEN\"" >> ~/.cargo/credentials.toml
@@ -343,6 +353,7 @@ pipeline {
                         mkdir -p ~/.cargo
                         echo "[registries.artifact-keeper]" > ~/.cargo/credentials.toml
                         echo "token = \\"${CARGO_TOKEN}\\"" >> ~/.cargo/credentials.toml
+                        export CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS="cargo:token"
                         cargo publish --registry artifact-keeper
                     '''
                 }
@@ -400,7 +411,7 @@ For HTTPS registries:
 
 ```toml
 [registries.artifact-keeper]
-index = "sparse+https://registry.example.com/cargo/"
+index = "sparse+https://registry.example.com/cargo/cargo-local/"
 ```
 
 ### Custom HTTP Headers
@@ -569,15 +580,17 @@ curl -X POST http://localhost:8080/api/v1/repositories \
     "name": "Cargo Remote",
     "format": "cargo",
     "repo_type": "remote",
-    "upstream_url": "https://crates.io"
+    "upstream_url": "https://index.crates.io"
   }'
 ```
+
+Set `upstream_url` to the host that serves the registry's sparse index. For crates.io that is `https://index.crates.io`, not `https://crates.io`: the index and the crate downloads are on different hosts. Artifact Keeper reads the download host from the upstream's `config.json`, so you do not configure it.
 
 Configure Cargo to use the remote repository in `.cargo/config.toml`:
 
 ```toml
 [registries.cache]
-index = "sparse+http://localhost:8080/cargo/cargo-remote/index/"
+index = "sparse+http://localhost:8080/cargo/cargo-remote/"
 ```
 
 ### Virtual Repository

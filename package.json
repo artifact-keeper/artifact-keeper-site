@@ -5,8 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
+    "prebuild": "node scripts/build-upgrade-data.mjs",
     "build": "astro build",
-    "preview": "astro preview"
+    "preview": "astro preview",
+    "land-mask": "node scripts/build-land-mask.mjs",
+    "upgrade-data": "node scripts/build-upgrade-data.mjs",
+    "api-reference": "node scripts/build-api-reference.mjs",
+    "test": "node --experimental-strip-types scripts/test-upgrade-advice.mjs && node --experimental-strip-types scripts/test-release.mjs"
   },
   "dependencies": {
     "@astrojs/rss": "4.0.19",
@@ -19,5 +24,9 @@
     "astro": "^5.1.5",
     "gsap": "3.12.5",
     "sharp": "^0.33.0"
+  },
+  "devDependencies": {
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
   }
 }
