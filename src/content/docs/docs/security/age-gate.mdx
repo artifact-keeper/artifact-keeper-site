@@ -31,7 +31,7 @@ A virtual repository applies the gate of each remote member. Packages from hoste
 
 ## What Clients See
 
-A blocked download returns `451`:
+A blocked download returns `451`. The exception is npm and PyPI: if an older, allowed version is available, its file is returned instead.
 
 ```json
 {

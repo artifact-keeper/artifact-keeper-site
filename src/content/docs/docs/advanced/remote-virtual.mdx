@@ -238,7 +238,7 @@ Priority does not protect the names of your internal packages in every format. M
 
 | Format | When a hosted member has the name |
 |--------|-----------------------------------|
-| PyPI | Only the hosted member's versions are offered, if it has a lower priority number than the remote. See the [PyPI guide](/docs/guides/pypi/#virtual-repository) |
+| PyPI | Only the hosted member's versions are offered, if it has a lower priority number than the remote. Wheels for other platforms of those versions can still come from the remote. See the [PyPI guide](/docs/guides/pypi/#virtual-repository) |
 | RubyGems | Only hosted members serve the name |
 | MCP Registry | Only hosted members serve the name |
 | npm | Versions from all members are offered, unless you turn on the setting below |
@@ -247,7 +247,7 @@ Priority does not protect the names of your internal packages in every format. M
 
 For a format that is not in the table, test it with one of your own package names before you rely on priority.
 
-For npm, turn on isolation on the virtual repository. A name that a hosted member has is then never served from a remote member:
+For npm, turn on isolation on the virtual repository (1.11.0 and later, off by default). npm clients then get a name that a hosted member has from hosted members only. A name that you have not published yet is not protected:
 
 ```bash
 curl -X PATCH http://localhost:8080/api/v1/repositories/npm-virtual \
@@ -256,7 +256,7 @@ curl -X PATCH http://localhost:8080/api/v1/repositories/npm-virtual \
   -d '{"npm_virtual_isolate_hosted_names": true}'
 ```
 
-For the other formats, keep private packages out of virtual repositories that have a public remote member. From 1.12.0 you can also stop the remote from requesting your internal names, with an upstream filter. This one never asks Maven Central for anything under `com.acme`:
+For the other formats, keep private packages out of virtual repositories that have a public remote member. From 1.11.0 you can also stop the remote from requesting your internal names, with an upstream filter. This one never asks Maven Central for anything under `com.acme`:
 
 ```bash
 curl -X PUT http://localhost:8080/api/v1/repositories/maven-remote/upstream-filter \
@@ -265,7 +265,7 @@ curl -X PUT http://localhost:8080/api/v1/repositories/maven-remote/upstream-filt
   -d '{"include_patterns": [], "exclude_patterns": ["^com/acme/"]}'
 ```
 
-The patterns are regular expressions, matched against the path that is requested from the upstream.
+No filter is set by default. The patterns are regular expressions, matched against the path that is requested from the upstream, without a leading `/`. If the upstream serves a file from an address outside `upstream_url`, as NuGet and PyPI do, the pattern is matched against the full URL, so do not start it with `^`. Files that are already cached are still served: remove them with `cache/invalidate`.
 
 ### Write Protection
 
