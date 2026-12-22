@@ -207,7 +207,7 @@ By default, any finding of severity `low` or higher makes a package vulnerable. 
 
 With `fail_closed`, a client gets `423` when the scan takes too long and has to try again later. From 1.12.0, npm downloads get `503` instead while the scan is still running, because npm retries that. A file over 200 MiB is not scanned: `fail_closed` refuses it and the other actions serve it.
 
-A result is reused for up to 30 days, for all repositories. After an update of the scanner or its database, the package is scanned again when it is next downloaded. Since 1.13.0, with `fail_open` and `record_only`, the earlier result still decides for 6 hours after a database update. Change this with `PROXY_SCAN_DB_GRACE_HOURS`.
+A result is reused for up to 30 days, for all repositories. After an update of the scanner or its database, the package is scanned again when it is next downloaded. With `fail_open`, a package whose result has expired counts as new: it is served while it is scanned again, even if it was blocked before. Since 1.13.0, with `fail_open` and `record_only`, the earlier result still decides for 6 hours after a database update. Change this with `PROXY_SCAN_DB_GRACE_HOURS`.
 
 #### Formats
 

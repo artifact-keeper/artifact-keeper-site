@@ -68,7 +68,13 @@ If several policies apply to a repository, a download must pass all of them, glo
 
 ### Wait for Every Scanner
 
-Several scanners can check one artifact, one after the other. `block_unscanned` stops refusing the artifact when the first of them has finished, so a policy alone can let it be downloaded before a later scanner reports a finding. To close that gap for uploads, combine three settings:
+Several scanners can check one artifact, one after the other. `block_unscanned` stops refusing the artifact when the first of them has finished, so a policy alone can let it be downloaded before a later scanner reports a finding. An upload quarantine closes that gap, at a cost:
+
+:::caution
+**A quarantine period can block artifacts for good.** While it is on, a scan that reports any finding, even one of severity `info`, **rejects** the artifact, unless the finding violates a policy. `max_severity` does not prevent this, and an administrator [cannot undo it](#unblock-an-artifact). Leave the quarantine off if only `max_severity` should decide.
+:::
+
+To close the gap for uploads, combine three settings:
 
 1. `block_unscanned`, for artifacts that no scanner has finished.
 2. `block_on_fail`, for artifacts on which a scanner failed.
@@ -84,10 +90,6 @@ curl -X PATCH https://registry.example.com/api/v1/repositories/my-repo \
 Since 1.11.16, 1.12.8 and 1.13.2, a clean result ends the quarantine only after every scanner has finished or failed. In earlier releases of each series, the first clean result could end it.
 
 **The quarantine also ends when its period is over, even if scanners are still running.** From then on only the policy decides, and one finished scanner is enough for `block_unscanned`. Choose a period longer than all scanners together need for your largest artifact, including the time the scan waits in the queue. The default is 60 minutes.
-
-:::caution
-A quarantine is stricter than `max_severity`. If a scan reports any finding, even a low one, that does not violate a policy, the artifact is **rejected**, and that [cannot be undone](#unblock-an-artifact).
-:::
 
 ### Differences on Promotion
 
