@@ -45,7 +45,7 @@ ak scan list --repo my-npm-repo --format json
 ak scan show <scan-id>
 ```
 
-`ak scan run` queues the scan and returns. It doesn't wait for the result, so its exit code says nothing about vulnerabilities. `ak scan show` exits with code 7 when the findings it shows include a critical or high one. To gate a CI pipeline, use [`ak quality-gate check`](/docs/cli/governance-commands/#ak-quality-gate).
+`ak scan run` queues the scan and returns. It doesn't wait for the result, so its exit code says nothing about vulnerabilities. `ak scan show` exits with code 7 when the findings it shows include a critical or high one. With `--quiet` it exits 0 whatever it finds. To gate a CI pipeline, use [`ak quality-gate check`](/docs/cli/governance-commands/#ak-quality-gate).
 
 **View the security dashboard and scores:**
 
@@ -103,11 +103,10 @@ ak sign artifact <artifact>                  # Sign an artifact with its reposit
 # Generate a key for the repository, and keep its ID
 KEY_ID=$(ak sign key create release-signing --algorithm rsa4096 --repo my-rpm-repo --quiet)
 
-# Sign the repository's metadata, and require signatures on uploads
+# Sign the repository's metadata
 ak sign config update my-rpm-repo \
   --signing-key-id "$KEY_ID" \
-  --sign-metadata \
-  --require-signatures
+  --sign-metadata
 
 # Verify the configuration
 ak sign config show my-rpm-repo

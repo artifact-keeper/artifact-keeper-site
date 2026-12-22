@@ -35,7 +35,7 @@ Updates are handled through `brew upgrade ak`.
 <TabItem label="Cargo">
 
 ```bash
-cargo install --locked --git https://github.com/artifact-keeper/artifact-keeper-cli artifact-keeper-cli
+cargo install --locked --git https://github.com/artifact-keeper/artifact-keeper-cli --tag v1.12.0 artifact-keeper-cli
 ```
 
 Requires Rust 1.88 or later. This builds from source, so it may take a few minutes.
@@ -74,7 +74,7 @@ The first two numbers of the `ak` version tell you the server version it's built
 Each `ak` minor supports the server minor it's built for and the one before, so `ak` 1.12 supports servers on 1.11 and 1.12.
 
 :::note
-The latest CLI is 1.12.0. There's no 1.13 release of `ak` yet. Against a 1.13 server, `ak doctor` warns that the server is newer than `ak`. Other commands don't check the server's version.
+The latest CLI is 1.12.0. There's no 1.13 release of `ak` yet. Against a 1.13 server, `ak doctor` warns that the server is newer than `ak`. Other commands don't warn about it.
 :::
 
 `ak doctor` shows each server's version and warns when it's unsupported: upgrade the server if it's older, or `ak` if the server is newer.
@@ -133,7 +133,7 @@ These flags apply to every `ak` command.
 | `--format <table\|json\|yaml\|quiet>` | `AK_FORMAT` | Output format. Auto-detects: table for TTY, json for pipes. |
 | `-q, --quiet` | | Shorthand for `--format quiet` |
 | `--instance <name>` | `AK_INSTANCE` | Target instance, as a name or a URL (overrides the default) |
-| `--no-input` | `AK_NO_INPUT` | Never prompt. Commands that ask for confirmation, such as `ak repo delete`, then fail unless you add `--yes` |
+| `--no-input` | `AK_NO_INPUT` | Never prompt. Destructive commands, such as `ak repo delete`, then fail unless you add `--yes`. Others go ahead without asking, including `ak migrate` and `ak setup` |
 | `--ca-cert <path>` | `AK_CA_CERT` | PEM file of extra root CA certificates to trust, for a server behind a private CA |
 | `--color <auto\|always\|never>` | `AK_COLOR` | Color output mode |
 
@@ -174,4 +174,4 @@ url = "https://registry.company.com"
 api_version = "v1"
 ```
 
-Credentials are stored in your OS keychain rather than in the config file. The CLI uses macOS Keychain on macOS, the kernel keyring on Linux, and Windows Credential Manager on Windows. If none of these suit you, set `AK_CREDENTIAL_STORE=file`, or pass a token through the `AK_TOKEN` environment variable.
+Credentials are stored in your OS keychain rather than in the config file. The CLI uses macOS Keychain on macOS, the kernel keyring on Linux, and Windows Credential Manager on Windows. If the keychain isn't available, `ak` says so and saves credentials unencrypted in `credentials.json` in the config directory, readable only by you. To keep them off disk, use the `AK_TOKEN` environment variable.

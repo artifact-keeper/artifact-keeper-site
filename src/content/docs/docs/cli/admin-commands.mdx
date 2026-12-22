@@ -234,6 +234,8 @@ ak migrate \
   --to-repo maven-releases
 ```
 
+This asks you to confirm. With `--no-input` it starts copying without asking.
+
 The command exits with code 1 if any artifact fails to copy.
 
 `ak migrate` only copies between Artifact Keeper instances. To import from another registry product, use `ak import`.

@@ -233,8 +233,10 @@ publish = ["artifact-keeper"]
 ### Login
 
 ```bash
-cargo login --registry=artifact-keeper your-api-token
+cargo login --registry=artifact-keeper
 ```
+
+Paste your API token when asked.
 
 ### Publish
 
@@ -427,7 +429,7 @@ Add credentials to `~/.gem/credentials`:
 :artifact_keeper: your-api-token
 ```
 
-Or use environment variable:
+Or use an environment variable, and leave out `--key` when you push:
 
 ```bash
 export GEM_HOST_API_KEY=your-api-token
@@ -436,7 +438,7 @@ export GEM_HOST_API_KEY=your-api-token
 ### Publish Gem
 
 ```bash
-gem push my-gem-1.2.3.gem --host https://registry.example.com/gems/my-gems-repo/
+gem push my-gem-1.2.3.gem --key artifact_keeper --host https://registry.example.com/gems/my-gems-repo/
 ```
 
 ---
@@ -637,7 +639,8 @@ curl -X DELETE https://registry.example.com/api/v1/users/me/tokens/<token-id> \
 ```yaml
 - name: Configure npm
   run: |
-    echo "//registry.example.com/npm/my-npm-repo/:_authToken=${{ secrets.ARTIFACT_KEEPER_TOKEN }}" > ~/.npmrc
+    echo "registry=https://registry.example.com/npm/my-npm-repo/" > ~/.npmrc
+    echo "//registry.example.com/npm/my-npm-repo/:_authToken=${{ secrets.ARTIFACT_KEEPER_TOKEN }}" >> ~/.npmrc
 
 - name: Publish package
   run: npm publish
@@ -647,7 +650,8 @@ curl -X DELETE https://registry.example.com/api/v1/users/me/tokens/<token-id> \
 
 ```yaml
 before_script:
-  - echo "//registry.example.com/npm/my-npm-repo/:_authToken=${ARTIFACT_KEEPER_TOKEN}" > ~/.npmrc
+  - echo "registry=https://registry.example.com/npm/my-npm-repo/" > ~/.npmrc
+  - echo "//registry.example.com/npm/my-npm-repo/:_authToken=${ARTIFACT_KEEPER_TOKEN}" >> ~/.npmrc
 
 publish:
   script:
@@ -658,7 +662,8 @@ publish:
 
 ```groovy
 withCredentials([string(credentialsId: 'artifact-keeper-token', variable: 'TOKEN')]) {
-    sh 'echo "//registry.example.com/npm/my-npm-repo/:_authToken=${TOKEN}" > ~/.npmrc'
+    sh 'echo "registry=https://registry.example.com/npm/my-npm-repo/" > ~/.npmrc'
+    sh 'echo "//registry.example.com/npm/my-npm-repo/:_authToken=${TOKEN}" >> ~/.npmrc'
     sh 'npm publish'
 }
 ```
@@ -672,7 +677,7 @@ withCredentials([string(credentialsId: 'artifact-keeper-token', variable: 'TOKEN
 Verify credentials:
 
 ```bash
-curl -u alice:your-token https://registry.example.com/api/v1/auth/me
+curl -H "Authorization: Bearer your-api-token" https://registry.example.com/api/v1/auth/me
 ```
 
 Check token hasn't expired:

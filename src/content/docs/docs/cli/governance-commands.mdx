@@ -246,6 +246,8 @@ A policy needs a type, a JSON config for that type, and a scope: `--repo`, `--re
 | `size_quota_bytes` | `{"quota_bytes": 10737418240}` |
 | `tag_pattern_keep`, `tag_pattern_delete` | `{"pattern": "<regex>"}` |
 
+`tag_pattern_delete` deletes artifacts that match the pattern. `tag_pattern_keep` deletes every artifact that doesn't.
+
 :::caution
 A new policy is live at once, and the server can start deleting within about a minute. Create it with `--disabled` so you can preview it first.
 :::

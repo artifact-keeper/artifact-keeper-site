@@ -47,7 +47,7 @@ To check connectivity and the server version, use [`ak doctor`](#ak-doctor).
 
 ## `ak auth`
 
-Authenticate with a registry instance. Credentials are stored in your OS keychain (macOS Keychain, the kernel keyring on Linux, Windows Credential Manager). For environments without a keychain, set `AK_CREDENTIAL_STORE=file` or use the `AK_TOKEN` environment variable.
+Authenticate with a registry instance. Credentials are stored in your OS keychain (macOS Keychain, the kernel keyring on Linux, Windows Credential Manager). If the keychain isn't available, `ak` says so and saves them unencrypted in a file only you can read. To keep them off disk, use the `AK_TOKEN` environment variable.
 
 ```
 ak auth login [url]                # Sign in: in the browser, or with a password or token
@@ -73,9 +73,11 @@ ak auth whoami
 What `ak auth login` does depends on the server:
 
 - **The server offers browser sign-in** (1.12 or later, with `DEVICE_AUTH_ENABLED=true`): it prints a URL and a short code, opens your browser, and waits for you to approve.
-- **It doesn't, or there's no terminal:** it asks for a username and password, or for a token.
+- **It doesn't:** it asks for a username and password, or for a token.
 
-A browser sign-in can read and write artifacts and repositories, but can't do admin-only work, such as deleting, promoting, or `ak admin`. For that, use `--password` or an API token.
+Without a terminal, `ak auth login` fails. Use `--token-stdin`, `--username` with `--password-stdin`, or the `AK_TOKEN` environment variable.
+
+By default, a browser sign-in can read and write artifacts and repositories, but can't do admin-only work, such as deleting, promoting, or `ak admin`. For that, use `--password` or an API token.
 
 To log in to a server you haven't added yet, pass its URL: `ak auth login https://registry.company.com` also saves the instance.
 
