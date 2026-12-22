@@ -173,17 +173,7 @@ version = "1.0.0-rc.1"
 
 ### Yanking Versions
 
-Yank a published version (marks as discouraged but doesn't delete):
-
-```bash
-cargo yank --vers 0.1.0 --registry artifact-keeper
-```
-
-Un-yank a version:
-
-```bash
-cargo yank --vers 0.1.0 --undo --registry artifact-keeper
-```
+Artifact Keeper does not support `cargo yank` or `cargo yank --undo`. To replace a bad release, publish a new version.
 
 ## Multiple Registries
 
