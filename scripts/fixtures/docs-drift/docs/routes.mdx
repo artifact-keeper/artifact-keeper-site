@@ -1,0 +1,26 @@
+---
+title: Fixture
+---
+
+`GET /api/v1/repositories/{key}` and `DELETE /api/v1/repositories/{key}` and `GET /api/v1/nothing`.
+`GET /api/v1/sbom/{id}/cves` must not pass for `by-artifact` with an ID of `cves`.
+`POST /api/v1/repositories/{key}/{action}` could be either. `/api/v1/repositories/...` is a prefix.
+Relative to the base path: `GET /repositories/{key}`. The start of the API is `/api/v1`.
+
+```bash
+curl -X POST https://registry.example.com/api/v1/repositories \
+  -d '{"key": "a"}'
+curl https://registry.example.com/api/v1/repositories/a/artifacts/b/c.txt?x=1
+curl -T a.xz https://registry.example.com/npm/main/$(date +%Y%m%d)
+TOKEN=$(curl https://registry.example.com/gone/in/subshell)
+curl -T pkg.tgz "https://registry.example.com/npm/main/pkg"
+curl https://registry.example.com/npm/main/pkg/extra/deep
+curl https://registry.example.com/gone/main/file
+curl https://example.org/elsewhere/file
+curl https://registry.example.com/v2/team/app/tags/list
+```
+
+```yaml
+script:
+  - curl -X POST https://registry.example.com/api/artifacts
+```
