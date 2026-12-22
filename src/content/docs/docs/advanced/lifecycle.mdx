@@ -223,6 +223,69 @@ An exclusion protects artifacts from its own policy only. Repeat it in every pol
 
 All patterns are PostgreSQL regular expressions. They match anywhere in the text unless you anchor them with `^` and `$`. A pattern is rejected when you save the policy if PostgreSQL cannot compile it, if it is longer than 512 bytes, or if it uses `\b`, `\B` or a back-reference. Use `\y` for a word boundary.
 
+## Docker and OCI Repositories
+
+This section applies to the `docker`, `podman`, `buildx`, `oras`, `wasm_oci` and `helm_oci` formats.
+
+### What max_versions counts
+
+`max_versions` counts **tags per image**, not pushes. The most recently pushed tags are kept.
+
+- With tags `app:1.0`, `app:1.1` and `app:1.2` pushed in that order, `"keep": 2` removes `app:1.0`.
+- Pushing `app:latest` again updates the existing tag. There is still one tag, so `"keep": 1` has nothing to delete, however often you rebuild.
+
+### How age and downloads are measured
+
+`max_age_days` measures a tag's age from its **last push**, so pushing a rolling tag again resets its age.
+
+`no_downloads_days` can delete tags that are in use. Protect the tags you rely on with `exclude`, because:
+
+- It measures age from when the tag was **first** pushed. A rolling tag that nobody has pulled within the window can be deleted even if you pushed it today.
+- When several tags point to the same manifest, each pull is recorded for only one of them. The others can look unused.
+- In a remote repository, pulls are not counted for this check at all.
+
+### Why sha256 entries appear
+
+Entries named `image:sha256:...` are manifests pushed by digest. They are usually parts of a multi-platform image: one manifest per platform, listed by an index that the tag points to.
+
+Docker Buildx also attaches a provenance attestation by default. The push then contains an index, the image manifest and an attestation manifest, even for a single platform. Each rebuild under the same tag can therefore add new `sha256:` entries.
+
+`max_versions` never counts or deletes these entries, nor Cosign signatures and attestations stored under `sha256-<digest>.sig`, `.att` or `.sbom` tags. Other policy types can delete both.
+
+### Cleaning up old digest entries
+
+If you do not need attestations, stop creating them:
+
+```bash
+docker buildx build --provenance=false --sbom=false \
+  -t registry.example.com/docker-local/app:latest --push .
+```
+
+To remove old digest entries, use an age policy that matches only digests:
+
+```json
+{
+  "policy_type": "max_age_days",
+  "config": {
+    "days": 7,
+    "match": { "version_pattern": "^sha256:" }
+  }
+}
+```
+
+:::danger[Requires 1.13.0 or later]
+From 1.13.0, policies keep digest entries that a remaining tagged image still uses. Earlier versions have no such check. There, this policy can delete the platform manifests of a tag you still use, and pulls of that tag then fail with a 404.
+
+On 1.11 and 1.12, add `"exclude": { "version_patterns": ["^sha256:"] }` to **every** policy on these repositories except `max_versions`.
+:::
+
+The policy also deletes images that you pushed only by digest and never tagged, and old builds that a deployment still pins by digest. Preview it first.
+
+### What cleanup does not reclaim
+
+- **Overwritten multi-manifest images keep their storage.** When a tag moves to a new build, storage garbage collection keeps the old index, its platform manifests and their layers. Deleting the old digest entries with a policy does not change this. This is a known limitation as of 1.13.3.
+- **Layers need blob garbage collection.** It only reports what it would delete until you set `BLOB_GC_ENABLED=true`.
+
 ## Eviction Strategy (size_quota_bytes)
 
 ```mermaid
