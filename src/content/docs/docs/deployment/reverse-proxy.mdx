@@ -148,7 +148,7 @@ server {
     ssl_certificate     /etc/nginx/ssl/fullchain.pem;
     ssl_certificate_key /etc/nginx/ssl/privkey.pem;
 
-    client_max_body_size 10G;    # Match MAX_UPLOAD_SIZE_MB
+    client_max_body_size 10G;    # Match MAX_UPLOAD_SIZE
 
     # Backend API
     location /api/ {
