@@ -36,8 +36,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Upgrade advice logic (src/lib/upgrade-advice.ts) against a frozen snapshot. No dependencies.
+      - name: Test upgrade advice
+        run: npm test
+
+      # The prebuild step (scripts/build-upgrade-data.mjs) reads releases, tags, advisories and
+      # upgrade notes from artifact-keeper/artifact-keeper; the token only raises the rate limit.
       - name: Build site
         run: npm run build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       # Internal links only: --offline skips every http(s) URL, so external
       # flakiness cannot fail the build. --index-files makes /dir/ links
