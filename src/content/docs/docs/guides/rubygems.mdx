@@ -3,15 +3,17 @@ title: "RubyGems Guide"
 description: "Using Artifact Keeper as a RubyGems repository for Ruby"
 ---
 
-Artifact Keeper provides a fully compatible RubyGems repository for publishing and installing Ruby gems.
+Artifact Keeper provides a RubyGems repository for publishing and installing Ruby gems.
 
 ## Endpoint
 
-All RubyGems operations use the `/gems` endpoint:
+All RubyGems operations use the `/gems/{repo}` endpoint:
 
 ```
-http://localhost:8080/gems/
+http://localhost:8080/gems/my-repo/
 ```
+
+Replace `my-repo` with your repository key. New repositories are private, so `gem` and Bundler need credentials to install as well as to publish. See [Authentication](#authentication).
 
 ## Configuration
 
@@ -20,7 +22,7 @@ http://localhost:8080/gems/
 Configure gem to use Artifact Keeper as a source:
 
 ```bash
-gem sources --add http://localhost:8080/gems/
+gem sources --add http://localhost:8080/gems/my-repo/
 ```
 
 List configured sources:
@@ -42,7 +44,7 @@ Create or edit `~/.gemrc` in your home directory:
 ```yaml
 ---
 :sources:
-  - http://localhost:8080/gems/
+  - http://localhost:8080/gems/my-repo/
 :backtrace: false
 :bulk_threshold: 1000
 :verbose: true
@@ -55,7 +57,7 @@ Create or edit `~/.gemrc` in your home directory:
 Configure source in your `Gemfile`:
 
 ```ruby
-source 'http://localhost:8080/gems/'
+source 'http://localhost:8080/gems/my-repo/'
 
 gem 'rails', '~> 7.0'
 gem 'pg', '~> 1.5'
@@ -66,13 +68,13 @@ gem 'pg', '~> 1.5'
 Use different sources for different gems:
 
 ```ruby
-source 'http://localhost:8080/gems/'
+source 'https://rubygems.org'
 
 # Specific gem from different source
-gem 'private-gem', source: 'http://localhost:8080/gems/'
+gem 'private-gem', source: 'http://localhost:8080/gems/my-repo/'
 
 # Or use a block for multiple gems
-source 'http://localhost:8080/gems/' do
+source 'http://localhost:8080/gems/my-repo/' do
   gem 'internal-auth'
   gem 'internal-logger'
 end
@@ -80,27 +82,51 @@ end
 
 #### Bundle Config
 
-Configure Bundler globally:
+Send all RubyGems.org requests to Artifact Keeper instead. The URL must be a [remote or virtual repository](#remote--virtual-repositories) that can serve the public gems:
 
 ```bash
-bundle config set --global mirror.https://rubygems.org http://localhost:8080/gems/
+bundle config set --global mirror.https://rubygems.org http://localhost:8080/gems/gems-virtual/
 ```
 
 Or per-project:
 
 ```bash
-bundle config set --local mirror.https://rubygems.org http://localhost:8080/gems/
+bundle config set --local mirror.https://rubygems.org http://localhost:8080/gems/gems-virtual/
 ```
 
 ## Authentication
 
-### Option 1: Credentials File
+Installing and pushing use different credentials.
 
-Create or edit `~/.gem/credentials`:
+### Installing with gem
+
+Include credentials in the source URL. An API token works as the password:
+
+```bash
+gem sources --add http://username:token@localhost:8080/gems/my-repo/
+```
+
+### Installing with Bundler
+
+Store the credentials under the host name, without the port, so they stay out of the `Gemfile`:
+
+```bash
+bundle config set --global localhost username:token
+```
+
+For production, use your server's name:
+
+```bash
+bundle config set --global registry.example.com username:token
+```
+
+### Pushing
+
+`gem push` reads an API token from `~/.gem/credentials`. The value is the token itself, not a URL:
 
 ```yaml
 ---
-:artifact_keeper: http://username:password@localhost:8080/gems/
+:artifact_keeper: your-api-token
 ```
 
 Set proper permissions:
@@ -109,34 +135,10 @@ Set proper permissions:
 chmod 0600 ~/.gem/credentials
 ```
 
-### Option 2: Environment Variables
-
-Set credentials via environment:
+Recent RubyGems versions also read the token from the environment (RubyGems 3.0 ignores it):
 
 ```bash
-export GEM_HOST_API_KEY=your-api-key
-```
-
-### Option 3: URL Authentication
-
-Include credentials in the source URL:
-
-```bash
-gem sources --add http://username:password@localhost:8080/gems/
-```
-
-In Gemfile:
-
-```ruby
-source 'http://username:password@localhost:8080/gems/'
-```
-
-### Option 4: Bundle Config Credentials
-
-Configure credentials for Bundler:
-
-```bash
-bundle config set --global gems.localhost:8080 username:password
+export GEM_HOST_API_KEY=your-api-token
 ```
 
 ## Publishing Gems
@@ -182,17 +184,16 @@ This creates `my_gem-1.0.0.gem`.
 
 ### Push to Repository
 
-Push using gem command:
+Push with the key from `~/.gem/credentials`:
 
 ```bash
-gem push my_gem-1.0.0.gem --host http://localhost:8080/gems/
+gem push my_gem-1.0.0.gem --key artifact_keeper --host http://localhost:8080/gems/my-repo
 ```
 
-Or with credentials key:
+- **Always pass `--host`.** The key does not select a server, and without `--host` the gem is pushed to RubyGems.org. To make this mistake impossible, set `spec.metadata["allowed_push_host"]` in the gemspec.
+- **Leave out the trailing slash.** With it, the push fails with `404`.
 
-```bash
-gem push my_gem-1.0.0.gem --key artifact_keeper
-```
+Pushing a version that already exists returns `409`.
 
 ### Rake Tasks
 
@@ -205,7 +206,7 @@ require 'bundler/gem_tasks'
 desc 'Build and push gem to Artifact Keeper'
 task :publish do
   system('gem build my_gem.gemspec') || exit(1)
-  system('gem push my_gem-*.gem --host http://localhost:8080/gems/') || exit(1)
+  system('gem push my_gem-1.0.0.gem --key artifact_keeper --host http://localhost:8080/gems/my-repo') || exit(1)
 end
 ```
 
@@ -219,22 +220,24 @@ rake publish
 
 ### Install with gem
 
+These commands need credentials in the source URL if the repository is private.
+
 Install latest version:
 
 ```bash
-gem install my_gem --source http://localhost:8080/gems/
+gem install my_gem --source http://localhost:8080/gems/my-repo/
 ```
 
 Install specific version:
 
 ```bash
-gem install my_gem -v 1.0.0 --source http://localhost:8080/gems/
+gem install my_gem -v 1.0.0 --source http://localhost:8080/gems/my-repo/
 ```
 
 Install pre-release version:
 
 ```bash
-gem install my_gem --pre --source http://localhost:8080/gems/
+gem install my_gem --pre --source http://localhost:8080/gems/my-repo/
 ```
 
 ### Install with Bundler
@@ -242,7 +245,7 @@ gem install my_gem --pre --source http://localhost:8080/gems/
 Add to `Gemfile`:
 
 ```ruby
-source 'http://localhost:8080/gems/'
+source 'http://localhost:8080/gems/my-repo/'
 
 gem 'my_gem'
 gem 'another_gem', '~> 2.0'
@@ -365,12 +368,12 @@ bundle install  # Creates/updates Gemfile.lock
 
 Commit `Gemfile.lock` for applications, but not for gems.
 
-### Bundle Package
+### Bundle Cache
 
 Vendor all gems locally:
 
 ```bash
-bundle package
+bundle cache
 ```
 
 Install from vendored cache:
@@ -414,6 +417,8 @@ bundle outdated my_gem
 
 ## Integration with CI/CD
 
+These examples expect an API token in `GEM_TOKEN` and push to `https://registry.example.com/gems/my-repo`.
+
 ### GitHub Actions
 
 ```yaml
@@ -442,10 +447,10 @@ jobs:
           mkdir -p ~/.gem
           cat > ~/.gem/credentials << EOF
           ---
-          :artifact_keeper: http://${{ secrets.GEM_USERNAME }}:${{ secrets.GEM_PASSWORD }}@localhost:8080/gems/
+          :artifact_keeper: ${{ secrets.GEM_TOKEN }}
           EOF
           chmod 0600 ~/.gem/credentials
-          gem push *.gem --key artifact_keeper
+          gem push *.gem --key artifact_keeper --host https://registry.example.com/gems/my-repo
 ```
 
 ### GitLab CI
@@ -458,44 +463,38 @@ publish:
     - |
       cat > ~/.gem/credentials << EOF
       ---
-      :artifact_keeper: http://${GEM_USERNAME}:${GEM_PASSWORD}@localhost:8080/gems/
+      :artifact_keeper: ${GEM_TOKEN}
       EOF
     - chmod 0600 ~/.gem/credentials
     - gem build *.gemspec
-    - gem push *.gem --key artifact_keeper
+    - gem push *.gem --key artifact_keeper --host https://registry.example.com/gems/my-repo
   only:
     - tags
 ```
 
 ### Jenkins Pipeline
 
+The agent needs Ruby installed.
+
 ```groovy
 pipeline {
     agent any
-
-    tools {
-        ruby 'Ruby 3.3'
-    }
 
     stages {
         stage('Publish Gem') {
             steps {
                 withCredentials([
-                    usernamePassword(
-                        credentialsId: 'gem-credentials',
-                        usernameVariable: 'GEM_USERNAME',
-                        passwordVariable: 'GEM_PASSWORD'
-                    )
+                    string(credentialsId: 'gem-token', variable: 'GEM_TOKEN')
                 ]) {
                     sh '''
                         mkdir -p ~/.gem
                         cat > ~/.gem/credentials << EOF
 ---
-:artifact_keeper: http://${GEM_USERNAME}:${GEM_PASSWORD}@localhost:8080/gems/
+:artifact_keeper: ${GEM_TOKEN}
 EOF
                         chmod 0600 ~/.gem/credentials
                         gem build *.gemspec
-                        gem push *.gem --key artifact_keeper
+                        gem push *.gem --key artifact_keeper --host https://registry.example.com/gems/my-repo
                     '''
                 }
             }
@@ -521,14 +520,14 @@ jobs:
             mkdir -p ~/.gem
             cat > ~/.gem/credentials << EOF
             ---
-            :artifact_keeper: http://${GEM_USERNAME}:${GEM_PASSWORD}@localhost:8080/gems/
+            :artifact_keeper: ${GEM_TOKEN}
             EOF
             chmod 0600 ~/.gem/credentials
       - run:
           name: Build and publish
           command: |
             gem build *.gemspec
-            gem push *.gem --key artifact_keeper
+            gem push *.gem --key artifact_keeper --host https://registry.example.com/gems/my-repo
 
 workflows:
   publish-gem:
@@ -545,12 +544,12 @@ workflows:
 
 ### Multiple Repositories
 
-Use different repositories for different gems:
+Use different repositories for different gems. A `Gemfile` can have only one source without a block:
 
 ```ruby
-source 'http://localhost:8080/gems/'
+source 'http://localhost:8080/gems/my-repo/'
 
-source 'http://team-gems:8080/gems/' do
+source 'http://localhost:8080/gems/team/' do
   gem 'team-internal'
 end
 
@@ -561,13 +560,7 @@ end
 
 ### SSL/TLS Configuration
 
-For HTTPS endpoints with self-signed certificates:
-
-```bash
-bundle config set --global ssl_verify_mode 0
-```
-
-Or specify CA certificate:
+For HTTPS endpoints with self-signed certificates, specify the CA certificate:
 
 ```bash
 bundle config set --global ssl_ca_cert /path/to/ca-cert.pem
@@ -642,28 +635,18 @@ Or use Bundler:
 gem 'my_gem', path: '/path/to/my_gem'
 ```
 
-### Yanking a Gem
+### Removing a Published Version
 
-Remove a published version (not recommended):
-
-```bash
-gem yank my_gem -v 1.0.0 --host http://localhost:8080/gems/
-```
+`gem yank` does not work: Artifact Keeper has no yank route and answers `404`. Delete the artifact in the web UI or through the [API](/docs/reference/api) instead.
 
 ## Troubleshooting
 
 ### Authentication Errors
 
-Verify credentials:
+Test that your credentials can read the repository:
 
 ```bash
-cat ~/.gem/credentials
-```
-
-Test connection:
-
-```bash
-gem list --remote --source http://localhost:8080/gems/
+gem list --remote --source http://username:token@localhost:8080/gems/my-repo/
 ```
 
 ### Publishing Failures
@@ -678,33 +661,31 @@ gem specification my_gem-1.0.0.gem
 Enable verbose output:
 
 ```bash
-gem push my_gem-1.0.0.gem --host http://localhost:8080/gems/ --verbose
+gem push my_gem-1.0.0.gem --key artifact_keeper \
+  --host http://localhost:8080/gems/my-repo --verbose
 ```
 
 ### Installation Issues
 
-Clear gem cache:
+Remove old versions of installed gems and check the environment:
 
 ```bash
 gem cleanup
 gem environment
 ```
 
-For Bundler issues:
+For Bundler issues, reinstall the vendored gems:
 
 ```bash
-bundle clean --force
 rm -rf vendor/bundle
-rm Gemfile.lock
 bundle install
 ```
 
 ### Version Conflicts
 
-View dependency tree:
+List the gems in the bundle:
 
 ```bash
-bundle viz
 bundle list
 ```
 
@@ -716,14 +697,14 @@ bundle exec gem dependency my_gem
 
 ### Source Priority
 
-Bundler uses sources in order. First source wins:
+Source order does not set a priority. Bundler 4 rejects a `Gemfile` with two sources that have no block. Put the gems from one source in a block, or combine both sources in a [virtual repository](#virtual-repository):
 
 ```ruby
-# Rails will come from localhost:8080
-source 'http://localhost:8080/gems/'
-source 'https://rubygems.org/'
+source 'https://rubygems.org'
 
-gem 'rails'
+source 'http://localhost:8080/gems/my-repo/' do
+  gem 'my_gem'
+end
 ```
 
 ### Platform Issues
@@ -840,10 +821,11 @@ curl -X POST http://localhost:8080/api/v1/repositories \
   }'
 ```
 
-Configure Bundler or gem to use the cache:
+Configure Bundler to use the cache, with credentials unless the repository is public:
 
 ```bash
-bundle config mirror.https://rubygems.org http://localhost:8080/rubygems/gems-remote/
+bundle config set --global mirror.https://rubygems.org http://localhost:8080/gems/gems-remote/
+bundle config set --global localhost username:token
 ```
 
 ### Virtual Repository
@@ -871,5 +853,5 @@ For full details on cache TTL, priority ordering, and monitoring, see the [Remot
 
 ## See Also
 
-- [Security Scanning](/docs/security/scanning) - Automatic vulnerability scanning for Ruby gems
+- [Security Scanning](/docs/security/scanning) - Vulnerability scanning for Ruby gems
 - [Security Policies](/docs/security/policies) - Configure policies to block vulnerable gems
