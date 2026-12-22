@@ -124,7 +124,7 @@ Once the installer completes, it prints the connection details:
 
 ### Your admin password
 
-A generated password is printed once at the end of the install. A password you set with `AK_ADMIN_PASSWORD` is not. Either way it is saved as `ADMIN_PASSWORD` in the `.env` file in the install directory:
+The installer prints the password at the end of the install. This includes a password you set with `AK_ADMIN_PASSWORD`, which appears in the example `curl` command. It is saved as `ADMIN_PASSWORD` in the `.env` file in the install directory:
 
 ```bash
 grep ADMIN_PASSWORD artifact-keeper/.env

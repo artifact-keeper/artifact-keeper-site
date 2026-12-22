@@ -40,7 +40,7 @@ The flag is stored for other formats too but has no effect there.
 
 ## What a Re-Upload Does
 
-With versioning **disabled** (the default), a re-upload to an existing path is refused with `409 Conflict`.
+With versioning **disabled** (the default), a re-upload to an existing path is refused with `409 Conflict`. Since 1.12.0, a request whose `If-Match` header names the current file's ETag replaces it instead, unless the path carries a version.
 
 With versioning **enabled** on a generic or mlmodel repository, a re-upload to an existing path **appends an immutable revision**:
 
@@ -48,6 +48,10 @@ With versioning **enabled** on a generic or mlmodel repository, a re-upload to a
 - Uploading the same bytes again creates no new revision.
 - Previous revisions stay stored and are listed in the version history. See [Superseded Revisions](#superseded-revisions) for when they can be downloaded.
 - The newest revision becomes the HEAD that plain (unversioned) requests resolve to.
+
+:::caution
+Only uploads sent in one request record a revision. A chunked upload (`/api/v1/uploads`, which the web UI uses for files of 100 MB or more) replaces the current file without adding it to the history, and content that has no revision yet cannot be recovered. Upload large files to versioned repositories with the `PUT` request shown below.
+:::
 
 ### Version Labels
 

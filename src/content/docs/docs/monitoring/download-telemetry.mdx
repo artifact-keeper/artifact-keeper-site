@@ -39,7 +39,7 @@ When Artifact Keeper runs behind a reverse proxy or load balancer, the socket pe
 - `X-Forwarded-For` is believed **only when the peer is inside a configured trusted-proxy CIDR range**.
 - If nothing resolves, the IP is recorded as `null`.
 
-The trusted-proxy ranges are configured with the `RATE_LIMIT_TRUSTED_PROXY_CIDRS` environment variable (the same allowlist the rate limiter uses). It is empty by default, which means XFF is ignored and the socket peer is always used.
+The trusted-proxy ranges are configured with the `RATE_LIMIT_TRUSTED_PROXY_CIDRS` environment variable (the same allowlist the rate limiter uses). It is empty by default, which means XFF is ignored and the socket peer is always used. The bundled Docker Compose file sets it to its own network, `172.30.0.0/24`.
 
 ```bash
 # Trust XFF only from your ingress / load-balancer subnets
@@ -118,7 +118,7 @@ curl -H "Authorization: Bearer $ADMIN_TOKEN" \
   "https://artifacts.example.com/api/v1/admin/downloads/by-user/9a8b7c6d-5e4f-3a2b-1c0d-9e8f7a6b5c4d"
 ```
 
-Both scoped endpoints accept the other filters of `GET /api/v1/admin/downloads` and return the same response shape.
+Both scoped endpoints accept the other filters of `GET /api/v1/admin/downloads` and return the same response shape. On the by-user endpoint, `downloader=anonymous` returns `400`, as it does with the `user_id` filter.
 
 ## See Also
 

@@ -131,7 +131,7 @@ curl -X POST "https://artifacts.example.com/api/v1/projects/$PROJECT_ID/members"
 
 `principal_type` must be `user`, `service_account` or `group`; `actions` must be non-empty (an empty list is indistinguishable from "no grant" and is rejected). Posting again for the same principal upserts: the `actions` list is replaced, not merged. `principal_id` is validated against the principal store, so a `user`-typed grant naming a service-account id (or any other type mismatch) is rejected with `400 Bad Request` rather than creating a grant for the wrong kind of principal.
 
-`admin` does not include the other actions. To make someone a project admin who can also use the repositories, grant `["admin", "read", "write", "delete"]`.
+`admin` on a project includes every action on its repositories. Someone you make a project admin can also read, publish and delete there, even if the grant lists only `admin`.
 
 ### Remove a Member
 

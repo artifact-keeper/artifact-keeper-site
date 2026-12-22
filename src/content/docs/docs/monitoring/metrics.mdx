@@ -85,7 +85,7 @@ These gauges are updated every 5 minutes from the database and provide a high-le
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ak_storage_used_bytes` | Gauge | - | Total storage consumed by artifacts |
+| `ak_storage_used_bytes` | Gauge | - | Sum of the sizes of hosted artifacts. This is not disk use: files cached by remote repositories and older revisions are not included |
 | `ak_artifacts_total` | Gauge | - | Total number of hosted artifacts. Files cached by remote repositories are not included |
 | `ak_repositories_total` | Gauge | - | Total number of repositories |
 | `ak_users_total` | Gauge | - | Total number of registered users |
@@ -187,7 +187,7 @@ Build a Grafana dashboard with the following recommended panels for a complete o
 - **Error rate by status code** -- Graph `rate(ak_http_responses_total{status=~"5.."}[5m])` to surface server-side failures.
 - **Upload and download rates by format** -- Break down `ak_artifact_uploads_total` and `ak_artifact_downloads_total` by the `format` label to see which package ecosystems are most active.
 - **Database pool utilization** -- Plot the ratio `ak_db_pool_connections_active / ak_db_pool_connections_max` as a gauge to visualize headroom.
-- **Storage growth over time** -- Track `ak_storage_used_bytes` to forecast when you will need to expand capacity.
+- **Storage growth over time** -- Track `ak_storage_used_bytes` to see how hosted content grows; watch disk or bucket use separately.
 - **Backup and scan status** -- Show `ak_backup_operations_total` split by `status`, and `ak_scan_jobs_total` split by `outcome` if you use the scan queue.
 
 ## Alerting Examples
