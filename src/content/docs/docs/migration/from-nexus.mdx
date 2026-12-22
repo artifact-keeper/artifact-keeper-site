@@ -207,15 +207,15 @@ A resumed job lists the source again and skips the artifacts it already migrated
 |--------|---------|-------------|
 | `include_repos` | all hosted | List of repository names to migrate |
 | `conflict_resolution` | `skip` | What to do when an artifact already exists: `skip` or `overwrite`. See below |
-| `concurrent_transfers` | 4 | Number of parallel artifact downloads |
+| `concurrent_transfers` | 4 | Accepted but has no effect: a job migrates one artifact at a time |
 | `throttle_delay_ms` | 100 | Delay between requests to avoid overloading Nexus |
-| `verify_checksums` | true | Verify SHA256/SHA1/MD5 after transfer |
+| `verify_checksums` | true | Verify SHA-256 and SHA-1 after transfer, when Nexus reports them |
 | `date_from` | none | Migrate only artifacts modified after this time (exclusive). See [Migrate a Date Window](#migrate-a-date-window) |
 | `date_to` | none | Migrate only artifacts modified before this time (exclusive) |
 
 `skip` leaves an existing artifact alone when its checksum matches the source, and migrates it again when it differs. `overwrite` always migrates it again. The API also accepts `rename`, but it behaves like `overwrite` and does not keep both copies. Any other value, including `fail`, is treated as `skip` without an error.
 
-For large Nexus instances, you may want to increase `concurrent_transfers` and decrease `throttle_delay_ms`, but be mindful of Nexus server load.
+For large Nexus instances, you may want to decrease `throttle_delay_ms`, but be mindful of Nexus server load.
 
 ### Renaming Repositories During Import
 
@@ -373,7 +373,7 @@ Confirm the username and password are correct. Nexus admin credentials work, but
 If no repositories are returned, the credentials may lack the `nx-repository-view-*-*-browse` privilege. Grant broader read access or use the admin account.
 
 **Slow transfers**:
-Nexus throttles API responses under heavy load. Reduce `concurrent_transfers` if you see timeouts, or increase `throttle_delay_ms` to be gentler on the Nexus server.
+Nexus throttles API responses under heavy load. If you see timeouts, increase `throttle_delay_ms` to be gentler on the Nexus server.
 
 **Checksum mismatch**:
 The artifact is marked as failed and the job continues. Re-check the artifact on the Nexus side. To accept files whose checksum does not match, create a job with checksum verification disabled:

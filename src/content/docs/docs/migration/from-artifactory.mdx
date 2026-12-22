@@ -234,18 +234,17 @@ For large repositories with many artifacts:
 
 ### Performance Tuning
 
-Increase parallel transfers in migration config:
+A job migrates one artifact at a time. The `concurrent_transfers` setting is accepted but has no effect. To go faster, lower `throttle_delay_ms`, the pause between artifacts (default 100):
 
 ```json
 {
-  "options": {
-    "parallel_transfers": 8,
-    "batch_size": 100,
-    "retry_attempts": 3,
-    "timeout_seconds": 300
+  "config": {
+    "throttle_delay_ms": 0
   }
 }
 ```
+
+Watch the load on Artifactory when you lower it.
 
 ### Incremental Migration
 
@@ -323,9 +322,9 @@ The Migration API automatically creates corresponding roles and assignments.
 ```
 Error: Checksum verification failed for artifact xyz
 ```
-Solution: Re-download and verify Artifactory source, or skip checksum validation:
+Solution: Check the artifact in Artifactory, or create a job with checksum verification disabled:
 ```json
-{"options": {"validate_checksums": false}}
+{"config": {"verify_checksums": false}}
 ```
 
 **Authentication Failure**:
@@ -372,17 +371,19 @@ The PEM file can contain multiple certificates for CA bundles. See [Environment 
 
 **Timeout**:
 ```
-Error: Transfer timeout after 300 seconds
+Error: error sending request ... operation timed out
 ```
-Solution: Increase timeout or reduce batch size:
-```json
-{"options": {"timeout_seconds": 600, "batch_size": 50}}
-```
+Solution: Raise the source timeouts in the backend environment. They are not part of the job config:
+
+| Variable | Default (seconds) | Applies to |
+|----------|-------------------|------------|
+| `MIGRATION_SOURCE_CONNECT_TIMEOUT_SECS` | 10 | Connecting to Artifactory |
+| `MIGRATION_SOURCE_READ_TIMEOUT_SECS` | 30 | Waiting for the next data, not the whole download |
 
 ### Getting Help
 
-- Check migration logs: `GET /api/v1/migrations/{id}/logs`
-- Review failed artifacts: `GET /api/v1/migrations/{id}/failures`
+- Read the migration report: `GET /api/v1/migrations/{id}/report`
+- Review failed artifacts: `GET /api/v1/migrations/{id}/items?status=failed`
 - Community support: [GitHub Discussions](https://github.com/artifact-keeper/artifact-keeper/discussions)
 - Commercial support: Available for enterprise migrations
 
