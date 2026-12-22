@@ -31,6 +31,8 @@ default = "artifact-keeper"
 
 Replace `cargo-local` with your repository key. Keep the trailing slash, and do not add `index/`: Cargo reads `config.json` from this URL, and there is none under `/index/`, so Cargo cannot use the registry.
 
+The default applies to commands such as `cargo publish`. It does not apply to dependencies: Cargo looks on crates.io for every dependency that does not name a registry.
+
 Or configure without making it the default:
 
 ```toml
@@ -86,10 +88,13 @@ repository = "https://github.com/yourusername/my-crate"
 readme = "README.md"
 keywords = ["keyword1", "keyword2"]
 categories = ["category1"]
+publish = ["artifact-keeper"]
 
 [dependencies]
 serde = "1.0"
 ```
+
+The `publish` line lists the only registries this crate may go to. Without it, a plain `cargo publish` on a machine with no default registry uploads the crate to crates.io.
 
 ### Publish to Registry
 
@@ -97,7 +102,7 @@ serde = "1.0"
 cargo publish --registry artifact-keeper
 ```
 
-If artifact-keeper is your default registry:
+If `artifact-keeper` is your default registry, or the only one in the `publish` list:
 
 ```bash
 cargo publish
@@ -123,19 +128,16 @@ cargo publish --package my-crate --registry artifact-keeper
 
 ### Add Dependency
 
-Add to your `Cargo.toml`:
-
-```toml
-[dependencies]
-my-crate = "0.1.0"
-```
-
-If not using artifact-keeper as default registry:
+Add to your `Cargo.toml`, and always name the registry:
 
 ```toml
 [dependencies]
 my-crate = { version = "0.1.0", registry = "artifact-keeper" }
 ```
+
+:::caution[Without `registry`, Cargo uses crates.io]
+`my-crate = "0.1.0"` is fetched from crates.io, even when `artifact-keeper` is your default registry. If someone else publishes that name there, you get their crate.
+:::
 
 ### Install Binary Crate
 
@@ -146,10 +148,11 @@ cargo install my-crate --registry artifact-keeper
 ### Install Specific Version
 
 ```toml
+# Use one of these lines
 [dependencies]
-my-crate = "=0.1.0"  # Exact version
-my-crate = "^0.1.0"  # Compatible version (default)
-my-crate = "~0.1.0"  # Patch-level updates only
+my-crate = { version = "=0.1.0", registry = "artifact-keeper" }  # Exact version
+my-crate = { version = "^0.1.0", registry = "artifact-keeper" }  # Compatible version (default)
+my-crate = { version = "~0.1.0", registry = "artifact-keeper" }  # Patch-level updates only
 ```
 
 ## Version Management
@@ -200,16 +203,13 @@ index = "sparse+http://localhost:8080/cargo/cargo-local/"
 
 [registries.company-internal]
 index = "sparse+http://internal-registry:8080/cargo/cargo-local/"
-
-[registries.crates-io]
-index = "https://github.com/rust-lang/crates.io-index"
 ```
 
 ### Use Specific Registry
 
 ```toml
 [dependencies]
-public-crate = "1.0"  # From default registry
+public-crate = "1.0"  # From crates.io
 my-crate = { version = "0.1", registry = "artifact-keeper" }
 internal-lib = { version = "2.0", registry = "company-internal" }
 ```
@@ -220,6 +220,8 @@ internal-lib = { version = "2.0", registry = "company-internal" }
 [registry]
 default = "artifact-keeper"
 ```
+
+This sets where `cargo publish` and similar commands go, not where dependencies come from.
 
 ## Workspace Publishing
 
@@ -249,8 +251,10 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
-crate-b = { version = "0.1", path = "../crate-b" }
+crate-b = { version = "0.1", path = "../crate-b", registry = "artifact-keeper" }
 ```
+
+Keep `registry` next to `path`. Without it, publishing `crate-a` looks for `crate-b` on crates.io.
 
 ### Publish Workspace Crates
 
@@ -292,6 +296,8 @@ my-crate = { version = "0.1", registry = "artifact-keeper", features = ["feature
 
 ## Integration with CI/CD
 
+These jobs need the `[registries.artifact-keeper]` entry, so commit `.cargo/config.toml` to your repository. Do not commit a token.
+
 ### GitHub Actions
 
 ```yaml
@@ -326,8 +332,7 @@ publish:
   variables:
     CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: "cargo:token"
   script:
-    - echo "[registries.artifact-keeper]" > ~/.cargo/credentials.toml
-    - echo "token = \"$CARGO_TOKEN\"" >> ~/.cargo/credentials.toml
+    - export CARGO_REGISTRIES_ARTIFACT_KEEPER_TOKEN="$CARGO_TOKEN"
     - cargo publish --registry artifact-keeper
   only:
     - tags
@@ -335,13 +340,11 @@ publish:
 
 ### Jenkins Pipeline
 
+The agent needs a Rust toolchain.
+
 ```groovy
 pipeline {
     agent any
-
-    tools {
-        rust 'Rust 1.75'
-    }
 
     stages {
         stage('Publish') {
@@ -350,9 +353,7 @@ pipeline {
                     string(credentialsId: 'cargo-token', variable: 'CARGO_TOKEN')
                 ]) {
                     sh '''
-                        mkdir -p ~/.cargo
-                        echo "[registries.artifact-keeper]" > ~/.cargo/credentials.toml
-                        echo "token = \\"${CARGO_TOKEN}\\"" >> ~/.cargo/credentials.toml
+                        export CARGO_REGISTRIES_ARTIFACT_KEEPER_TOKEN="${CARGO_TOKEN}"
                         export CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS="cargo:token"
                         cargo publish --registry artifact-keeper
                     '''
@@ -440,11 +441,7 @@ cargo build --offline
 
 ### Authentication Failures
 
-Verify token is correct:
-
-```bash
-cat ~/.cargo/credentials.toml
-```
+Check that `~/.cargo/credentials.toml` has a token under `[registries.artifact-keeper]`, with the same name as in `config.toml`.
 
 Test registry access:
 
@@ -482,10 +479,10 @@ cargo clean
 
 ### Registry Index Issues
 
-For sparse registries, clear HTTP cache:
+Clear Cargo's local copy of the registry indexes. Cargo downloads them again on the next build:
 
 ```bash
-rm -rf ~/.cargo/registry/cache/*
+rm -rf ~/.cargo/registry/index/*
 ```
 
 ## Best Practices
@@ -524,7 +521,7 @@ Brief description.
 
 \`\`\`toml
 [dependencies]
-my-crate = "0.1"
+my-crate = { version = "0.1", registry = "artifact-keeper" }
 \`\`\`
 
 ## Usage
@@ -591,7 +588,12 @@ Configure Cargo to use the remote repository in `.cargo/config.toml`:
 ```toml
 [registries.cache]
 index = "sparse+http://localhost:8080/cargo/cargo-remote/"
+
+[source.crates-io]
+replace-with = "cache"
 ```
+
+The `[source.crates-io]` table sends every crates.io dependency through the cache. The `[registries.cache]` entry alone changes nothing. If the repository is private, Cargo needs a token for it: set `CARGO_REGISTRIES_CACHE_TOKEN` and turn on the token provider as described in [Authentication](#authentication).
 
 ### Virtual Repository
 
@@ -616,9 +618,11 @@ curl -X POST http://localhost:8080/api/v1/repositories/cargo-virtual/members \
   -d '{"member_key":"cargo-remote","priority":2}'
 ```
 
+A virtual repository lists the versions of a crate from all its members, whatever their priority. If someone publishes a higher version of one of your internal names on crates.io, Cargo can pick that one through the virtual repository. Take internal crates from `cargo-local`, with `registry = "artifact-keeper"`, and use the cache only for crates.io dependencies.
+
 For full details on cache TTL, priority ordering, and monitoring, see the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide.
 
 ## See Also
 
-- [Security Scanning](/docs/security/scanning) - Automatic vulnerability scanning for Rust crates
+- [Security Scanning](/docs/security/scanning) - Vulnerability scanning for Rust crates
 - [Security Policies](/docs/security/policies) - Configure policies to block vulnerable crates

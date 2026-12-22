@@ -340,23 +340,29 @@ pip install --index-url https://artifacts.example.com/pypi/main/simple/ jupyterl
 ```
 
 **Source extensions:** any npm repository. JupyterLab 4 rebuilds itself with
-its bundled Yarn 3, which does not read `.npmrc`; set the registry for the
-build instead:
+its bundled Yarn 3, which does not read `.npmrc`, but it fetches the extension
+itself with `npm pack`, which does. Set the registry for both. With only one of
+them, the other part goes to the public registry:
 
 ```bash
+npm config set registry https://artifacts.example.com/npm/main/
 export YARN_NPM_REGISTRY_SERVER=https://artifacts.example.com/npm/main/
 jupyter labextension install @myorg/my-extension   # deprecated in JupyterLab 4, requires Node.js
 ```
 
-Prefer publishing extensions as prebuilt wheels to a PyPI repository; the
-`.npmrc` `registry=` line only affects `npm`/`yarn` 1 clients that fetch the
-package directly.
+The build also needs public packages, so `main` must be a virtual repository
+that includes an npm remote. A scope mapping such as `@myorg:registry=` in
+`.npmrc` wins over `registry`. Prefer publishing extensions as prebuilt wheels to
+a PyPI repository.
 
 **Classic nbextensions:** the same PyPI or npm repository, or a conda repository
 
 ```bash
-conda install -c https://artifacts.example.com/conda/main jupyter_contrib_nbextensions
+conda install --override-channels -c https://artifacts.example.com/conda/main jupyter_contrib_nbextensions
 ```
+
+Without `--override-channels`, conda also searches the channels in your
+configuration, public ones included.
 
 See the [PyPI](/docs/guides/pypi), [npm](/docs/guides/npm), and
 [Conda](/docs/guides/more-languages#conda) guides for authentication and
@@ -430,11 +436,13 @@ Configure Git LFS to use Artifact Keeper:
     url = https://artifacts.example.com/lfs/main
 ```
 
-Or configure globally:
+Or configure one clone:
 
 ```bash
-git config --global lfs.url https://artifacts.example.com/lfs/main
+git config lfs.url https://artifacts.example.com/lfs/main
 ```
+
+With `git config --global`, the LFS files of every repository you push go to this server.
 
 ### Git LFS Configuration
 
@@ -444,17 +452,11 @@ Install and configure Git LFS:
 # Install Git LFS
 git lfs install
 
-# Set credentials
-git config lfs.https://artifacts.example.com/lfs/main.access token
-# Enter your Artifact Keeper token when prompted
+# Optional: keep the token in the system keychain (macOS)
+git config --global credential.helper osxkeychain
 ```
 
-Or use credential helper:
-
-```bash
-git config --global credential.helper store
-echo "https://username:token@artifacts.example.com" >> ~/.git-credentials
-```
+Git LFS asks Git for credentials when the server needs them. Enter your Artifact Keeper username, and an API token as the password. Uploads always need credentials, and so do downloads from a private repository. Avoid `credential.helper store`: it writes the token to `~/.git-credentials` in plain text.
 
 ### Tracking and Pushing Large Files
 
@@ -814,31 +816,35 @@ Both uploads are write-once by default: re-running the job for the same tag fail
 
 ## Remote & Virtual Repositories
 
-All formats on this page support remote proxy and virtual repository aggregation, except Agent Plugins: an Agent Plugins remote proxies only another Artifact Keeper's hosted Agent Plugins repository, and virtual Agent Plugins repositories are not supported yet.
+How far remote and virtual repositories work depends on the format:
+
+- **Git LFS:** use a hosted repository. The batch call that `git lfs pull` starts with looks only at objects stored in the repository itself, so remote and virtual repositories answer `Object not found`.
+- **JetBrains plugins:** a remote repository asks its upstream for `/plugin/download/<name>/<version>`. JetBrains Marketplace does not serve plugins under that path.
+- **Agent Plugins:** a remote proxies only another Artifact Keeper's hosted Agent Plugins repository. Virtual repositories are not supported yet.
+- **MCP Registry:** see [its own rules](/docs/guides/mcp-registry/#remote-and-virtual-repositories).
 
 ### Common Upstream URLs
 
 | Format | Upstream URL |
 |--------|-------------|
-| CocoaPods | `https://cdn.cocoapods.org` |
-| Pub (Dart/Flutter) | `https://pub.dev` |
+| HuggingFace | `https://huggingface.co` |
 
-### Example: CocoaPods Pull-Through Cache
+### Example: HuggingFace Pull-Through Cache
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/repositories \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{
-    "key": "cocoapods-remote",
-    "name": "CocoaPods Remote",
-    "format": "cocoapods",
+    "key": "hf-remote",
+    "name": "HuggingFace Remote",
+    "format": "huggingface",
     "repo_type": "remote",
-    "upstream_url": "https://cdn.cocoapods.org"
+    "upstream_url": "https://huggingface.co"
   }'
 ```
 
-Virtual repositories can combine internal and cached packages for any of these formats. See the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide for full setup instructions.
+See the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide for full setup instructions.
 
 ## Next Steps
 

@@ -7,11 +7,13 @@ Artifact Keeper provides a fully compatible npm registry for publishing and inst
 
 ## Endpoint
 
-All npm operations use the `/npm` endpoint:
+Each repository has its own registry URL, `/npm/<repository-key>/`. The examples on this page use a hosted repository named `npm-local`:
 
 ```
-http://localhost:8080/npm/
+http://localhost:8080/npm/npm-local/
 ```
+
+A hosted repository holds only the packages you publish to it. To install public packages through the same URL, use a [virtual repository](#virtual-repository).
 
 ## Configuration
 
@@ -20,38 +22,33 @@ http://localhost:8080/npm/
 Create or edit `.npmrc` in your project root or home directory (`~/.npmrc`):
 
 ```ini
-registry=http://localhost:8080/npm/
+registry=http://localhost:8080/npm/npm-local/
 ```
+
+:::caution[Check where a publish goes]
+When npm finds no registry for a package, it publishes to the public `registry.npmjs.org`. A scope mapping such as `@mycompany:registry=` in any `.npmrc`, your home directory included, wins over `registry=`, over `--registry` and over `publishConfig.registry`. Run `npm publish --dry-run` and read the `Publishing to` line before the first publish of a package.
+:::
 
 ### Authentication
 
-#### Option 1: npm login
+New repositories are private, so installs need credentials as well as publishes. `npm login` is not supported; put the credentials in `.npmrc`.
 
-Interactive login:
-
-```bash
-npm login --registry=http://localhost:8080/npm/
-```
-
-Enter your Artifact Keeper username and password when prompted.
-
-#### Option 2: Auth Token
-
-Add authentication token directly to `.npmrc`:
+#### Option 1: Auth Token
 
 ```ini
-registry=http://localhost:8080/npm/
-//localhost:8080/npm/:_authToken=your-auth-token
+registry=http://localhost:8080/npm/npm-local/
+//localhost:8080/npm/npm-local/:_authToken=your-auth-token
 ```
 
-#### Option 3: Basic Auth
+The `//` line must carry the full repository path. npm does not find a token set for `//localhost:8080/npm/`.
+
+#### Option 2: Basic Auth
 
 Use base64-encoded credentials:
 
 ```ini
-registry=http://localhost:8080/npm/
-//localhost:8080/npm/:_auth=base64(username:password)
-//localhost:8080/npm/:always-auth=true
+registry=http://localhost:8080/npm/npm-local/
+//localhost:8080/npm/npm-local/:_auth=base64(username:password)
 ```
 
 ## Performance
@@ -75,50 +72,66 @@ Ensure `package.json` is properly configured:
 }
 ```
 
+To make sure the package can only go to Artifact Keeper, name the registry in `package.json` too:
+
+```json
+{
+  "publishConfig": {
+    "registry": "http://localhost:8080/npm/npm-local/"
+  }
+}
+```
+
 ### Publish to Registry
 
 ```bash
 npm publish
 ```
 
+Publishing a version that already exists is refused with `409`.
+
 ### Publish Scoped Package
 
-For organization or user-scoped packages:
+For organization or user-scoped packages, set the registry for the scope as well. This is the only `publishConfig` key that overrides a scope mapping in someone's `.npmrc`. Yarn reads the plain `registry` key, so set both:
 
 ```json
 {
   "name": "@mycompany/my-package",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "publishConfig": {
+    "registry": "http://localhost:8080/npm/npm-local/",
+    "@mycompany:registry": "http://localhost:8080/npm/npm-local/"
+  }
 }
 ```
 
-Configure scope registry:
+Configure the scope registry in `.npmrc`:
 
 ```ini
-@mycompany:registry=http://localhost:8080/npm/
-//localhost:8080/npm/:_authToken=your-auth-token
+@mycompany:registry=http://localhost:8080/npm/npm-local/
+//localhost:8080/npm/npm-local/:_authToken=your-auth-token
 ```
+
+This maps only `@mycompany`. A package without the scope still goes to the default registry, which is `registry.npmjs.org` unless you set `registry=`.
 
 Publish:
 
 ```bash
-npm publish --access public
+npm publish
 ```
 
-Or for private packages:
-
-```bash
-npm publish --access restricted
-```
+Artifact Keeper ignores `--access`. Who can read a package depends on the repository's visibility and permissions.
 
 ### Publish Specific Tag
 
-Publish with a custom tag (default is `latest`):
+Publish with a custom tag:
 
 ```bash
 npm publish --tag beta
 npm publish --tag next
 ```
+
+`latest` is the highest version that is not a pre-release, not the one published last. To choose another, run `npm dist-tag add my-package@1.0.0 latest`.
 
 ## Installing Packages
 
@@ -158,8 +171,8 @@ Scoped packages allow you to group related packages under a namespace.
 For organization scope `@mycompany`:
 
 ```ini
-@mycompany:registry=http://localhost:8080/npm/
-//localhost:8080/npm/:_authToken=your-auth-token
+@mycompany:registry=http://localhost:8080/npm/npm-local/
+//localhost:8080/npm/npm-local/:_authToken=your-auth-token
 ```
 
 ### Create Scoped Package
@@ -167,14 +180,18 @@ For organization scope `@mycompany`:
 ```json
 {
   "name": "@mycompany/utils",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "publishConfig": {
+    "registry": "http://localhost:8080/npm/npm-local/",
+    "@mycompany:registry": "http://localhost:8080/npm/npm-local/"
+  }
 }
 ```
 
 ### Publish Scoped Package
 
 ```bash
-npm publish --access public
+npm publish
 ```
 
 ### Install Scoped Package
@@ -229,13 +246,15 @@ View all published versions:
 npm view my-package versions
 ```
 
-### Deprecate Version
+### Remove a Version
 
-Mark a version as deprecated:
+`npm deprecate` is not supported: the server answers `400`. You can remove a version instead:
 
 ```bash
-npm deprecate my-package@1.0.0 "Use version 2.0.0 instead"
+npm unpublish my-package@1.0.0
 ```
+
+This deletes the version for everyone who depends on it. It needs delete permission on the repository and, with an API token, the `delete:artifacts` scope. It works on hosted repositories, since 1.12.0.
 
 ## Tag Management
 
@@ -259,12 +278,19 @@ npm dist-tag ls my-package
 
 ## Yarn Support
 
-Artifact Keeper's npm registry is fully compatible with Yarn.
+Yarn 1 and Yarn 2+ are configured differently.
 
 ### Configure Yarn v1
 
 ```bash
-yarn config set registry http://localhost:8080/npm/
+yarn config set registry http://localhost:8080/npm/npm-local/
+```
+
+Put the token in `.npmrc`. Without `always-auth`, Yarn 1 sends no token when it installs an unscoped package, and a private repository answers `401`:
+
+```ini
+//localhost:8080/npm/npm-local/:_authToken=your-auth-token
+//localhost:8080/npm/npm-local/:always-auth=true
 ```
 
 ### Configure Yarn v2+
@@ -272,9 +298,16 @@ yarn config set registry http://localhost:8080/npm/
 Edit `.yarnrc.yml`:
 
 ```yaml
-npmRegistryServer: "http://localhost:8080/npm/"
+npmRegistryServer: "http://localhost:8080/npm/npm-local/"
 
 npmAuthToken: your-auth-token
+
+# Send the token on installs too, which a private repository needs
+npmAlwaysAuth: true
+
+# Only for a registry on plain http
+unsafeHttpWhitelist:
+  - localhost
 ```
 
 ### Install with Yarn
@@ -286,23 +319,28 @@ yarn add my-package
 ### Publish with Yarn
 
 ```bash
+# Yarn 1
 yarn publish
+
+# Yarn 2+
+yarn npm publish
 ```
 
 ## pnpm Support
 
-Artifact Keeper's npm registry is fully compatible with pnpm.
+pnpm reads the same `.npmrc` settings as npm.
 
 ### Configure pnpm
 
 ```bash
-pnpm config set registry http://localhost:8080/npm/
+pnpm config set registry http://localhost:8080/npm/npm-local/
 ```
 
-Or in `.npmrc`:
+Or in `.npmrc`, with the token:
 
 ```ini
-registry=http://localhost:8080/npm/
+registry=http://localhost:8080/npm/npm-local/
+//localhost:8080/npm/npm-local/:_authToken=your-auth-token
 ```
 
 ### Install with pnpm
@@ -318,6 +356,10 @@ pnpm publish
 ```
 
 ## Integration with CI/CD
+
+These examples use the [virtual repository](#virtual-repository) `npm-virtual`, so that `npm ci` can also fetch public dependencies. A package published to a virtual repository is stored in its first hosted member that you can write to (since 1.11.0). If your `package.json` sets `publishConfig` to `npm-local`, add a token line for that path too.
+
+Each job sets `registry` as well as the token. With a token line alone, `npm publish` goes to `registry.npmjs.org`. Replace `registry.example.com` with your server; `localhost` in a CI job is the job's own machine.
 
 ### GitHub Actions
 
@@ -337,9 +379,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-          registry-url: 'http://localhost:8080/npm/'
+          registry-url: 'https://registry.example.com/npm/npm-virtual/'
 
       - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - run: npm publish
         env:
@@ -352,7 +396,8 @@ jobs:
 publish:
   image: node:20
   script:
-    - echo "//localhost:8080/npm/:_authToken=${NPM_TOKEN}" > .npmrc
+    - npm config set --location=project registry=https://registry.example.com/npm/npm-virtual/
+    - npm config set --location=project '//registry.example.com/npm/npm-virtual/:_authToken=${NPM_TOKEN}'
     - npm publish
   only:
     - tags
@@ -375,7 +420,8 @@ pipeline {
                     string(credentialsId: 'npm-token', variable: 'NPM_TOKEN')
                 ]) {
                     sh '''
-                        echo "//localhost:8080/npm/:_authToken=${NPM_TOKEN}" > .npmrc
+                        npm config set --location=project registry=https://registry.example.com/npm/npm-virtual/
+                        npm config set --location=project '//registry.example.com/npm/npm-virtual/:_authToken=${NPM_TOKEN}'
                         npm publish
                     '''
                 }
@@ -396,13 +442,15 @@ Use different registries for different scopes:
 registry=https://registry.npmjs.org/
 
 # Company packages
-@mycompany:registry=http://localhost:8080/npm/
-//localhost:8080/npm/:_authToken=token1
+@mycompany:registry=http://localhost:8080/npm/npm-local/
+//localhost:8080/npm/npm-local/:_authToken=token1
 
 # Team packages
-@myteam:registry=http://team-registry:8080/npm/
-//team-registry:8080/npm/:_authToken=token2
+@myteam:registry=http://team-registry:8080/npm/team-npm/
+//team-registry:8080/npm/team-npm/:_authToken=token2
 ```
+
+With this file, `npm publish` in a package that has neither scope publishes to the public registry. Set `publishConfig.registry` in every internal package.
 
 ### Proxy Configuration
 
@@ -413,17 +461,13 @@ https-proxy=http://proxy.example.com:8080
 
 ### SSL/TLS Configuration
 
-For self-signed certificates:
-
-```ini
-strict-ssl=false
-```
-
-Or add CA certificate:
+For a certificate from your own CA or a self-signed one, add it to `.npmrc`:
 
 ```ini
 cafile=/path/to/ca-certificate.crt
 ```
+
+Avoid `strict-ssl=false`. It turns off certificate checks for every registry, public ones included.
 
 ## Package Scripts
 
@@ -447,15 +491,15 @@ Automate publishing with package scripts:
 Verify your token is valid:
 
 ```bash
-npm whoami --registry=http://localhost:8080/npm/
+npm whoami --registry=http://localhost:8080/npm/npm-local/
 ```
 
 ### Publishing Failures
 
-Check package name availability:
+Check which versions exist already:
 
 ```bash
-npm view my-package
+npm view my-package versions
 ```
 
 Enable verbose logging:
@@ -476,6 +520,7 @@ Verify registry configuration:
 
 ```bash
 npm config get registry
+npm config get @mycompany:registry
 npm config list
 ```
 
@@ -508,6 +553,10 @@ Include essential metadata:
   "keywords": ["keyword1", "keyword2"],
   "author": "Your Name <you@example.com>",
   "license": "MIT",
+  "publishConfig": {
+    "registry": "http://localhost:8080/npm/npm-local/",
+    "@mycompany:registry": "http://localhost:8080/npm/npm-local/"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/mycompany/my-package"
@@ -558,7 +607,7 @@ curl -X POST http://localhost:8080/api/v1/repositories \
 Point npm at the remote repository:
 
 ```bash
-npm config set registry http://localhost:8080/npm-remote/
+npm config set registry http://localhost:8080/npm/npm-remote/
 ```
 
 ### Virtual Repository
@@ -587,14 +636,39 @@ curl -X POST http://localhost:8080/api/v1/repositories/npm-virtual/members \
 Configure npm/yarn/pnpm to use the virtual repository:
 
 ```ini
-registry=http://localhost:8080/npm-virtual/
+registry=http://localhost:8080/npm/npm-virtual/
+//localhost:8080/npm/npm-virtual/:_authToken=your-auth-token
 ```
+
+### Protect Internal Names
+
+By default a virtual npm repository merges the versions of a package from all its members, whatever their priority. If someone publishes a higher version of one of your internal names on the public registry, clients can install that one.
+
+Turn on `npm_virtual_isolate_hosted_names` on the virtual repository. A name that a hosted member holds is then served only from hosted members:
+
+```bash
+curl -X PATCH http://localhost:8080/api/v1/repositories/npm-virtual \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"npm_virtual_isolate_hosted_names": true}'
+```
+
+This does not cover a name you have not published yet. To stop your whole scope from ever being fetched from the public registry, exclude it on the remote repository:
+
+```bash
+curl -X PUT http://localhost:8080/api/v1/repositories/npm-remote/upstream-filter \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"include_patterns": [], "exclude_patterns": ["^@mycompany(/|%2F)"]}'
+```
+
+Both settings are available since 1.11.0.
 
 For full details on cache TTL, priority ordering, and monitoring, see the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide.
 
 ### Scope Policy
 
-Restrict which npm scopes (and, additively, which full package name globs) a Remote npm repository is allowed to resolve. This is useful when a Remote repository is a member of a virtual repository and should only ever serve your organization's scope, not the entire public registry.
+Restrict which npm scopes (and, additively, which full package name globs) a Remote npm repository is allowed to resolve. This is useful when a Remote repository should serve only a few public scopes, not the entire public registry. Do not list your own scope for a remote that points at a public registry: it lets anyone who publishes under that scope reach your clients.
 
 ```bash
 # Read the current policy
@@ -606,18 +680,18 @@ curl -X PUT http://localhost:8080/api/v1/repositories/npm-remote/npm-scope-polic
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{
-    "allowed_scopes": ["@mycompany", "@types"],
+    "allowed_scopes": ["@types", "@babel"],
     "allow_unscoped": false
   }'
 ```
 
 `allowed_scopes` is an allow-list of `@scope` literals; an empty list places no scope restriction. `allow_unscoped` controls whether unscoped package names may resolve at all.
 
-For finer-grained control beyond exact scopes, set `npm_allowed_name_patterns` on the repository itself (via `PATCH /repositories/:key`, not the scope-policy endpoint): a list of case-insensitive glob patterns (`*`/`?`) such as `@acme/*` or `internal-*`. A package name is allowed if its scope is in `allowed_scopes` **or** any glob pattern matches the full name; the two lists are additive. There is no separate deny/block list; a name that matches neither list is refused.
+For finer-grained control beyond exact scopes, set `npm_allowed_name_patterns` on the repository itself (via `PATCH /repositories/:key`, not the scope-policy endpoint): a list of case-insensitive glob patterns (`*`/`?`) such as `@types/*` or `eslint-*`. A package name is allowed if its scope is in `allowed_scopes` **or** any glob pattern matches the full name; the two lists are additive. There is no separate deny/block list; a name that matches neither list is refused.
 
 The policy is enforced on package metadata (packument) resolution and tarball downloads, both when the Remote repository is a virtual-repository member and when it is accessed directly. Only Remote (proxy) npm repositories can carry a policy; setting one on a Local, Virtual, or Staging repository, or a non-npm repository, is rejected.
 
 ## See Also
 
-- [Security Scanning](/docs/security/scanning) - Automatic vulnerability scanning for npm packages
+- [Security Scanning](/docs/security/scanning) - Vulnerability scanning for npm packages
 - [Security Policies](/docs/security/policies) - Configure policies to block vulnerable packages
