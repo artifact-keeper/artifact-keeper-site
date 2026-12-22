@@ -26,7 +26,7 @@ The sections below give the setting or API call that does the job, where there i
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `BIND_ADDRESS` | No | `0.0.0.0:8080` | HTTP server bind address in `host:port` form. (There is no separate `PORT`/`HOST` variable.) |
-| `RUST_LOG` | No | `info` | Log level (trace, debug, info, warn, error) |
+| `RUST_LOG` | No | `artifact_keeper_backend=debug,tower_http=debug,sqlx::query=info` | Log level (`trace`, `debug`, `info`, `warn`, `error`), or a filter per module. The default is verbose; set `info` in production. |
 | `LOG_FORMAT` | No | `pretty` | Diagnostics stdout log format. Accepted values are `pretty` (human-readable multi-line) and `json` (one JSON object per line, for structured stdout collection). Unrecognized values fall back to `pretty`. |
 | `LOG_PROBE_REQUESTS` | No | `false` | Log the per-request "Request completed" line for health/readiness/liveness probe endpoints (`/health`, `/healthz`, `/ready`, `/readyz`, `/livez`). Off by default so probe polling does not bury real request logs; a non-2xx probe response is always logged. Read once at first request. |
 | `ENVIRONMENT` | No | `production` | Runtime environment. Set to `development` to disable the `Secure` flag on auth cookies, allowing cookie-based auth over plain HTTP. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy). |

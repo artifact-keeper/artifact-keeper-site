@@ -17,7 +17,7 @@ Artifact Keeper is configured using environment variables. All configuration opt
 |----------|----------|---------|-------------|
 | `DATABASE_URL` | **Yes** | - | PostgreSQL connection string (e.g., `postgresql://user:pass@localhost/artifact_keeper`) |
 | `BIND_ADDRESS` | No | `0.0.0.0:8080` | Server bind address and port |
-| `RUST_LOG` | No | `info` | Logging level: `trace`, `debug`, `info`, `warn`, `error` |
+| `RUST_LOG` | No | `artifact_keeper_backend=debug,tower_http=debug,sqlx::query=info` | Log level (`trace`, `debug`, `info`, `warn`, `error`), or a filter per module. The default is verbose; set `info` in production. |
 | `DEMO_MODE` | No | `false` | Enable read-only demo mode (disables writes) |
 
 ## Storage Configuration
