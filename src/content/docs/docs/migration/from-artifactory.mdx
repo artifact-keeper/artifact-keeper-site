@@ -370,10 +370,7 @@ services:
 The PEM file can contain multiple certificates for CA bundles. See [Environment Variables](/docs/reference/environment#network-security) for details.
 
 **Timeout**:
-```
-Error: error sending request ... operation timed out
-```
-Solution: Raise the source timeouts in the backend environment. They are not part of the job config:
+If requests to Artifactory time out, raise the source timeouts in the backend environment. They are not part of the job config:
 
 | Variable | Default (seconds) | Applies to |
 |----------|-------------------|------------|
