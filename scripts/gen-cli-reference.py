@@ -14,7 +14,7 @@ import tempfile
 
 OUT = "src/content/docs/docs/cli/reference.mdx"
 # On every command. installation.mdx documents them once.
-GLOBAL = {"--format", "-q", "--quiet", "--instance", "--no-input", "--ca-cert", "--color", "-h", "--help", "-V", "--version", "--insecure-http"}
+GLOBAL = {"--format", "-q", "--quiet", "--instance", "--no-input", "--ca-cert", "--color", "-h", "--help", "-V", "--version"}
 HEADER = """---
 title: "Command Reference"
 description: "Every ak command and its options"
@@ -36,7 +36,8 @@ def mdx_escape(text):
 
 
 def run_help(ak, env, path):
-    result = subprocess.run([ak, *path, "--help"], capture_output=True, text=True, env=env, check=True)
+    # argv[0] is what the usage lines call the command, whatever the file is named.
+    result = subprocess.run(["ak", *path, "--help"], executable=ak, capture_output=True, text=True, env=env, check=True)
     return result.stdout
 
 
