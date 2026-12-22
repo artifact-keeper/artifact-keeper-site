@@ -493,7 +493,7 @@ In dry-run mode, `artifacts_matched` and `bytes_matched` tell you how much would
 
 ### Execute a Single Policy
 
-This deletes artifacts at once. [Preview the policy](#dry-run-preview) first. The policy must be enabled: a disabled policy can be previewed, but not executed. An enabled policy also runs on its [schedule](#scheduling). Requires admin privileges:
+This deletes artifacts at once. [Preview the policy](#dry-run-preview) first. The policy must be enabled: a disabled policy can be previewed, but not executed. Once enabled, a policy that has never run starts by itself, usually within about a minute. Later runs follow its [schedule](#scheduling). Requires admin privileges:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/admin/lifecycle/$POLICY_ID/execute \
