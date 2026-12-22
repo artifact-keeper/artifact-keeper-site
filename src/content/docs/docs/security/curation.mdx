@@ -1,47 +1,96 @@
 ---
 title: "Package Curation"
-description: "Vet packages synced from an upstream registry before they are served to clients"
+description: "Block upstream packages by rule, and approve RPM packages into signed snapshots"
 ---
 
-Package curation evaluates packages synced from an upstream registry against a set of rules before they are served through a repository's proxy paths. It sits upstream of [security policies](/docs/security/policies) and [quality gates](/docs/security/quality-gates): where those two act on artifacts already inside the registry, curation decides whether an upstream package should be admitted into the catalog at all.
+Package curation checks packages from an upstream registry against rules. It works in two separate ways, and they protect different things:
 
-Use curation on a **remote proxy repository** where you don't fully trust the upstream to only ever publish safe content: a public PyPI or npm mirror, or an RPM remote pointed at a third-party vendor feed. Enabling curation on a repository (`curation_enabled: true`) turns that repository into the staging point curation rules evaluate against; the repository's own key is the `staging_repo_id` referenced throughout the curation API.
+| | Download rules | Staging catalog |
+|---|---|---|
+| **Set on** | A Remote or Virtual repository | A Staging repository linked to a Remote |
+| **What it does** | Refuses a download when a block rule matches | Lists upstream packages with a review status |
+| **Uses rules** | Pattern rules, and popularity name checks if you turn them on | All rule types |
+| **Uses the approve/block status** | No | Yes, but only to build RPM snapshots |
 
-## How It Works
+:::caution
+Blocking a package in the staging catalog does not stop clients from downloading it through the Remote repository. To refuse downloads, turn curation on for the Remote or Virtual repository that clients use and create a block rule for it.
+:::
 
-When curation is enabled on a repository, packages observed from the upstream are tracked in a staging catalog with a `status`: `pending`, `approved`, `blocked`, or `review`. Each package carries its format, name, version, and (for RPM) architecture, plus the evaluation outcome:
+## Download Rules
+
+Turn curation on for the Remote or Virtual repository. You can only do this on an existing repository:
+
+```bash
+curl -X PATCH "https://artifacts.example.com/api/v1/repositories/pypi-remote" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"curation_enabled": true}'
+```
+
+Then add rules with that repository's ID as `staging_repo_id`, or with `scope: "global"`. A matching block rule refuses the download with `403 Forbidden` and the code `curation_blocked`. Docker clients see the code `DENIED` instead. If the rules cannot be read, the download is refused with `503`.
+
+Limits to know about:
+
+- Rules apply to these formats: npm (package files, not metadata), PyPI, Maven, Cargo, NuGet, Docker/OCI (by image name) and VS Code extensions. RPM, Debian, Conda, Go, Helm, RubyGems and other formats are **not** checked on download.
+- A package that no rule matches is served, also when `curation_default_action` is `review`. There is no review queue for downloads.
+- Publisher trust rules and `min_downloads` are not evaluated on downloads. When you create or change a rule that has no effect, the response says so in `warnings`.
+- A rule with a `version_constraint` cannot match a request that does not name a version, such as an image pull or a package index. A rule with an `architecture` other than `*` never matches a download.
+- Curation on a local repository does nothing.
+
+## Staging Catalog
+
+Since 1.12.0 you link a Staging repository to a Remote of the same format and turn curation on:
+
+```bash
+curl -X PATCH "https://artifacts.example.com/api/v1/repositories/rpm-vendor-staging" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "curation_source_repository_key": "rpm-vendor-mirror",
+    "curation_enabled": true,
+    "curation_default_action": "review"
+  }'
+```
+
+This works for RPM, Debian, PyPI (also Poetry and Jupyter) and npm (also Yarn and pnpm). RPM and Debian packages are listed from the upstream index. PyPI and npm packages appear after the Remote first serves them, so they are reviewed after the fact.
+
+Only RPM uses the result: approved packages go into a [curated snapshot](#curated-snapshot-versions) that clients can install from. For the other formats in this list the status is information for reviewers. (Remote MCP registries have their own review queue, which uses the same statuses.) Clients that may only use approved RPM packages must point at the snapshot URL and must not have read access to the Remote.
+
+Each package has a `status`: `pending`, `approved`, `blocked`, or `review`. It carries its format, name, version, and (for RPM) architecture, plus the evaluation outcome:
 
 ```json
 {
   "id": "b2c1a0d8-1234-4a5b-9c3d-abcdef012345",
   "staging_repo_id": "aa11bb22-cc33-dd44-ee55-ff6677889900",
   "remote_repo_id": "11223344-5566-7788-99aa-bbccddeeff00",
-  "format": "pypi",
-  "package_name": "requests",
-  "version": "2.31.0",
-  "release": null,
-  "architecture": null,
+  "format": "rpm",
+  "package_name": "nginx",
+  "version": "1.26.2",
+  "release": "1.el9",
+  "architecture": "x86_64",
   "checksum_sha256": "9f2b...c41a",
-  "upstream_path": "packages/.../requests-2.31.0.tar.gz",
+  "upstream_path": "Packages/nginx-1.26.2-1.el9.x86_64.rpm",
   "status": "approved",
   "evaluated_at": "2026-07-10T18:42:07Z",
   "evaluated_by": null,
-  "evaluation_reason": "matched rule: trusted publisher",
+  "evaluation_reason": "reviewed vendor package",
   "rule_id": "cc33dd44-ee55-ff66-7788-99aabbccddee",
   "metadata": {},
   "first_seen_at": "2026-07-10T18:40:02Z"
 }
 ```
 
-A package with no matching rule falls back to the repository's `curation_default_action`, which is `allow` or `review` (`block` is rejected: use a block rule for specific packages instead). Setting `curation_default_action: "review"` means every unmatched package lands in the review queue rather than being served automatically.
+The response also has `attestation_*` fields with the result of [attestation verification](#publisher-attestation-verification).
+
+A package with no matching rule falls back to the repository's `curation_default_action`, which is `allow` or `review` (`block` is rejected: use a block rule for specific packages instead). With `review`, every unmatched package lands in the review queue. With `allow`, it is approved.
 
 ## Rule Types
 
-A curation rule has a `rule_type` that selects the evaluation engine, and a `scope` of `repository` (attached to one staging repo via `staging_repo_id`) or `global` (an instance-wide baseline, evaluated for every curation-enabled repository in addition to that repository's own rules). Rule scope and `staging_repo_id` must agree: `global` forbids a repo id, `repository` requires one.
+A curation rule has a `rule_type` that selects the evaluation engine, and a `scope` of `repository` (attached to one repository via `staging_repo_id`, which can be a Staging, Remote or Virtual repository) or `global` (an instance-wide baseline, evaluated for every curation-enabled repository in addition to that repository's own rules). Rule scope and `staging_repo_id` must agree: `global` forbids a repo id, `repository` requires one.
 
 ### Pattern Rules
 
-The original glob/version/architecture matcher, and the default `rule_type` when omitted. `package_pattern` and `version_constraint` support `*` and `?` wildcards; `version_constraint` also accepts comparison operators (`>= 1.0`, `< 2.0`) with lexicographic fallback for non-semver versions such as RPM epochs.
+The original glob/version/architecture matcher, and the default `rule_type` when omitted. `package_pattern` supports `*` and `?` wildcards. `version_constraint` is `*` for any version, an exact version, or a comparison (`>= 1.0`, `< 2.0`). `action` is `allow` or `block`.
 
 ```bash
 curl -X POST "https://artifacts.example.com/api/v1/curation/rules" \
@@ -59,7 +108,7 @@ curl -X POST "https://artifacts.example.com/api/v1/curation/rules" \
 
 ### Publisher Trust Rules
 
-`rule_type: "publisher_trust"` matches a package's publisher identity against an allowlist:
+`rule_type: "publisher_trust"` matches a package's publisher identity against an allowlist. It is evaluated in the staging catalog only, not on downloads. This is the rule's `config`:
 
 ```json
 {
@@ -69,18 +118,20 @@ curl -X POST "https://artifacts.example.com/api/v1/curation/rules" \
 }
 ```
 
+The rule itself still needs `action` (`allow` or `block`) and `reason` next to `config`.
+
 `trusted_publishers` is required and matched case-insensitively but exactly, never by substring. `match` selects which signal quality counts as trusted:
 
 - `attestation` (default, the secure setting): only a cryptographically verified provenance identity satisfies the allowlist. A listed publisher asserted through an attestation that hasn't been verified resolves to `Flag`, never `Allow`.
 - `metadata`: also accepts self-asserted `author`/`maintainer` fields from package metadata. Only use this where the threat model tolerates a spoofable identity.
 
-`action` defaults to `flag`: `block` rejects anything not from a trusted publisher, `allow` passes trusted packages and flags everything else for review, and `flag` just tags packages that do come from a listed publisher (useful for auditing a specific vendor's output without gating on it).
+`action` inside `config` defaults to `flag`: `block` rejects anything not from a trusted publisher, `allow` passes trusted packages and flags everything else for review, and `flag` just tags packages that do come from a listed publisher (useful for auditing a specific vendor's output without gating on it).
 
-A format with no publisher concept (anything other than PyPI and npm today) always evaluates to "not applicable" for this rule type, so a global publisher-trust rule doesn't carpet-flag formats it can't judge. A package on an applicable format with no extractable publisher identity is flagged, not blocked: absence of identity is surfaced for review, never silently trusted or hard-blocked.
+A format with no publisher concept (anything other than PyPI, npm and Conda today) always evaluates to "not applicable" for this rule type, so a global publisher-trust rule doesn't carpet-flag formats it can't judge. A package on an applicable format with no extractable publisher identity is flagged, not blocked: absence of identity is surfaced for review, never silently trusted or hard-blocked.
 
 ### Popularity Rules
 
-`rule_type: "popularity"` combines a download-count floor with typo-squat detection:
+`rule_type: "popularity"` combines a download-count floor with typo-squat detection for PyPI and npm. This is the rule's `config`:
 
 ```json
 {
@@ -93,13 +144,22 @@ A format with no publisher concept (anything other than PyPI and npm today) alwa
   "action": "flag",
   "block_unknown": false,
   "block_typosquat": false,
+  "download_name_checks": false,
   "popular_packages": ["requests", "numpy", "..."]
 }
 ```
 
 Download counts come from the public registry stats APIs (pypistats.org for PyPI, `api.npmjs.org` for npm), cached with a TTL so repeated evaluations don't hammer those services. `min_downloads` defaults to `0` (the threshold check is disabled), `action` defaults to `flag`, and `popular_packages` defaults to a built-in per-ecosystem seed list if omitted.
 
-Two opt-in hardening flags default to `false`, keeping the rule advisory unless you turn them on:
+#### Name Checks on Downloads
+
+By default a popularity rule only runs in the staging catalog. Since 1.12.0, `download_name_checks: true` also compares the package name on downloads from npm and PyPI Remote and Virtual repositories. Download counts are not used there.
+
+A suspicious name is still served by default. It is logged and counted in the `ak_curation_proxy_flags_total` metric. With `block_typosquat: true`, names with lookalike non-ASCII characters are refused. Since 1.13.0, lookalikes made only of ASCII characters are refused only if you also set `ascii_lookalikes: "block"`. On 1.12, `block_typosquat: true` refuses them too. Edit distance and affix matches are never refused on downloads.
+
+#### Hardening Flags
+
+In the staging catalog, two opt-in hardening flags default to `false`, keeping the rule advisory unless you turn them on:
 
 - `block_unknown`: with `action: "block"`, a package whose download count can't be resolved (brand-new, unlisted, or the stats source is down) is blocked instead of flagged, closing the gap where a freshly published typosquat evades the threshold check for having no history yet.
 - `block_typosquat`: a typo-squat match blocks outright regardless of `action`, instead of only being flagged. Off by default because lexical proximity produces false positives by construction.
@@ -117,6 +177,8 @@ A name that is itself on the `popular_packages` list is always excluded from mat
 **Popularity suppresses false positives on the affix signal specifically**: an affix match is only treated as a typosquat while the candidate's own download count is below `affix_max_downloads` (default `1000`) or unknown. A legitimately popular affixed package, like `pytest-django` or `python-dateutil`, has its own substantial download count and is never flagged for merely containing a popular name as a substring.
 
 ## Package Review Workflow
+
+These endpoints work on the staging catalog. Listing and reading packages needs read access to the Staging repository.
 
 ### Listing and Inspecting
 
@@ -160,7 +222,7 @@ curl -X POST "https://artifacts.example.com/api/v1/curation/packages/re-evaluate
   -d '{"staging_repo_id": "aa11bb22-cc33-dd44-ee55-ff6677889900", "default_action": "review"}'
 ```
 
-`default_action` is the fallback stance (`allow`, `block`, or a review flag) applied to packages that still match no rule after re-evaluation.
+`default_action` is required: `allow`, `block` or `review`. It applies to packages that still match no rule. Packages that already have the status `review`, `approved` or `blocked` are not evaluated again.
 
 ### Stats
 
@@ -193,10 +255,10 @@ RPM curation adds a few things the generic package pipeline doesn't need:
 
 ### Trusted GPG Key
 
-Set `trusted_gpg_key` when creating or updating the **remote** repository (not the curation API) that the staging repo syncs from:
+Set `trusted_gpg_key` on the **Remote** repository that the staging repository syncs from:
 
 ```bash
-curl -X PUT "https://artifacts.example.com/api/v1/repositories/rpm-vendor-mirror" \
+curl -X PATCH "https://artifacts.example.com/api/v1/repositories/rpm-vendor-mirror" \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -204,11 +266,11 @@ curl -X PUT "https://artifacts.example.com/api/v1/repositories/rpm-vendor-mirror
   }'
 ```
 
-The key must be an ASCII-armored OpenPGP **public** key block (a private-key block is rejected) and is write-only: repository responses only ever expose the boolean `has_trusted_gpg_key`, never the key material. When set, curation sync fetches `repomd.xml.asc` and verifies the detached signature on `repodata/repomd.xml` before ingesting any upstream metadata. Without a trusted key configured, a keyless sync refuses to ingest unverified upstream packages by default; set `curation_allow_unverified: true` on the repository to opt back into the legacy unverified-ingest behavior.
+The key must be an ASCII-armored OpenPGP **public** key block (a private-key block is rejected) and is write-only: repository responses only ever expose the boolean `has_trusted_gpg_key`, never the key material. When set, curation sync fetches `repomd.xml.asc` and verifies the detached signature on `repodata/repomd.xml` before ingesting any upstream metadata. Without a trusted key configured, a keyless sync refuses to ingest unverified upstream packages by default; set `curation_allow_unverified: true` on the **Staging** repository to opt back into the legacy unverified-ingest behavior. The key is used for RPM sync only.
 
 ### Manual Sync Trigger
 
-Curation sync normally runs on a schedule, but you can trigger one pass immediately:
+Curation sync normally runs on a schedule, but you can trigger one pass immediately. `{repo_key}` is the Staging repository:
 
 ```bash
 curl -X POST "https://artifacts.example.com/api/v1/curation/repos/{repo_key}/sync" \
@@ -223,7 +285,7 @@ curl -X POST "https://artifacts.example.com/api/v1/curation/repos/{repo_key}/syn
 }
 ```
 
-`triggered: true` means the request was accepted and a sync pass ran; `succeeded: false` alongside it means the pass ran but an upstream fetch or verification step failed (check server logs for details, since the response deliberately doesn't echo upstream error text). Triggering a sync requires being an admin, or an API token carrying the `trigger:sync` scope; a repo-scoped admin cannot trigger a sync for a repository outside their tenant.
+`triggered: true` means the request was accepted and a sync pass ran; `succeeded: false` alongside it means the pass ran but an upstream fetch or verification step failed (check server logs for details, since the response deliberately doesn't echo upstream error text). If the repository is not set up for curation sync, the request returns `409 Conflict` with the reason. Triggering a sync requires being an admin, or an API token carrying the `trigger:sync` scope; a repo-scoped admin cannot trigger a sync for a repository outside their tenant.
 
 ### Package Search
 
@@ -236,7 +298,7 @@ Searches synced packages in one staging repo by name substring (case-insensitive
 
 ### Curated Snapshot Versions
 
-RPM curation supports freezing the currently approved packages into a signed, immutable numbered snapshot that clients can pin to:
+RPM curation supports freezing the currently approved packages into a signed, immutable numbered snapshot that clients can pin to. Publishing needs a signing key and metadata signing on the Staging repository; see [Artifact Signing](/docs/security/signing/#signing-key-management).
 
 ```bash
 # Create a new version from the current approved set
@@ -257,7 +319,9 @@ curl -X POST "https://artifacts.example.com/api/v1/curation/repos/{repo_key}/ver
 }
 ```
 
-A published version is served under `/rpm/{key}/@N/` and cannot be republished (a second publish attempt on the same version number returns `409 Conflict`). Both endpoints require the same authorization as the manual sync trigger: admin, or an API token with `trigger:sync`, plus tenant ownership of the repository.
+A published version is served under `/rpm/{key}/@N/`, where `{key}` is the Staging repository, and cannot be republished (a second publish attempt on the same version number returns `409 Conflict`). Both endpoints require the same authorization as the manual sync trigger: admin, or an API token with `trigger:sync`, plus tenant ownership of the repository.
+
+The snapshot holds the package list and checksums. A package file is fetched from the upstream when a client first asks for it, and is checked against the frozen checksum.
 
 ## See Also
 
