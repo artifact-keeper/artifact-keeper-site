@@ -281,7 +281,7 @@ Don't pass them with `--set`: the next `helm upgrade` that uses `-f` or `--set` 
 
 - Replace `ADAPTER_VERSION` with the scanner adapter version that belongs to the backend release: for {release.version} it is in <a href={adapterVersionUrl}>docker/scanner-adapter/VERSION</a>.
 - Backend {webUi.neededFromBackend} and later need web UI {webUi.minimum} or later, so change the tags together.
-- Tags in your values file override the chart's defaults, so update them on every upgrade. You can remove the backend and scanner adapter tags once the chart's `appVersion` is at least the release you run.
+- Tags in your values file override the chart's defaults, so update them on every upgrade. Remove the backend and scanner adapter tags only when the chart's `appVersion` is a release that starts on your database: see the table in the [upgrade notes](/docs/release-notes/v1-13-0/#upgrading).
 - Pass your whole values file on every upgrade. If you installed with `--set`, save those values first with `helm get values ak --namespace artifact-keeper -o yaml > my-values.yaml`. The file can contain secrets.
 
 If you installed from the chart's repository, update your clone and use `charts/artifact-keeper/` with the same `-f` files instead.
