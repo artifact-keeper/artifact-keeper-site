@@ -9,10 +9,16 @@ This guide walks through migrating repositories and artifacts from JFrog Artifac
 
 Artifact Keeper includes a built-in migration API that handles:
 
-- Repository structure and configuration
-- All artifacts with metadata
-- Version history and checksums
-- Repository-level settings
+- Local and remote repositories: key, format, description and, for remotes, the upstream URL
+- Virtual repositories and their members
+- The artifacts, with checksum verification
+
+Create other repository settings, users and permissions yourself. New repositories are private.
+
+The API creates Maven, npm, Docker, PyPI, Helm, NuGet, Cargo, Go, Generic, RubyGems, CRAN, RPM and Debian repositories, and from 1.13.0 Helm OCI. Other formats are limited:
+
+- **Conan and Conda:** the files are copied, but the package index is not built, so clients find nothing. Upload the packages again with the native client.
+- **Any other format:** the repository is skipped and counted as failed.
 
 The migration process is designed for zero-downtime transitions using a parallel-run approach.
 
@@ -26,12 +32,13 @@ Before starting migration:
    - Read access to all repositories you want to migrate
 
 2. **Artifact Keeper Setup**:
-   - Running Artifact Keeper instance (see [Installation](/docs/getting-started/installation))
+   - Running Artifact Keeper instance (see [Installation](/docs/getting-started/installation)) and an administrator's token: every migration endpoint is admin-only
+   - `MIGRATION_ENCRYPTION_KEY` set in the backend environment, to protect the stored Artifactory credentials
    - Sufficient storage for migrated artifacts
    - Database with adequate capacity
 
 3. **Network Requirements**:
-   - Artifact Keeper can reach Artifactory server
+   - Artifact Keeper can reach Artifactory server. An address on a private network is refused by default. Add it to `AK_SSRF_ALLOW_PRIVATE_CIDRS` in the backend environment, for example `AK_SSRF_ALLOW_PRIVATE_CIDRS=10.0.0.0/8`, and restart the backend. On Kubernetes, the chart's default network policy also blocks ports other than 443; see [Production Deployment](/docs/deployment/helm/#production-deployment). Docker Compose does not pass `AK_SSRF_ALLOW_PRIVATE_CIDRS` or `MIGRATION_ENCRYPTION_KEY` on from `.env`, so set them in an override file
    - Sufficient bandwidth (plan for artifact transfer size)
 
 ## Migration Methods
@@ -65,8 +72,10 @@ Response:
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "name": "my-artifactory",
+  "auth_type": "basic_auth",
   "source_type": "artifactory",
-  "status": "connected"
+  "created_at": "2026-11-01T09:00:00Z",
+  "verified_at": null
 }
 ```
 
@@ -76,6 +85,8 @@ Response:
 # Test the connection
 curl -X POST https://registry.example.com/api/v1/migrations/connections/$CONNECTION_ID/test \
   -H "Authorization: Bearer $TOKEN"
+
+# "success": false means the test failed; "message" says why
 
 # List available repositories
 curl https://registry.example.com/api/v1/migrations/connections/$CONNECTION_ID/repositories \
@@ -135,7 +146,7 @@ curl https://registry.example.com/api/v1/migrations/$JOB_ID \
   -H "Authorization: Bearer $TOKEN"
 
 # View failed items (if any)
-curl https://registry.example.com/api/v1/migrations/$JOB_ID/items?status=failed \
+curl "https://registry.example.com/api/v1/migrations/$JOB_ID/items?status=failed" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -169,10 +180,10 @@ docker pull artifactory.corp.example.com/docker-local/myimage:latest
 
 # Tag for Artifact Keeper
 docker tag artifactory.corp.example.com/docker-local/myimage:latest \
-  artifacts.example.com/docker/docker-local/myimage:latest
+  artifacts.example.com/docker-local/myimage:latest
 
 # Push to Artifact Keeper
-docker push artifacts.example.com/docker/docker-local/myimage:latest
+docker push artifacts.example.com/docker-local/myimage:latest
 ```
 
 ## Zero-Downtime Migration Strategy
@@ -188,26 +199,26 @@ Recommended approach for production environments with no service interruption.
 
 ### Phase 2: Hybrid Mode (Weeks 2-3)
 
-1. **Configure clients** to read from Artifact Keeper, fall back to Artifactory
-2. **Direct new uploads** to Artifact Keeper
+1. **Create a Remote repository** in Artifact Keeper that points at Artifactory, and a [Virtual repository](/docs/advanced/remote-virtual) that lists the migrated repository first and the Remote second. Clients that read from the Virtual repository get what is not migrated yet from Artifactory
+2. **Direct new uploads** to the migrated repository in Artifact Keeper
 3. **Continue background migration** of remaining artifacts
 4. **Monitor both systems** for any discrepancies
 
-Example hybrid configuration (Maven `settings.xml`):
+Example hybrid configuration (Maven `settings.xml`). `mirrorOf` with `*` sends every download to this URL, so the Virtual repository also needs a member that serves Maven Central:
 ```xml
 <mirrors>
   <mirror>
     <id>artifact-keeper</id>
     <mirrorOf>*</mirrorOf>
-    <url>https://artifacts.example.com/maven/libs-release</url>
+    <url>https://artifacts.example.com/maven/libs-virtual</url>
   </mirror>
 </mirrors>
 
 <servers>
   <server>
     <id>artifact-keeper</id>
-    <username>${env.ARTIFACT_TOKEN}</username>
-    <password></password>
+    <username>your-username</username>
+    <password>${env.ARTIFACT_TOKEN}</password>
   </server>
 </servers>
 ```
@@ -303,15 +314,15 @@ A resumed job lists the source again and skips the artifacts it already migrated
 
 ## Permission Migration
 
-Artifactory permissions can be mapped to Artifact Keeper RBAC:
+Artifactory permissions correspond to these Artifact Keeper permissions:
 
-| Artifactory Permission | Artifact Keeper Role |
-|------------------------|----------------------|
+| Artifactory Permission | Artifact Keeper Permission |
+|------------------------|----------------------------|
 | Admin | Admin (full access) |
 | Deploy/Cache | Write (upload artifacts) |
 | Read | Read (download artifacts) |
 | Annotate | Write (modify metadata) |
-| Delete | Write (delete artifacts) |
+| Delete | Delete (delete artifacts) |
 
 The migration API does not migrate users, groups or permissions. Use this table to recreate them.
 
@@ -321,7 +332,7 @@ The migration API does not migrate users, groups or permissions. Use this table 
 
 **Checksum Mismatch**:
 ```
-Error: Checksum verification failed for artifact xyz
+Checksum mismatch (sha256): expected ..., got ...
 ```
 Solution: Check the artifact in Artifactory, or create a job with checksum verification disabled:
 ```json
@@ -330,21 +341,12 @@ Solution: Check the artifact in Artifactory, or create a job with checksum verif
 
 **Authentication Failure**:
 ```
-Error: Failed to authenticate with Artifactory: 401 Unauthorized
+Authentication failed: Authentication failed with status 401 Unauthorized
 ```
 Solution: Verify credentials, ensure API token has read access to all repositories.
 
-**Storage Full**:
-```
-Error: Insufficient storage space
-```
-Solution: Increase storage capacity or migrate in smaller batches.
-
-**Internal Server Error when migrating from HTTP Artifactory**:
-```
-Error: 500 Internal Server Error
-```
-If your Artifactory instance uses plain HTTP (no TLS), the backend rejects the connection by default. Set `ALLOW_HTTP_INTEGRATIONS=1` in the backend environment to allow HTTP connections:
+**Connection to an HTTP Artifactory fails**:
+If your Artifactory instance uses plain HTTP (no TLS), the backend rejects the connection by default. The project's Docker Compose file and the Helm chart's default values already allow it. In other setups, set `ALLOW_HTTP_INTEGRATIONS=1` in the backend environment:
 ```yaml
 # docker-compose.yml
 services:
@@ -356,7 +358,7 @@ See [Environment Variables](/docs/reference/environment#network-security) for de
 
 **Certificate error when migrating from HTTPS Artifactory with internal CA**:
 ```
-Error: error sending request ... certificate verify failed
+error sending request ... certificate verify failed
 ```
 If your Artifactory uses HTTPS with a certificate signed by an internal or private CA, mount the CA certificate into the container and set `CUSTOM_CA_CERT_PATH`:
 ```yaml
@@ -380,10 +382,9 @@ If requests to Artifactory time out, raise the source timeouts in the backend en
 
 ### Getting Help
 
-- Read the migration report: `GET /api/v1/migrations/{id}/report`
+- Read the migration report, once the job has ended: `GET /api/v1/migrations/{id}/report`
 - Review failed artifacts: `GET /api/v1/migrations/{id}/items?status=failed`
 - Community support: [GitHub Discussions](https://github.com/artifact-keeper/artifact-keeper/discussions)
-- Commercial support: Available for enterprise migrations
 
 ## Post-Migration Checklist
 
@@ -391,7 +392,7 @@ After migration completes:
 
 - [ ] Verify artifact counts match between Artifactory and Artifact Keeper
 - [ ] Test downloading artifacts from all migrated repositories
-- [ ] Recreate users, groups and permissions in Artifact Keeper
+- [ ] Recreate users, groups and permissions in Artifact Keeper. Migrated repositories are private, so clients need credentials
 - [ ] Update CI/CD pipeline configurations
 - [ ] Update developer documentation with new URLs
 - [ ] Configure backup and disaster recovery

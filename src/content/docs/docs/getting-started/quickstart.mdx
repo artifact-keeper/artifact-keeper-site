@@ -45,7 +45,7 @@ curl -fsSLo docker/init-dtrack.sh https://raw.githubusercontent.com/artifact-kee
 The backend refuses to start without a strong `JWT_SECRET` and a valid `AK_WEBHOOK_SECRET_KEY` (32 bytes, base64 encoded). Do not rely on the placeholder values in `docker-compose.yml`; generate your own and put them in a `.env` file next to it, which Docker Compose reads automatically:
 
 ```bash
-cat > .env <<EOT
+[ -e .env ] || cat > .env <<EOT
 JWT_SECRET=$(openssl rand -base64 48)
 AK_WEBHOOK_SECRET_KEY=$(openssl rand -base64 32)
 ADMIN_PASSWORD=$(openssl rand -base64 24)
@@ -127,7 +127,7 @@ USER_ID=$(curl -s http://localhost:30080/api/v1/auth/me \
 curl -X POST "http://localhost:30080/api/v1/users/$USER_ID/password" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"new_password":"your-secure-password"}'
+  -d '{"new_password":"<new-password>"}'
 ```
 
 </details>
