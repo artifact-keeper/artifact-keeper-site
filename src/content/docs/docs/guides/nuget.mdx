@@ -3,7 +3,7 @@ title: "NuGet / .NET Guide"
 description: "Using Artifact Keeper as a NuGet package repository for .NET"
 ---
 
-Artifact Keeper provides a fully compatible NuGet v3 repository for publishing and installing .NET packages.
+Artifact Keeper provides a NuGet v3 repository for publishing and installing .NET packages.
 
 ## Endpoint
 
@@ -19,10 +19,16 @@ For production:
 https://registry.example.com/nuget/default
 ```
 
+Replace `default` with your repository key. NuGet clients need the address of the service index, which is this URL plus `/v3/index.json`. Without that suffix, `dotnet nuget push` fails with `404`.
+
+:::note[Plain HTTP]
+Current .NET SDKs refuse `http://` sources, including `localhost`. To try the examples on this page against a local instance without TLS, add `allowInsecureConnections="true"` to the source in `nuget.config`, or `--allow-insecure-connections` to `dotnet nuget add source` and `dotnet nuget push`. Use `https://` everywhere else.
+:::
+
 ## Format Information
 
 - **Format key**: `nuget`
-- **Supported aliases**: `chocolatey`, `powershell` (route through NuGet handler)
+- **Related format keys**: `chocolatey` and `powershell` repositories use the same `/nuget/{repo}` endpoint
 - **API version**: NuGet v3 API
 
 ## Configuration
@@ -37,10 +43,23 @@ Create or edit `nuget.config` in your project root or globally:
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>
   <packageSources>
-    <add key="ArtifactKeeper" value="http://localhost:8080/nuget/default/v3/index.json" />
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+    <add key="ArtifactKeeper" value="http://localhost:8080/nuget/default/v3/index.json" allowInsecureConnections="true" />
   </packageSources>
+  <packageSourceMapping>
+    <clear />
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+    <packageSource key="ArtifactKeeper">
+      <package pattern="MyCompany.*" />
+    </packageSource>
+  </packageSourceMapping>
 </configuration>
 ```
+
+Replace `MyCompany.*` with the ID prefix of your internal packages, and keep the mapping. NuGet has no source priority: without a mapping it can take `MyCompany.*` packages from nuget.org if someone publishes that name there. `<clear />` drops what is inherited from your user-level file.
 
 **User-level** (`%AppData%\NuGet\NuGet.Config` on Windows, `~/.nuget/NuGet/NuGet.Config` on Linux/macOS):
 
@@ -49,8 +68,16 @@ Create or edit `nuget.config` in your project root or globally:
 <configuration>
   <packageSources>
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" protocolVersion="3" />
-    <add key="ArtifactKeeper" value="http://localhost:8080/nuget/default/v3/index.json" />
+    <add key="ArtifactKeeper" value="http://localhost:8080/nuget/default/v3/index.json" allowInsecureConnections="true" />
   </packageSources>
+  <packageSourceMapping>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+    <packageSource key="ArtifactKeeper">
+      <package pattern="MyCompany.*" />
+    </packageSource>
+  </packageSourceMapping>
 </configuration>
 ```
 
@@ -59,7 +86,8 @@ Create or edit `nuget.config` in your project root or globally:
 Add package source using the dotnet CLI:
 
 ```bash
-dotnet nuget add source http://localhost:8080/nuget/default/v3/index.json --name ArtifactKeeper
+dotnet nuget add source http://localhost:8080/nuget/default/v3/index.json \
+  --name ArtifactKeeper --allow-insecure-connections
 ```
 
 For production:
@@ -67,6 +95,8 @@ For production:
 ```bash
 dotnet nuget add source https://registry.example.com/nuget/default/v3/index.json --name ArtifactKeeper
 ```
+
+This keeps nuget.org as a second source. Add a [package source mapping](#package-source-mapping) for your internal package names.
 
 List configured sources:
 
@@ -90,59 +120,45 @@ dotnet nuget remove source ArtifactKeeper
 
 ## Authentication
 
-### API Key Authentication
+New repositories are private, so the source needs a username and password to restore and also to push. An API key alone is not enough: before it uploads, the client reads the service index, and it does not send the key with that request.
 
-Add API key to nuget.config:
+### Credentials in nuget.config
 
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<configuration>
-  <packageSources>
-    <add key="ArtifactKeeper" value="http://localhost:8080/nuget/default/v3/index.json" />
-  </packageSources>
-  <packageSourceCredentials>
-    <ArtifactKeeper>
-      <add key="Username" value="your-username" />
-      <add key="ClearTextPassword" value="your-api-key" />
-    </ArtifactKeeper>
-  </packageSourceCredentials>
-</configuration>
-```
-
-### Encrypted Credentials
-
-Store encrypted password (recommended for Windows):
-
-```bash
-dotnet nuget update source ArtifactKeeper --username your-username --password your-api-key --store-password-in-clear-text
-```
-
-Or use encrypted storage:
-
-```bash
-dotnet nuget update source ArtifactKeeper --username your-username --password your-api-key
-```
-
-### Basic Authentication
-
-For basic auth, use credentials in nuget.config:
+Add an API token, or your account password, to `nuget.config`. With a token, the username can be any non-empty value. Add this block to the `nuget.config` shown above:
 
 ```xml
 <packageSourceCredentials>
   <ArtifactKeeper>
     <add key="Username" value="your-username" />
-    <add key="ClearTextPassword" value="your-password" />
+    <add key="ClearTextPassword" value="your-api-token" />
   </ArtifactKeeper>
 </packageSourceCredentials>
 ```
 
-### Environment Variables
+### Credentials with the dotnet CLI
 
-Use environment variables in CI/CD:
+On Windows, the password is stored encrypted for your user:
 
 ```bash
-export NUGET_SOURCE=http://localhost:8080/nuget/default/v3/index.json
-export NUGET_API_KEY=your-api-key
+dotnet nuget update source ArtifactKeeper --username your-username --password your-api-token
+```
+
+Linux and macOS cannot encrypt it, and the command fails without `--store-password-in-clear-text`:
+
+```bash
+dotnet nuget update source ArtifactKeeper --username your-username --password your-api-token \
+  --store-password-in-clear-text
+```
+
+### Environment Variables
+
+In CI/CD, add the source with credentials from environment variables:
+
+```bash
+dotnet nuget add source https://registry.example.com/nuget/default/v3/index.json \
+  --name ArtifactKeeper \
+  --username "$NUGET_USERNAME" --password "$NUGET_TOKEN" \
+  --store-password-in-clear-text
 ```
 
 ## Publishing Packages
@@ -188,28 +204,32 @@ Edit your `.csproj` file:
 
 ### Publish with dotnet CLI
 
+Push to the source you configured with credentials:
+
 ```bash
-dotnet nuget push MyPackage.1.0.0.nupkg --source ArtifactKeeper --api-key your-api-key
+dotnet nuget push MyPackage.1.0.0.nupkg --source ArtifactKeeper --api-key your-api-token
 ```
 
-For production:
+For a public repository, the URL and an API token are enough:
 
 ```bash
 dotnet nuget push MyPackage.1.0.0.nupkg \
-  --source https://registry.example.com/nuget/default \
-  --api-key your-api-key
+  --source https://registry.example.com/nuget/default/v3/index.json \
+  --api-key your-api-token
 ```
+
+Pushing a version that already exists returns `409`. Add `--skip-duplicate` to ignore that. Artifact Keeper has no NuGet delete or unlist route, so `dotnet nuget delete` does not work.
 
 ### Publish with NuGet CLI
 
 ```bash
-nuget push MyPackage.1.0.0.nupkg -Source http://localhost:8080/nuget/default -ApiKey your-api-key
+nuget push MyPackage.1.0.0.nupkg -Source ArtifactKeeper -ApiKey your-api-token
 ```
 
 ### Publish All Packages in Directory
 
 ```bash
-dotnet nuget push "packages/*.nupkg" --source ArtifactKeeper --api-key your-api-key
+dotnet nuget push "packages/*.nupkg" --source ArtifactKeeper --api-key your-api-token
 ```
 
 ## Installing Packages
@@ -234,8 +254,11 @@ dotnet add package MyCompany.MyPackage --prerelease
 
 ### Install from Specific Source
 
+`--source` takes the URL here, not the source name:
+
 ```bash
-dotnet add package MyCompany.MyPackage --source ArtifactKeeper
+dotnet add package MyCompany.MyPackage \
+  --source https://registry.example.com/nuget/default/v3/index.json
 ```
 
 ### PackageReference in .csproj
@@ -278,7 +301,7 @@ dotnet restore
 Restore from specific source:
 
 ```bash
-dotnet restore --source http://localhost:8080/nuget/default/v3/index.json
+dotnet restore --source https://registry.example.com/nuget/default/v3/index.json
 ```
 
 ## Version Management
@@ -320,16 +343,14 @@ Use prerelease suffixes:
 
 ### Version from Git Tag
 
-Use MSBuild properties to version from Git:
+Pass the tag to `dotnet pack` as the version:
 
-```xml
-<PropertyGroup>
-  <VersionPrefix>1.0.0</VersionPrefix>
-  <VersionSuffix Condition="'$(Configuration)' != 'Release'">$(VersionSuffix)</VersionSuffix>
-</PropertyGroup>
+```bash
+TAG=$(git describe --tags --abbrev=0)
+dotnet pack --configuration Release -p:Version="${TAG#v}"
 ```
 
-### List Package Versions
+### Check Dependency Versions
 
 ```bash
 dotnet list package --outdated
@@ -345,29 +366,19 @@ dotnet package search MyPackage --source ArtifactKeeper
 
 ## Symbol Packages
 
-### Create Symbol Package
-
-Include symbols for debugging:
+Artifact Keeper has no symbol server. With current .NET SDKs, `dotnet nuget push` of a `.snupkg` file exits successfully but uploads nothing. To ship symbols, embed them in the package's assemblies:
 
 ```xml
 <PropertyGroup>
-  <IncludeSymbols>true</IncludeSymbols>
-  <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  <DebugType>embedded</DebugType>
 </PropertyGroup>
 ```
 
-```bash
-dotnet pack --include-symbols --include-source
-```
-
-### Publish Symbol Package
-
-```bash
-dotnet nuget push MyPackage.1.0.0.nupkg --source ArtifactKeeper --api-key your-api-key
-dotnet nuget push MyPackage.1.0.0.snupkg --source ArtifactKeeper --api-key your-api-key
-```
-
 ## CI/CD Integration
+
+These examples expect a username in `NUGET_USERNAME` and an API token in `NUGET_TOKEN`. They add the source with credentials first, because a private repository refuses a push that has only an API key.
+
+If the project depends on internal packages, commit the `nuget.config` shown [above](#nugetconfig-configuration), with your server's URL. Then run `dotnet nuget update source ArtifactKeeper` with the same credential options instead of `dotnet nuget add source`, and run it before `dotnet restore`. `add source` fails when the file already has a source with that name.
 
 ### GitHub Actions
 
@@ -402,10 +413,17 @@ jobs:
         run: dotnet pack --configuration Release --no-build --output ./packages
 
       - name: Publish to Artifact Keeper
+        env:
+          NUGET_USERNAME: ${{ secrets.NUGET_USERNAME }}
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
         run: |
+          dotnet nuget add source https://registry.example.com/nuget/default/v3/index.json \
+            --name ArtifactKeeper \
+            --username "$NUGET_USERNAME" --password "$NUGET_TOKEN" \
+            --store-password-in-clear-text
           dotnet nuget push "./packages/*.nupkg" \
-            --source https://registry.example.com/nuget/default \
-            --api-key ${{ secrets.NUGET_API_KEY }} \
+            --source ArtifactKeeper \
+            --api-key "$NUGET_TOKEN" \
             --skip-duplicate
 ```
 
@@ -432,9 +450,13 @@ publish:
   stage: publish
   image: mcr.microsoft.com/dotnet/sdk:8.0
   script:
+    - dotnet nuget add source https://registry.example.com/nuget/default/v3/index.json
+        --name ArtifactKeeper
+        --username "$NUGET_USERNAME" --password "$NUGET_TOKEN"
+        --store-password-in-clear-text
     - dotnet nuget push "packages/*.nupkg"
-        --source https://registry.example.com/nuget/default
-        --api-key $NUGET_API_KEY
+        --source ArtifactKeeper
+        --api-key "$NUGET_TOKEN"
         --skip-duplicate
   only:
     - tags
@@ -472,11 +494,18 @@ steps:
   displayName: 'Pack NuGet packages'
 
 - script: |
+    dotnet nuget add source https://registry.example.com/nuget/default/v3/index.json \
+      --name ArtifactKeeper \
+      --username "$NUGET_USERNAME" --password "$NUGET_TOKEN" \
+      --store-password-in-clear-text
     dotnet nuget push "$(Build.ArtifactStagingDirectory)/*.nupkg" \
-      --source https://registry.example.com/nuget/default \
-      --api-key $(NUGET_API_KEY) \
+      --source ArtifactKeeper \
+      --api-key "$NUGET_TOKEN" \
       --skip-duplicate
   displayName: 'Publish to Artifact Keeper'
+  env:
+    NUGET_USERNAME: $(NUGET_USERNAME)
+    NUGET_TOKEN: $(NUGET_TOKEN)
 ```
 
 ### Jenkins Pipeline
@@ -487,7 +516,7 @@ pipeline {
 
     environment {
         DOTNET_CLI_HOME = "/tmp/dotnet"
-        NUGET_SOURCE = 'https://registry.example.com/nuget/default'
+        NUGET_SOURCE = 'https://registry.example.com/nuget/default/v3/index.json'
     }
 
     stages {
@@ -521,12 +550,20 @@ pipeline {
             }
             steps {
                 withCredentials([
-                    string(credentialsId: 'nuget-api-key', variable: 'NUGET_API_KEY')
+                    usernamePassword(
+                        credentialsId: 'artifact-keeper',
+                        usernameVariable: 'NUGET_USERNAME',
+                        passwordVariable: 'NUGET_TOKEN'
+                    )
                 ]) {
                     sh '''
+                        dotnet nuget add source "$NUGET_SOURCE" \
+                          --name ArtifactKeeper \
+                          --username "$NUGET_USERNAME" --password "$NUGET_TOKEN" \
+                          --store-password-in-clear-text
                         dotnet nuget push "packages/*.nupkg" \
-                          --source ${NUGET_SOURCE} \
-                          --api-key ${NUGET_API_KEY} \
+                          --source ArtifactKeeper \
+                          --api-key "$NUGET_TOKEN" \
                           --skip-duplicate
                     '''
                 }
@@ -560,6 +597,17 @@ Configure multiple NuGet sources:
       <add key="ClearTextPassword" value="key2" />
     </ArtifactKeeper-Internal>
   </packageSourceCredentials>
+  <packageSourceMapping>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+    <packageSource key="ArtifactKeeper">
+      <package pattern="MyCompany.*" />
+    </packageSource>
+    <packageSource key="ArtifactKeeper-Internal">
+      <package pattern="Internal.*" />
+    </packageSource>
+  </packageSourceMapping>
 </configuration>
 ```
 
@@ -574,14 +622,17 @@ Route specific packages to specific sources (NuGet 6.0+):
   </packageSource>
   <packageSource key="ArtifactKeeper">
     <package pattern="MyCompany.*" />
-    <package pattern="Internal.*" />
   </packageSource>
 </packageSourceMapping>
 ```
 
-### Fallback Sources
+The most specific pattern wins, so `MyCompany.*` packages come only from `ArtifactKeeper`. Every package, including indirect dependencies, must match a pattern. NuGet does not apply the mapping to packages that are already in the global packages folder.
 
-Configure fallback package sources:
+As a second safeguard, [reserve your ID prefix](https://learn.microsoft.com/nuget/nuget-org/id-prefix-reservation) on nuget.org. nuget.org then rejects new packages with that prefix from other owners. Packages that already exist there are not affected.
+
+### Fallback Folders
+
+Look for already extracted packages in shared folders before downloading them:
 
 ```xml
 <fallbackPackageFolders>
@@ -622,11 +673,13 @@ dotnet remove package MyCompany.MyPackage
 dotnet nuget locals all --clear
 ```
 
-### Verify Package Integrity
+### Verify Package Signatures
 
 ```bash
 dotnet nuget verify MyPackage.1.0.0.nupkg
 ```
+
+This checks the package signature. It fails with `NU3004` for an unsigned package.
 
 ## Troubleshooting
 
@@ -638,10 +691,10 @@ Verify credentials:
 dotnet nuget list source
 ```
 
-Test authentication:
+Test authentication. `401` means the credentials were refused:
 
 ```bash
-dotnet nuget push --help
+curl -I -u your-username:your-api-token https://registry.example.com/nuget/default/v3/index.json
 ```
 
 Check nuget.config location:
@@ -656,20 +709,10 @@ Check nuget.config location:
 
 ### Publishing Failures
 
-Enable detailed logging:
-
-```bash
-dotnet nuget push MyPackage.1.0.0.nupkg \
-  --source ArtifactKeeper \
-  --api-key your-api-key \
-  --verbosity detailed
-```
-
-Validate package before publishing:
-
-```bash
-dotnet nuget verify MyPackage.1.0.0.nupkg
-```
+- `401`: the source has no credentials, or they were refused. See [Authentication](#authentication).
+- `404`: the source URL does not end in `/v3/index.json`.
+- `409`: the version already exists.
+- `You are running the 'push' operation with an 'HTTP' source`: see the note on plain HTTP at the top of this page.
 
 ### Installation Issues
 
@@ -689,12 +732,12 @@ Check package source availability:
 
 ```bash
 dotnet nuget list source
-curl http://localhost:8080/nuget/default/v3/index.json
+curl -u your-username:your-api-token http://localhost:8080/nuget/default/v3/index.json
 ```
 
 ### Version Conflicts
 
-List all package versions:
+List all packages in use, including indirect ones:
 
 ```bash
 dotnet list package --include-transitive
@@ -708,15 +751,7 @@ dotnet list package --outdated
 
 ### SSL Certificate Errors
 
-For self-signed certificates, disable SSL verification (not recommended for production):
-
-```xml
-<config>
-  <add key="signatureValidationMode" value="accept" />
-</config>
-```
-
-Or install the certificate in your system's trusted root store.
+For self-signed certificates, install the certificate in your system's trusted root store.
 
 ## Best Practices
 
@@ -803,7 +838,7 @@ Use package lock files for reproducible builds:
 
 ## Remote & Virtual Repositories
 
-Use Artifact Keeper as a pull-through cache for nuget.org or aggregate multiple NuGet feeds behind a single source.
+Use Artifact Keeper as a pull-through cache for nuget.org, or aggregate multiple NuGet feeds behind a single source.
 
 ### Pull-Through Cache
 
@@ -818,7 +853,7 @@ curl -X POST http://localhost:8080/api/v1/repositories \
     "name": "NuGet Remote",
     "format": "nuget",
     "repo_type": "remote",
-    "upstream_url": "https://api.nuget.org"
+    "upstream_url": "https://api.nuget.org/v3/index.json"
   }'
 ```
 
@@ -826,12 +861,13 @@ Add the remote feed as a NuGet source:
 
 ```bash
 dotnet nuget add source http://localhost:8080/nuget/nuget-remote/v3/index.json \
-  --name artifact-keeper-cache
+  --name artifact-keeper-cache --allow-insecure-connections \
+  --username your-username --password your-api-token --store-password-in-clear-text
 ```
 
 ### Virtual Repository
 
-Combine internal packages with a nuget.org cache:
+Combine several hosted repositories behind one URL. This example adds the hosted repositories `nuget-team-a` and `nuget-team-b`:
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/repositories \
@@ -842,17 +878,23 @@ curl -X POST http://localhost:8080/api/v1/repositories \
 curl -X POST http://localhost:8080/api/v1/repositories/nuget-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"member_key":"nuget-local","priority":1}'
+  -d '{"member_key":"nuget-team-a","priority":1}'
 
 curl -X POST http://localhost:8080/api/v1/repositories/nuget-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"member_key":"nuget-remote","priority":2}'
+  -d '{"member_key":"nuget-team-b","priority":2}'
 ```
+
+:::caution[Keep private packages away from a public upstream]
+A virtual NuGet repository lists the versions of a package from every member. Member priority decides who serves a version that several members have, not which versions are listed. If a member proxies nuget.org, a public package with the name of a private one and a higher version can be installed instead of yours.
+
+Do not put a repository with private packages in the same virtual repository as `nuget-remote`. Configure them as two sources with a [package source mapping](#package-source-mapping): your private repository for your ID prefix, and `nuget-remote` for `*`.
+:::
 
 For full details on cache TTL, priority ordering, and monitoring, see the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide.
 
 ## See Also
 
-- [Security Scanning](/docs/security/scanning) - Automatic vulnerability scanning for NuGet packages
+- [Security Scanning](/docs/security/scanning) - Vulnerability scanning for NuGet packages
 - [Security Policies](/docs/security/policies) - Configure policies to block vulnerable packages
