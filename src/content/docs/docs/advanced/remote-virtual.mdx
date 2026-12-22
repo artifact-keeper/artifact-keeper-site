@@ -1,11 +1,11 @@
 ---
-title: "Remote & Virtual Repositories"
-description: "Set up pull-through caching with remote repositories and aggregate multiple sources with virtual repositories."
+title: "Proxy Caching: Remote & Virtual Repositories"
+description: "Proxy upstream package registries with remote repositories, host your own packages in local repositories, and combine both with virtual repositories."
 ---
 
-import ComingIn from '../../../../components/ComingIn.astro';
+Artifact Keeper calls a repository that proxies an upstream registry a **remote repository**. If you are looking for a package proxy, registry mirror, or pull-through cache, create a remote repository. To publish your own packages, create a **local repository**.
 
-Artifact Keeper supports three repository types beyond standard hosted repositories:
+These three repository types cover hosting, proxying, and aggregation:
 
 | Type | Purpose |
 |------|---------|
@@ -14,6 +14,27 @@ Artifact Keeper supports three repository types beyond standard hosted repositor
 | **Virtual** | Aggregator — merges multiple local and remote repos behind a single URL |
 
 Remote and virtual repositories let you use Artifact Keeper as a transparent caching proxy in front of public registries like PyPI, npmjs.com, crates.io, Maven Central, and others.
+
+## Repository Types and Storage Backends
+
+Repository type controls how packages are served. A **storage backend** controls where Artifact Keeper stores their bytes, such as a filesystem or S3 bucket. A local repository can use cloud storage; “local” means hosted by Artifact Keeper, not necessarily stored on local disk.
+
+The terms **proxy cache** and **proxy-cache backend** refer to the cached upstream content and the storage implementation used to persist it. `proxy-cache/` is an internal storage namespace. It is not another repository type or a value to set for `STORAGE_BACKEND`. Configure proxying with `repo_type: "remote"` and `upstream_url`; configure storage separately.
+
+The proxy cache uses the instance's `STORAGE_BACKEND` when that is `filesystem`, `s3` or `gcs`. On an Azure Blob instance it uses Azure only when `AZURE_PROXY_CACHE_ENABLED=true` is set (1.12.0 and later). Otherwise the cache is kept on the local filesystem under `STORAGE_PATH`, and a remote repository must be created with `"storage_backend": "filesystem"`. See [Storage Backends](/docs/advanced/storage) for storage configuration.
+
+A package proxy is also distinct from a [reverse proxy](/docs/deployment/reverse-proxy), such as Nginx or Caddy, placed in front of Artifact Keeper for HTTPS and routing.
+
+## Choosing Where to Push and Pull
+
+For a setup with private packages and public dependencies:
+
+1. Publish your own packages to a **local** repository, such as `pypi-local`.
+2. Create a **remote** repository, such as `pypi-remote`, pointing at PyPI. Packages are fetched on demand; creating the repository does not download the entire upstream registry.
+3. Optionally combine both in a **virtual** repository, such as `pypi`, with the local member first.
+4. Configure clients to install from the virtual repository, while publishing directly to the local repository. If you only need an upstream cache, clients can install from the remote repository directly.
+
+For the PyPI example below, installations use `/pypi/pypi/simple/` and uploads target `/pypi/pypi-local/`. The first `pypi` is the package format route; the next segment is the repository key.
 
 ## Supported Formats
 
@@ -83,7 +104,7 @@ curl -X PUT "http://localhost:8080/api/v1/repositories/pypi-remote/cache-ttl" \
   -d '{"cache_ttl_seconds": 3600}'
 ```
 
-`cache_ttl_seconds` must be between `1` and `2592000` (30 days). Writes are
+`cache_ttl_seconds` must be between `1` and `315360000` (about 10 years). Writes are
 only accepted on remote (proxy) repositories.
 
 Read the current TTL for any repository:
@@ -190,13 +211,13 @@ Once your repositories are set up, point your package manager at the virtual (or
 ### PyPI / pip
 
 ```bash
-pip install --index-url http://localhost:8080/pypi/simple my-package
+pip install --index-url http://localhost:8080/pypi/pypi/simple/ my-package
 ```
 
 ### npm
 
 ```bash
-npm config set registry http://localhost:8080/npm/
+npm config set registry http://localhost:8080/npm/npm-remote/
 npm install my-package
 ```
 
@@ -205,7 +226,7 @@ npm install my-package
 ```toml
 # .cargo/config.toml
 [registries.myregistry]
-index = "sparse+http://localhost:8080/cargo/pypi-remote/index/"
+index = "sparse+http://localhost:8080/cargo/cargo-remote/"
 ```
 
 ### Maven
@@ -269,7 +290,7 @@ curl -s -X POST "$AK_URL/api/v1/repositories/python/members" \
   -d '{"member_key":"pypi-cache","priority":2}'
 
 # 5. Configure pip to use it
-pip config set global.index-url "$AK_URL/python/simple"
+pip config set global.index-url "$AK_URL/pypi/python/simple/"
 pip config set global.trusted-host "$(echo $AK_URL | sed 's|https\?://||;s|:.*||')"
 
 # 6. Install packages — internal packages resolve first, public ones are cached
