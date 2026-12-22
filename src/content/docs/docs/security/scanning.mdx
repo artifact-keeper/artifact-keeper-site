@@ -30,7 +30,7 @@ The stock Docker Compose file starts a Trivy server, but the backend image has n
 
 ### What Is Not Covered
 
-- **Helm charts.** Since 1.12.0, Grype records a chart as `not_applicable`; before that, it recorded a scan without findings. The images it refers to are scanned only if they are in a repository that has scanning on.
+- **Helm charts.** Since 1.12.0, Grype records a chart as `not_applicable`; before that, it recorded a scan without findings. The dependency scanner still records a `completed` scan without findings, although it checked nothing in the chart. The images it refers to are scanned only if they are in a repository that has scanning on.
 - **OCI artifacts that are not images**, such as charts, signatures and SBOMs pushed to a container registry.
 - **Files in which a scanner finds no package it knows.** The scan completes with no findings, which does not mean the file is safe. See [Reading a Result](#reading-a-result).
 - **Debian, RPM and Alpine packages without a known release.** They can only be checked against one distribution release. From 1.12.9 on the 1.12 line and 1.13.3 on the 1.13 line, set it with `PUT /api/v1/repositories/{key}/security/os-release` and a body such as `{"os_release": "debian:12"}`.
@@ -86,7 +86,7 @@ When the same content is scanned again, the earlier result of the same scanner i
 
 A new vulnerability database does not end this period. To scan again at once, set `bypass_dedup` when you [trigger the scan](#trigger-a-scan).
 
-For container images, "the same content" means the same image digest. An image that shares its base layers with another one gets a full scan of its own.
+For container images, "the same content" means the same image digest. An image that shares its base layers with another one is scanned on its own.
 
 ## Database Updates
 
@@ -165,7 +165,7 @@ Each scanner has its own entry, with its own `status`:
 
 | Status | Meaning |
 |--------|---------|
-| `completed` | The scanner ran. Check `scan_completeness` before you read "no findings" as clean. |
+| `completed` | The scanner ran. Check `scan_completeness` before you read "no findings" as clean. For files that are not packages of a supported format, such as Helm charts, even `complete` can mean that there was nothing the scanner could check. |
 | `failed` | The scanner did not finish. The artifact was **not** checked by it. The reason is in `error_message`. |
 | `not_applicable` | The scanner does not support this file, or Trivy is not available. The artifact was **not** checked by it. |
 | `pending`, `running` | No result yet |
@@ -203,11 +203,11 @@ Set `proxy_scan_action`. With the default, `fail_open`, the first download of ev
 | `fail_closed` | Scanned first, then served | `403` | `423` |
 | `record_only` | Served, scanned in the background | Served, findings are recorded | Served |
 
-By default, **any** finding makes a package vulnerable. To refuse only serious findings, also set `"block_on_policy_violation": true` and `severity_threshold` to `critical`, `high`, `medium` or `low`.
+By default, any finding of severity `low` or higher makes a package vulnerable. To refuse only serious findings, also set `"block_on_policy_violation": true` and `severity_threshold` to `critical`, `high`, `medium` or `low`.
 
 With `fail_closed`, a client gets `423` when the scan takes too long and has to try again later. From 1.12.0, npm downloads get `503` instead while the scan is still running, because npm retries that. A file over 200 MiB is not scanned: `fail_closed` refuses it and the other actions serve it.
 
-A result is reused for up to 30 days, for all repositories. After an update of the scanner or its database, the package is scanned again when it is next downloaded. Since 1.13.0, `PROXY_SCAN_DB_GRACE_HOURS` can delay this.
+A result is reused for up to 30 days, for all repositories. After an update of the scanner or its database, the package is scanned again when it is next downloaded. Since 1.13.0, with `fail_open` and `record_only`, the earlier result still decides for 6 hours after a database update. Change this with `PROXY_SCAN_DB_GRACE_HOURS`.
 
 #### Formats
 

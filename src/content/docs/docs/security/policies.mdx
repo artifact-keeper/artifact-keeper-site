@@ -56,7 +56,7 @@ curl -X POST https://registry.example.com/api/v1/security/policies \
 | `name` | Yes | - | - |
 | `repository_id` | No | Limits the policy to one repository. Without it, the policy is global. | - |
 | `max_severity` | Yes | Artifacts with an open finding of this severity or higher: `critical`, `high`, `medium` or `low`. `high` refuses high and critical. | Download, promotion |
-| `block_unscanned` | No, default `true` | Artifacts that no scanner has finished scanning. One finished scanner is enough to pass, even if others are still running or have failed: see [Wait for Every Scanner](#wait-for-every-scanner). Files that no scanner supports are not refused. | Download, promotion |
+| `block_unscanned` | No, default `true` | Artifacts that no scanner has finished scanning. One finished scanner is enough to pass, even if others are still running or have failed: see [Wait for Every Scanner](#wait-for-every-scanner). Files that no scanner supports are not refused. Operating system packages without a [known release](/docs/security/scanning#what-is-not-covered) stay refused in the latest patch releases. | Download, promotion |
 | `block_on_fail` | Yes | Artifacts for which the latest scan of any scanner failed. A scanner that is still running does not count. | Download |
 | `block_uncataloged` | No, default `false` | Since 1.12.0. Artifacts in which a scanner found nothing it could identify, so that "no findings" means nothing. | Download, promotion |
 | `min_staging_hours` | No | Artifacts uploaded less than this many hours ago | Promotion |
@@ -83,7 +83,7 @@ curl -X PATCH https://registry.example.com/api/v1/repositories/my-repo \
 
 Since 1.11.16, 1.12.8 and 1.13.2, a clean result ends the quarantine only after every scanner has finished or failed. In earlier releases of each series, the first clean result could end it.
 
-**The quarantine also ends when its period is over, even if scanners are still running.** From then on only the policy decides, and one finished scanner is enough for `block_unscanned`. Choose a period longer than your slowest scan, including the time it waits in the queue. The default is 60 minutes.
+**The quarantine also ends when its period is over, even if scanners are still running.** From then on only the policy decides, and one finished scanner is enough for `block_unscanned`. Choose a period longer than all scanners together need for your largest artifact, including the time the scan waits in the queue. The default is 60 minutes.
 
 :::caution
 A quarantine is stricter than `max_severity`. If a scan reports any finding, even a low one, that does not violate a policy, the artifact is **rejected**, and that [cannot be undone](#unblock-an-artifact).
@@ -150,7 +150,7 @@ curl -X POST https://registry.example.com/api/v1/quarantine/$ARTIFACT_ID/release
 
 A release lifts only the hold. A policy that still refuses the artifact keeps blocking it.
 
-A **rejected** artifact cannot be unblocked: the release call answers HTTP 409, and neither a clean rescan nor an acknowledged finding clears the rejection. An artifact is rejected by an administrator, or by a scan that reports any finding, without violating a policy, while the artifact is still in the [upload quarantine](/docs/reference/environment).
+A **rejected** artifact cannot be unblocked: the release call answers HTTP 409, and neither a clean rescan nor an acknowledged finding clears the rejection. An artifact is rejected by an administrator, or by the scan of an artifact that was uploaded under an [upload quarantine](/docs/reference/environment), if it reports any finding without violating a policy. This also happens when the scan finishes after the quarantine period is over.
 
 ## Restrict by Origin
 
