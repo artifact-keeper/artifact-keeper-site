@@ -149,19 +149,23 @@ pipeline {
 
 ## Docker-based CI
 
-If your CI runs in Docker containers, use the `ak` Docker image:
+There's no public `ak` Docker image. If your CI jobs run in containers, install the CLI in the job. The Linux builds are static, so they don't depend on the image's C library:
 
 ```yaml
-# GitHub Actions
-- name: Push artifact
-  run: |
-    docker run --rm \
-      -e AK_TOKEN=${{ secrets.AK_TOKEN }} \
-      -e AK_NO_INPUT=1 \
-      -v $(pwd)/dist:/dist \
-      ghcr.io/artifact-keeper/ak:latest \
-      artifact push my-repo /dist/package.tar.gz
+# GitLab CI
+publish:
+  image: debian:bookworm-slim
+  variables:
+    AK_INSTANCE: https://registry.company.com
+    AK_NO_INPUT: "1"
+  before_script:
+    - apt-get update && apt-get install -y curl ca-certificates
+    - curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper-cli/main/install.sh | sh
+  script:
+    - ak artifact push my-repo ./dist/package.tar.gz
 ```
+
+Set `AK_TOKEN` as a masked CI/CD variable.
 
 ## Promotion Pipeline
 
