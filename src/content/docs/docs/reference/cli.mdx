@@ -5,6 +5,8 @@ description: "Configure native package managers to work with Artifact Keeper"
 
 Configure your package managers and build tools to use Artifact Keeper as your artifact registry.
 
+The [`ak` CLI](/docs/cli/core-commands/#ak-setup) can write most of this for you: run `ak setup auto` in your project. For the `ak` commands themselves, see the [Command Reference](/docs/cli/reference/).
+
 ## Docker
 
 ### Login
@@ -67,7 +69,7 @@ Add to `~/.m2/settings.xml`:
     <mirror>
       <id>artifact-keeper</id>
       <name>Artifact Keeper</name>
-      <url>https://registry.example.com/maven2/my-maven-repo</url>
+      <url>https://registry.example.com/maven/my-maven-repo</url>
       <mirrorOf>central</mirrorOf>
     </mirror>
   </mirrors>
@@ -78,7 +80,7 @@ Add to `~/.m2/settings.xml`:
       <repositories>
         <repository>
           <id>artifact-keeper</id>
-          <url>https://registry.example.com/maven2/my-maven-repo</url>
+          <url>https://registry.example.com/maven/my-maven-repo</url>
           <releases>
             <enabled>true</enabled>
           </releases>
@@ -104,11 +106,11 @@ For publishing:
 <distributionManagement>
   <repository>
     <id>artifact-keeper</id>
-    <url>https://registry.example.com/maven2/my-maven-repo</url>
+    <url>https://registry.example.com/maven/my-maven-repo</url>
   </repository>
   <snapshotRepository>
     <id>artifact-keeper</id>
-    <url>https://registry.example.com/maven2/my-maven-snapshots</url>
+    <url>https://registry.example.com/maven/my-maven-snapshots</url>
   </snapshotRepository>
 </distributionManagement>
 ```
@@ -123,11 +125,7 @@ mvn clean deploy
 
 ## npm
 
-### Login
-
-```bash
-npm login --registry=https://registry.example.com/npm/my-npm-repo
-```
+`npm login` isn't supported. Put an API token in `.npmrc` instead.
 
 ### .npmrc
 
@@ -218,16 +216,7 @@ Project-level or user-level (`~/.cargo/config.toml`):
 
 ```toml
 [registries.artifact-keeper]
-index = "https://registry.example.com/crates/my-crates-repo/index"
-
-[net]
-git-fetch-with-cli = true
-
-[source.artifact-keeper]
-registry = "https://registry.example.com/crates/my-crates-repo"
-
-[source.crates-io]
-replace-with = "artifact-keeper"
+index = "sparse+https://registry.example.com/cargo/my-crates-repo/"
 ```
 
 ### Cargo.toml
@@ -385,7 +374,7 @@ dotnet add package MyPackage --version 1.2.3
 
 ```bash
 dotnet nuget push MyPackage.1.2.3.nupkg \
-  --source https://registry.example.com/nuget/my-nuget-repo \
+  --source https://registry.example.com/nuget/my-nuget-repo/v3/index.json \
   --api-key your-token
 ```
 
@@ -396,7 +385,7 @@ dotnet nuget push MyPackage.1.2.3.nupkg \
 ### Add Source
 
 ```bash
-gem sources --add https://registry.example.com/rubygems/my-gems-repo/
+gem sources --add https://registry.example.com/gems/my-gems-repo/
 ```
 
 ### List Sources
@@ -412,7 +401,7 @@ gem sources --list
 ```yaml
 ---
 :sources:
-  - https://registry.example.com/rubygems/my-gems-repo/
+  - https://registry.example.com/gems/my-gems-repo/
 :backtrace: false
 :bulk_threshold: 1000
 :update_sources: true
@@ -424,7 +413,7 @@ gem sources --list
 `Gemfile`:
 
 ```ruby
-source 'https://registry.example.com/rubygems/my-gems-repo/'
+source 'https://registry.example.com/gems/my-gems-repo/'
 
 gem 'my-gem', '~> 1.2.3'
 ```
@@ -447,7 +436,7 @@ export GEM_HOST_API_KEY=your-api-token
 ### Publish Gem
 
 ```bash
-gem push my-gem-1.2.3.gem --host https://registry.example.com/rubygems/my-gems-repo/
+gem push my-gem-1.2.3.gem --host https://registry.example.com/gems/my-gems-repo/
 ```
 
 ---
@@ -509,7 +498,7 @@ composer install
 ```groovy
 repositories {
     maven {
-        url "https://registry.example.com/maven2/my-maven-repo"
+        url "https://registry.example.com/maven/my-maven-repo"
         credentials {
             username = "alice"
             password = "your-token"
@@ -525,7 +514,7 @@ publishing {
     }
     repositories {
         maven {
-            url = "https://registry.example.com/maven2/my-maven-repo"
+            url = "https://registry.example.com/maven/my-maven-repo"
             credentials {
                 username = "alice"
                 password = "your-token"
@@ -540,7 +529,7 @@ publishing {
 ```kotlin
 repositories {
     maven {
-        url = uri("https://registry.example.com/maven2/my-maven-repo")
+        url = uri("https://registry.example.com/maven/my-maven-repo")
         credentials {
             username = "alice"
             password = "your-token"
@@ -556,7 +545,7 @@ publishing {
     }
     repositories {
         maven {
-            url = uri("https://registry.example.com/maven2/my-maven-repo")
+            url = uri("https://registry.example.com/maven/my-maven-repo")
             credentials {
                 username = "alice"
                 password = "your-token"
@@ -620,8 +609,8 @@ curl -X POST https://registry.example.com/api/v1/users/me/tokens \
   -H "Content-Type: application/json" \
   -d '{
     "name": "CI Pipeline Token",
-    "scopes": ["repository:read", "repository:write"],
-    "expires_at": "2027-12-31T23:59:59Z"
+    "scopes": ["read:artifacts", "write:artifacts"],
+    "expires_in_days": 90
   }'
 ```
 
@@ -635,7 +624,7 @@ curl https://registry.example.com/api/v1/users/me/tokens \
 ### Revoke Token
 
 ```bash
-curl -X DELETE https://registry.example.com/api/v1/users/me/tokens/token-123 \
+curl -X DELETE https://registry.example.com/api/v1/users/me/tokens/<token-id> \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
@@ -683,7 +672,7 @@ withCredentials([string(credentialsId: 'artifact-keeper-token', variable: 'TOKEN
 Verify credentials:
 
 ```bash
-curl -u alice:your-token https://registry.example.com/api/v1/health
+curl -u alice:your-token https://registry.example.com/api/v1/auth/me
 ```
 
 Check token hasn't expired:
@@ -695,13 +684,10 @@ curl https://registry.example.com/api/v1/users/me/tokens \
 
 ### SSL Certificate Issues
 
-Trust custom CA certificate:
+To trust a private CA on Debian or Ubuntu, get its certificate from your administrator, then run:
 
 ```bash
-# Download CA cert
-curl https://registry.example.com/ca.crt -o /usr/local/share/ca-certificates/artifact-keeper.crt
-
-# Update CA bundle
+sudo cp ca.crt /usr/local/share/ca-certificates/artifact-keeper.crt
 sudo update-ca-certificates
 ```
 
