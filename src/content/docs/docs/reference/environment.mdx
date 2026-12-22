@@ -96,7 +96,7 @@ These settings apply to local users only. SSO users authenticate through their i
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `QUARANTINE_ENABLED` | No | `false` | Hold newly uploaded artifacts until a security scan completes or the hold period expires. Downloads return 409 during the hold. A scan with no findings releases the artifact. A scan with any finding, even a low one, rejects it, and downloads then return 403 until an administrator releases it. |
+| `QUARANTINE_ENABLED` | No | `false` | Hold newly uploaded artifacts until a security scan completes or the hold period expires. Downloads return 409 during the hold. A scan with no findings releases the artifact. A scan with any finding, even a low one, rejects it: downloads then return 403, and neither an administrator's release nor a later clean scan clears the rejection. If the findings violate a scan policy, the artifact is held under that policy instead. |
 | `QUARANTINE_DURATION_MINUTES` | No | `60` | Default quarantine hold period in minutes. Per-repository overrides are available via the `repository_config` table keys `quarantine_enabled` and `quarantine_duration_minutes`. |
 
 ## Repository Metadata Signing
@@ -285,6 +285,13 @@ Delivery timeout and retry count are built in: each attempt times out after 30 s
 | `SCAN_VULN_DB_MAX_AGE_HOURS` | No | - (off) | Since 1.13.0. Marks a scanner's vulnerability database stale, with a warning and the `ak_scanner_vuln_db_stale` gauge, when it is older than this many hours. Unset or `0`: never stale. A stale database only reports; verdicts are unchanged. |
 | `PROXY_SCAN_DB_GRACE_HOURS` | No | `6` | Since 1.13.0. After a vulnerability database update, how long a cached proxy package's previous verdict still decides pulls on `fail_open` and `record_only` repositories while it is re-graded in the background (maximum `72`). `0` re-scans on the next pull, as before. |
 | `PROXY_SCAN_DB_GRACE_HOURS_FAIL_CLOSED` | No | `0` (off) | Since 1.13.0. The same grace window for `fail_closed` repositories (maximum `24`). Off by default. |
+
+Scanning on upload and blocking are not environment settings:
+
+- **Scan on upload** is set per repository with `PUT /api/v1/repositories/{key}/security`. It is off by default.
+- **Blocking** is done by scan policies (`POST /api/v1/security/policies`). A policy refuses the **download** of an artifact that violates it; the upload itself is accepted.
+
+[High-Security Configuration](#high-security-configuration) shows both calls.
 
 Scanning on upload and blocking are not environment settings:
 
@@ -585,7 +592,7 @@ With Docker Compose, a line in `.env` reaches the backend only if the `environme
 
 Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy).
 
-With `QUARANTINE_ENABLED`, a new artifact cannot be downloaded until its scan finishes or the hold ends (60 minutes by default). If the scan finishes during the hold and reports any finding, even a low one, the artifact is rejected and stays blocked until an administrator releases it. If no scan finishes in time, the hold ends without a verdict. Leave the setting out if only the severity in the scan policy below should decide.
+With `QUARANTINE_ENABLED`, a new artifact cannot be downloaded until its scan finishes or the hold ends (60 minutes by default). If the scan finishes during the hold and reports any finding, even a low one, the artifact is blocked. Unless the findings violate a scan policy, which holds the artifact under that policy, this is a rejection, and neither an administrator's release nor a later clean scan clears it. If no scan finishes in time, the hold ends without a verdict. Leave the setting out if only the severity in the scan policy below should decide.
 
 To scan every upload and block vulnerable artifacts, make these two calls for each hosted repository:
 
