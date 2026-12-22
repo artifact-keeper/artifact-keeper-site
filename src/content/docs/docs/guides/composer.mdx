@@ -13,7 +13,17 @@ All Composer operations use the `/composer/{repo}` endpoint:
 http://localhost:8080/composer/my-repo
 ```
 
-Replace `my-repo` with your repository name.
+Replace `my-repo` with your repository key.
+
+:::note[Plain HTTP]
+Composer refuses `http://` URLs, including `localhost`. To try the examples on this page against a local instance without TLS, allow it first:
+
+```bash
+composer config --global secure-http false
+```
+
+Use `https://` everywhere else.
+:::
 
 ## Format Key
 
@@ -94,13 +104,15 @@ Control repository resolution order:
 }
 ```
 
-Setting `"packagist.org": false` disables the default Packagist repository, ensuring all packages come from your private repository.
+Setting `"packagist.org": false` disables the default Packagist repository, so all packages come from your Artifact Keeper repository.
 
 ## Authentication
 
+New repositories are private, so Composer needs credentials to install as well as to publish. An API token also works as the password for `http-basic`.
+
 ### auth.json Configuration
 
-Create or edit `auth.json` in your project root or Composer home directory (`~/.composer/auth.json`):
+Create or edit `auth.json` in your project root or Composer home directory (`composer config --global home` prints its location):
 
 ```json
 {
@@ -174,14 +186,10 @@ Ensure `composer.json` is properly configured:
 
 ### Create Package Archive
 
-Build a distribution archive:
+Build a zip archive. Artifact Keeper does not accept `.tar.gz` for Composer:
 
 ```bash
-# Create zip archive
 zip -r mycompany-my-package-1.0.0.zip . -x "*.git*" "tests/*" "vendor/*"
-
-# Or use tar
-tar -czf mycompany-my-package-1.0.0.tar.gz --exclude='.git' --exclude='tests' --exclude='vendor' .
 ```
 
 ### Publish to Repository
@@ -189,14 +197,14 @@ tar -czf mycompany-my-package-1.0.0.tar.gz --exclude='.git' --exclude='tests' --
 Upload the package archive directly to the Composer endpoint. The artifact is sent as raw zip bytes, and the package name and version are read from `composer.json` inside the archive.
 
 ```bash
-curl -X PUT \
+curl --fail-with-body -X PUT \
   -H "Content-Type: application/zip" \
   --data-binary @mycompany-my-package-1.0.0.zip \
   -u your-username:your-password \
   http://localhost:8080/composer/my-repo/api/packages
 ```
 
-> **Note:** The package name and version are always extracted from the `composer.json` file inside the uploaded zip archive. They cannot be overridden by request parameters. If the `version` field is absent from `composer.json`, it defaults to `dev-main`. The endpoint returns JSON `{"status":"ok","package":"...","version":"...","sha256":"..."}` on success (HTTP 201).
+> **Note:** The package name and version are always extracted from the `composer.json` file inside the uploaded zip archive. They cannot be overridden by request parameters. If the `version` field is absent from `composer.json`, it defaults to `dev-main`. The endpoint returns JSON `{"status":"ok","package":"...","version":"...","sha256":"..."}` on success (HTTP 201). Uploading a version that already exists returns `409`.
 
 ### Automated Publishing with Git Tags
 
@@ -214,7 +222,7 @@ ARCHIVE="${PACKAGE_NAME//\//-}-${VERSION}.zip"
 git archive --format=zip --prefix="${PACKAGE_NAME//\//-}/" -o "$ARCHIVE" "$VERSION"
 
 # Upload to Artifact Keeper
-curl -X PUT \
+curl --fail-with-body -X PUT \
   -H "Content-Type: application/zip" \
   --data-binary "@$ARCHIVE" \
   -u "$ARTIFACT_KEEPER_USER:$ARTIFACT_KEEPER_PASSWORD" \
@@ -223,7 +231,7 @@ curl -X PUT \
 rm "$ARCHIVE"
 ```
 
-> **Tip:** Ensure your `composer.json` includes the correct `"version"` field before tagging. The version in the uploaded archive is what Artifact Keeper uses — it cannot be overridden in the request.
+> **Tip:** Ensure your `composer.json` includes the correct `"version"` field before tagging. The tag is not read. The version in the uploaded archive is what Artifact Keeper uses — it cannot be overridden in the request.
 
 ## Installing Packages
 
@@ -253,8 +261,10 @@ composer require mycompany/my-package:~1.2.3
 
 ### Install with Development Dependencies
 
+This is the default:
+
 ```bash
-composer install --dev
+composer install
 ```
 
 ### Install without Development Dependencies
@@ -272,7 +282,7 @@ composer update
 # Update specific package
 composer update mycompany/my-package
 
-# Update to latest minor version
+# Update a package and its dependencies
 composer update mycompany/my-package --with-dependencies
 ```
 
@@ -384,11 +394,10 @@ If you're migrating from Satis:
 ### Advantages over Satis
 
 - No static file generation required
-- Real-time package availability
+- A published package is available immediately
 - Built-in authentication and access control
 - API-driven package publishing
-- Version management
-- Security scanning integration
+- Security scanning, enabled per repository
 - No need to rebuild repository after each publish
 
 ### Hybrid Setup
@@ -401,15 +410,16 @@ Use Artifact Keeper for private packages while keeping Packagist for public pack
     {
       "type": "composer",
       "url": "http://localhost:8080/composer/my-repo"
-    },
-    {
-      "packagist.org": true
     }
   ]
 }
 ```
 
+Packagist stays enabled unless you disable it. Composer looks in your repository first, and a package found there is not looked up on Packagist.
+
 ## CI/CD Examples
+
+The archive name in these examples comes from the Git tag, but the published version comes from the `version` field in `composer.json`. Keep the two in step.
 
 ### GitHub Actions
 
@@ -445,7 +455,7 @@ jobs:
 
       - name: Publish to Artifact Keeper
         run: |
-          curl -X PUT \
+          curl --fail-with-body -X PUT \
             -H "Content-Type: application/zip" \
             --data-binary "@${{ env.ARCHIVE }}" \
             -u "${{ secrets.ARTIFACT_KEEPER_USER }}:${{ secrets.ARTIFACT_KEEPER_PASSWORD }}" \
@@ -466,7 +476,7 @@ publish:
     - ARCHIVE="my-package-${VERSION}.zip"
     - zip -r "$ARCHIVE" . -x "*.git*" "tests/*" "vendor/*"
     - |
-      curl -X PUT \
+      curl --fail-with-body -X PUT \
         -H "Content-Type: application/zip" \
         --data-binary "@$ARCHIVE" \
         -u "$ARTIFACT_KEEPER_USER:$ARTIFACT_KEEPER_PASSWORD" \
@@ -477,15 +487,14 @@ publish:
 
 ### Jenkins Pipeline
 
+The agent needs PHP, Composer and `zip` installed.
+
 ```groovy
 pipeline {
     agent any
 
-    tools {
-        php 'PHP 8.2'
-    }
-
     environment {
+        ARTIFACT_KEEPER_URL = 'https://registry.example.com'
         ARTIFACT_KEEPER_CREDS = credentials('artifact-keeper-credentials')
     }
 
@@ -510,7 +519,7 @@ pipeline {
         stage('Publish') {
             steps {
                 sh '''
-                    curl -X PUT \
+                    curl --fail-with-body -X PUT \
                         -H "Content-Type: application/zip" \
                         --data-binary "@$ARCHIVE" \
                         -u "$ARTIFACT_KEEPER_CREDS" \
@@ -553,7 +562,7 @@ jobs:
       - run:
           name: Publish to Artifact Keeper
           command: |
-            curl -X PUT \
+            curl --fail-with-body -X PUT \
               -H "Content-Type: application/zip" \
               --data-binary "@$ARCHIVE" \
               -u "$ARTIFACT_KEEPER_USER:$ARTIFACT_KEEPER_PASSWORD" \
@@ -606,12 +615,6 @@ Clear Composer cache:
 composer clear-cache
 ```
 
-Or:
-
-```bash
-rm -rf ~/.composer/cache
-```
-
 Enable verbose output:
 
 ```bash
@@ -620,17 +623,7 @@ composer require mycompany/my-package -vvv
 
 ### SSL/TLS Issues
 
-For self-signed certificates, disable SSL verification (not recommended for production):
-
-```json
-{
-  "config": {
-    "secure-http": false
-  }
-}
-```
-
-Or add CA certificate:
+For self-signed certificates, add your CA certificate:
 
 ```bash
 composer config cafile /path/to/ca-bundle.crt
@@ -658,14 +651,10 @@ Increase PHP memory limit:
 php -d memory_limit=-1 $(which composer) install
 ```
 
-Or set in `composer.json`:
+Or set it for Composer only:
 
-```json
-{
-  "config": {
-    "memory-limit": "2G"
-  }
-}
+```bash
+COMPOSER_MEMORY_LIMIT=-1 composer install
 ```
 
 ### Lock File Issues
@@ -676,7 +665,7 @@ If `composer.lock` is out of sync:
 composer update --lock
 ```
 
-Or regenerate completely:
+Or regenerate it completely. This upgrades every dependency to the newest version your constraints allow:
 
 ```bash
 rm composer.lock
@@ -846,7 +835,7 @@ For full details on cache TTL, priority ordering, and monitoring, see the [Remot
 
 ## See Also
 
-- [Security Scanning](/docs/security/scanning) - Automatic vulnerability scanning for Composer packages
+- [Security Scanning](/docs/security/scanning) - Vulnerability scanning for Composer packages
 - [Security Policies](/docs/security/policies) - Configure policies to block vulnerable packages
 - [PyPI Guide](/docs/guides/pypi) - Python package repository guide
 - [npm Guide](/docs/guides/npm) - JavaScript package repository guide
