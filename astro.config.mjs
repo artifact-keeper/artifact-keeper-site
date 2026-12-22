@@ -162,6 +162,11 @@ export default defineConfig({
           label: 'Reference',
           items: [
             { label: 'REST API', slug: 'docs/reference/api' },
+            {
+              label: 'REST API operations',
+              collapsed: true,
+              autogenerate: { directory: 'docs/reference/api' },
+            },
             { label: 'Package Manager Configuration', slug: 'docs/reference/cli' },
             { label: 'Environment Variables', slug: 'docs/reference/environment' },
             { label: 'CI/CD Integration', slug: 'docs/guides/ci-cd' },
