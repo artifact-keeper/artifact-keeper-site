@@ -10,6 +10,7 @@
     "preview": "astro preview",
     "land-mask": "node scripts/build-land-mask.mjs",
     "upgrade-data": "node scripts/build-upgrade-data.mjs",
+    "api-reference": "node scripts/build-api-reference.mjs",
     "test": "node --experimental-strip-types scripts/test-upgrade-advice.mjs"
   },
   "dependencies": {
