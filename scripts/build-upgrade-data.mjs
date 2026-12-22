@@ -260,7 +260,7 @@ function normAdvisories(list) {
 /** Newest version first, so the committed file diffs cleanly. */
 const sortKeys = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => cmp(b, a)));
 
-async function build(prev) {
+export async function build(prev) {
   const fmt = await formatPatterns();
   const [releases, tags, advisories] = await Promise.all([getAll('releases'), getAll('tags'), getAll('security-advisories?state=published')]);
 
@@ -285,6 +285,8 @@ async function build(prev) {
     byVersion.set(v, { v, d, tagOnly: true, body: '' });
   }
   if (byVersion.size < 10) throw new Error('too few releases found');
+  // Tags alone name no release: src/data/release.ts would find none and stop the build.
+  if (![...byVersion.values()].some((x) => !x.tagOnly)) throw new Error('no releases found');
   const versions = [...byVersion.values()].sort((a, b) => cmp(b.v, a.v));
 
   // Upgrade notes.
