@@ -5,15 +5,19 @@ description: "Automated artifact retention and cleanup with configurable policy 
 
 Lifecycle policies let you automate artifact cleanup across your registry. Instead of manually deleting old or unused artifacts, you define rules that the backend evaluates on a schedule, soft-deleting anything that matches.
 
-Policies are scoped globally or per-repository, support dry-run previews, and execute automatically every 6 hours. There are no environment variables to configure. Everything is managed through the Admin API or the web UI.
+Each policy applies to the repositories you assign it to, or to all repositories. You can preview a policy before it deletes anything. Enabled policies run every 6 hours by default, or on their own cron schedule. You manage them through the Admin API or the web UI.
+
+:::caution[Not yet tested on a live server]
+This page was checked against the backend source code up to 1.13.3, but its policies have not been run on a live server. Deleted Docker and OCI images cannot be restored. Try each policy on a test repository first, and [preview it](#dry-run-preview) before you enable it.
+:::
 
 ## How It Works
 
 ```mermaid
 flowchart TD
     A["Admin creates policy"] --> B["Policy stored in database"]
-    B --> C{"Scheduler tick
-(every 6 hours)"}
+    B --> C{"Policy due?
+(6 hours or cron)"}
     C --> D["Load enabled policies
 ordered by priority"]
     D --> E["Evaluate policy rules
@@ -29,20 +33,29 @@ matched?"}
 last_run_at"]
 ```
 
-Policies use **soft deletes**: matched artifacts are flagged as deleted (`is_deleted = true`) rather than physically removed from storage. This means they stop appearing in search results and package resolution immediately, but the underlying data can still be recovered if needed before storage garbage collection runs.
+Policies use **soft deletes**: matched artifacts are flagged as deleted (`is_deleted = true`) rather than physically removed from storage. They stop appearing in search results and package resolution immediately. For most formats, an administrator can restore them from the trash (`POST /api/v1/admin/trash/{id}/restore`) until storage garbage collection removes them. **Docker and OCI images cannot be restored.** Push the image again instead.
+
+From 1.13.0, a policy also deletes the artifacts from peers that the repository [replicates](/docs/advanced/edge-nodes/) to.
+
+:::caution[The recovery window is short by default]
+Storage garbage collection runs hourly by default, and `GC_TRASH_RETENTION_DAYS` defaults to `0`, so a deleted artifact can be gone for good within the hour. Set `GC_TRASH_RETENTION_DAYS` to keep deleted artifacts restorable for longer before you enable a new policy. This does not make Docker or OCI images restorable.
+:::
 
 ## Policy Types
 
-Six policy types cover the most common retention scenarios:
+There are seven policy types. Each one can be assigned to repositories or applied to all of them. Version counts and quotas are always worked out separately for each repository.
 
-| Type | Scope | Description |
-|------|-------|-------------|
-| `max_age_days` | Global or per-repo | Delete artifacts older than N days |
-| `max_versions` | Per-repo only | Keep only the N most recent versions per package name |
-| `no_downloads_days` | Global or per-repo | Delete artifacts nobody has downloaded in N days |
-| `tag_pattern_keep` | Global or per-repo | Keep artifacts matching a regex pattern, delete the rest |
-| `tag_pattern_delete` | Global or per-repo | Delete artifacts matching a regex pattern |
-| `size_quota_bytes` | Per-repo only | Enforce a storage quota with LRU eviction |
+| Type | Description |
+|------|-------------|
+| `max_age_days` | Delete artifacts older than N days |
+| `max_versions` | Keep only the N most recently uploaded versions of each package |
+| `no_downloads_days` | Delete artifacts nobody has downloaded in N days |
+| `tag_pattern_keep` | Delete every artifact whose name does **not** match a regex |
+| `tag_pattern_delete` | Delete artifacts whose name matches a regex |
+| `size_quota_bytes` | Enforce a storage quota with LRU eviction |
+| `composite` | Delete artifacts that meet every one of several conditions |
+
+All types also accept the `match` and `exclude` keys described in [Scoping and Exclusions](#scoping-and-exclusions). A create or update request with an unknown `config` key is rejected with a 400 error, so a misspelled `exclude` cannot be silently ignored.
 
 ### max_age_days
 
@@ -55,11 +68,24 @@ Removes artifacts created more than a specified number of days ago.
 }
 ```
 
+**Versions:** 1.11 and later. For Docker and OCI repositories, first read [Protect platform manifests and signatures](#protect-platform-manifests-and-signatures). [Preview it](#dry-run-preview) before you enable it.
+
+Add `min_keep` to always keep the newest N versions of each package, even when they are past the age limit. Versions are counted the same way as for `max_versions`.
+
+```json
+{
+  "policy_type": "max_age_days",
+  "config": { "days": 90, "min_keep": 5 }
+}
+```
+
+**Versions:** 1.11 and later. On Maven and Gradle repositories, 1.12.2 and later. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). [Preview it](#dry-run-preview) before you enable it.
+
 Useful for: development snapshots, CI artifacts, nightly builds.
 
 ### max_versions
 
-Keeps only the N most recent versions of each package within a repository. Older versions are removed. This policy requires a `repository_id` since it groups artifacts by package name within a single repo.
+Keeps only the N most recent versions of each package within a repository. Older versions are removed. "Most recent" means most recently uploaded, not the highest version number.
 
 ```json
 {
@@ -67,6 +93,14 @@ Keeps only the N most recent versions of each package within a repository. Older
   "config": { "keep": 5 }
 }
 ```
+
+**Versions:** 1.11 and later. On Maven and Gradle repositories, 1.12.2 and later. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). [Preview it](#dry-run-preview) before you enable it.
+
+What counts as a version depends on the format:
+
+- **Maven and Gradle**: versions of each `groupId:artifactId`. All files of a version (POM, JARs, classifier JARs) are kept or deleted together. This applies from 1.12.2. Earlier versions count individual files per `artifactId` across all groups, so do not use `max_versions` or `min_keep` on Maven repositories before you upgrade.
+- **Docker and other OCI formats**: tags of each image.
+- **Other formats**: individual artifact files of each package name. If a release has several files, each one uses up a slot.
 
 Useful for: repositories where only the latest few releases matter.
 
@@ -81,11 +115,13 @@ Removes artifacts that haven't been downloaded in N days and are also older than
 }
 ```
 
+**Versions:** 1.11 and later. Do not use this example unchanged on Docker or OCI repositories: it [can delete tags that are in use](#how-age-and-downloads-are-measured). [Preview it](#dry-run-preview) before you enable it.
+
 Useful for: identifying and cleaning up abandoned artifacts that nobody uses.
 
 ### tag_pattern_keep
 
-Keeps artifacts whose name matches a regex, deleting everything else. This is an inverse filter: you specify what to keep, and everything that doesn't match gets removed.
+Deletes every artifact whose name does **not** match a regex.
 
 ```json
 {
@@ -94,11 +130,19 @@ Keeps artifacts whose name matches a regex, deleting everything else. This is an
 }
 ```
 
-Useful for: production repositories where only release-tagged artifacts should persist.
+**Versions:** 1.11 and later. Do not use this example on Docker or OCI repositories: names there start with the image name, so it would delete almost everything. [Preview it](#dry-run-preview) before you enable it.
+
+:::danger[This is a deletion rule, not a protection rule]
+Artifacts that match the pattern survive this policy only. Any other policy on the same repository can still delete them. To protect artifacts from a policy, add [`exclude`](#exclude) to that policy.
+:::
+
+The pattern is tested against the artifact **name**, not its version. For most formats that is the package name. For Docker and other OCI formats it is `image:tag`. A version pattern such as `^v?[0-9]+\.[0-9]+\.[0-9]+$` therefore matches almost nothing, and `tag_pattern_keep` would delete nearly the whole repository. To select by version, use a different policy type with `match.version_pattern` or `exclude.version_patterns`.
+
+Useful for: repositories where only packages that follow a naming convention should persist.
 
 ### tag_pattern_delete
 
-Deletes artifacts whose name matches a regex. The complement of `tag_pattern_keep`.
+Deletes artifacts whose name matches a regex. The complement of `tag_pattern_keep`, tested against the same name.
 
 ```json
 {
@@ -106,6 +150,8 @@ Deletes artifacts whose name matches a regex. The complement of `tag_pattern_kee
   "config": { "pattern": "^(snapshot|dev|alpha)-" }
 }
 ```
+
+**Versions:** 1.11 and later. On Docker and OCI repositories the pattern is tested against `image:tag`, so this example does not select tags such as `app:dev-12`. [Preview it](#dry-run-preview) before you enable it.
 
 Useful for: removing pre-release or development artifacts on a schedule.
 
@@ -117,7 +163,9 @@ Enforces a per-repository storage limit. When total storage exceeds the quota, a
 2. Then artifacts with the **oldest last-download timestamp**
 3. Ties are broken by **creation date** (oldest first)
 
-This policy requires a `repository_id`.
+Files are evicted one at a time, so on Maven and Gradle repositories a quota can remove part of a version.
+
+Artifacts protected by `exclude`, or outside the `match` scope, are never evicted but still count toward the total.
 
 ```json
 {
@@ -126,9 +174,170 @@ This policy requires a `repository_id`.
 }
 ```
 
+**Versions:** 1.11 and later, but not on Docker or OCI repositories. [Preview it](#dry-run-preview) before you enable it.
+
 The example above sets a 10 GB quota. Eviction continues until total storage drops below the limit.
 
+:::danger[Do not use this on Docker or OCI repositories]
+The size of a multi-platform image you push is recorded on its platform manifests, not on its tag. A policy that is over quota can delete every multi-platform tag without getting below the limit. On 1.11 and 1.12 it can also delete the platform manifests of a tag that it keeps. Shared layers are counted once for each tag, so the total can be higher than the disk space used.
+:::
+
 Useful for: controlling storage costs, preventing any single repository from growing unbounded.
+
+### composite
+
+Deletes artifacts that meet **every** condition in `conditions`. The condition types are `max_age_days` and `no_downloads_days`, and each can appear once. `min_keep` works as it does for `max_age_days`.
+
+```json
+{
+  "policy_type": "composite",
+  "config": {
+    "conditions": [
+      { "type": "max_age_days", "value": 90 },
+      { "type": "no_downloads_days", "value": 30 }
+    ],
+    "min_keep": 5
+  }
+}
+```
+
+**Versions:** 1.11 and later. On Maven and Gradle repositories, 1.12.2 and later. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). [Preview it](#dry-run-preview) before you enable it.
+
+Useful for: removing old artifacts only when nobody is using them.
+
+## Scoping and Exclusions
+
+Every policy type accepts `match` and `exclude` inside `config`. Both are applied before versions are counted, so an excluded version never uses up a `max_versions` or `min_keep` slot.
+
+### match
+
+`match` narrows a policy to some artifacts. When you give several keys, an artifact must satisfy all of them.
+
+| Key | Selects |
+|-----|---------|
+| `path_prefix` | Artifacts whose path in the repository starts with this exact text |
+| `version_pattern` | Artifacts whose version matches this regex. For Docker and other OCI formats, the version is the tag |
+| `format` | Repositories of this format, or of any format in a list such as `["npm", "yarn"]` (1.12.0 and later) |
+
+### exclude
+
+`exclude` lists versions that this policy must never delete.
+
+| Key | Protects |
+|-----|----------|
+| `versions` | Exact versions or tags |
+| `version_patterns` | Versions or tags that match any of these regexes (up to 64) |
+
+This policy removes builds older than 14 days but never touches `latest`, `stable` or release versions:
+
+```json
+{
+  "policy_type": "max_age_days",
+  "config": {
+    "days": 14,
+    "exclude": {
+      "versions": ["latest", "stable"],
+      "version_patterns": ["^v?[0-9]+\\.[0-9]+\\.[0-9]+$", "^sha256[:-]"]
+    }
+  }
+}
+```
+
+`^sha256[:-]` [protects the platform manifests and signatures](#protect-platform-manifests-and-signatures) of Docker and OCI images. Leave it out only on repositories of other formats, where it has no effect.
+
+**Versions:** 1.11 and later. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). [Preview it](#dry-run-preview) before you enable it.
+
+:::caution
+An exclusion protects artifacts from its own policy only. Repeat it in every policy that could delete the same artifacts.
+:::
+
+### Regex rules
+
+All patterns are PostgreSQL regular expressions. They match anywhere in the text unless you anchor them with `^` and `$`. A pattern is rejected when you save the policy if PostgreSQL cannot compile it, if it is longer than 512 bytes, or if it uses `\b`, `\B` or a back-reference. Use `\y` for a word boundary.
+
+## Docker and OCI Repositories
+
+This section applies to the `docker`, `podman`, `buildx`, `oras`, `wasm_oci` and `helm_oci` formats.
+
+### What max_versions counts
+
+`max_versions` counts **tags per image**, not pushes. The most recently pushed tags are kept.
+
+- With tags `app:1.0`, `app:1.1` and `app:1.2` pushed in that order, `"keep": 2` removes `app:1.0`.
+- Pushing `app:latest` again updates the existing tag. There is still one tag, so `"keep": 1` has nothing to delete, however often you rebuild.
+
+### How age and downloads are measured
+
+`max_age_days` measures a tag's age from its **last push**, so pushing a new build to a rolling tag resets its age.
+
+`no_downloads_days` can delete tags that are in use. Protect the tags you rely on with `exclude`, because:
+
+- It measures age from when the tag was **first** pushed. A rolling tag that nobody has pulled within the window can be deleted even if you pushed it today.
+- When several tags point to the same manifest, each pull is recorded for only one of them. The others can look unused.
+- In a remote repository, pulls are not counted for this check at all.
+
+### Why sha256 entries appear
+
+Entries named `image:sha256:...` are manifests pushed by digest. They are usually parts of a multi-platform image: one manifest per platform, listed by an index that the tag points to.
+
+Docker Buildx also attaches a provenance attestation by default. The push then contains an index, the image manifest and an attestation manifest, even for a single platform. Each rebuild under the same tag can therefore add new `sha256:` entries.
+
+`max_versions` never counts or deletes these entries, nor Cosign signatures and attestations stored under `sha256-<digest>.sig`, `.att` or `.sbom` tags. Other policy types can delete both, unless the policy sets `min_keep`.
+
+### Protect platform manifests and signatures
+
+An age or download policy can delete parts of an image while its tag stays:
+
+- **Platform manifests, on 1.11 and 1.12.** Pulls of the tag then fail with a 404. From 1.13.0, policies keep the platform and attestation manifests listed in the index of a remaining tagged image.
+- **Signatures, SBOMs and attestations, on every version.** This covers Cosign `sha256-<digest>` tags and anything attached as an OCI referrer, for example with `oras attach`.
+
+To protect them, add this `exclude` to **every** policy on these repositories, except `max_versions` policies and policies that set `min_keep`:
+
+```json
+"exclude": { "version_patterns": ["^sha256[:-]"] }
+```
+
+It works on 1.11 and later. It also keeps old digest entries that no tag uses any more. A preview shows totals only, so it cannot tell you that a policy would delete these parts.
+
+### Per-platform tags on 1.11
+
+If you build multi-platform images with `docker manifest create` from tags such as `app:1.4.2-amd64`, the platform manifests are stored only under those tags. On 1.11, a policy that deletes such a tag breaks pulls of `app:1.4.2`, even if it keeps `app:1.4.2` itself. This includes `max_versions` policies and policies that set `min_keep`, and `^sha256[:-]` does not prevent it.
+
+Upgrade to 1.12 or later before you enable a policy on these repositories, or add a pattern for your per-platform tags to `exclude.version_patterns` in every policy, for example `-(amd64|arm64)$`. Excluded tags are never cleaned up.
+
+### Cleaning up old digest entries
+
+If you do not need attestations, stop creating them:
+
+```bash
+docker buildx build --provenance=false --sbom=false \
+  -t registry.example.com/docker-local/app:latest --push .
+```
+
+To remove old digest entries, use an age policy that matches only digests:
+
+```json
+{
+  "policy_type": "max_age_days",
+  "config": {
+    "days": 7,
+    "match": { "version_pattern": "^sha256:" }
+  }
+}
+```
+
+:::danger[Requires 1.13.0 or later]
+Do not use this policy on 1.11 or 1.12. It can delete the platform manifests of a tag you still use, and pulls of that tag then fail with a 404.
+
+On every version, it also deletes signatures, SBOMs and attestations attached to an image as OCI referrers, for example with `oras attach`, even while the image is still tagged. Do not use this policy if you rely on them.
+:::
+
+The policy also deletes images that you pushed only by digest and never tagged, and old builds that a deployment still pins by digest. [Preview it](#dry-run-preview) before you enable it.
+
+### What cleanup does not reclaim
+
+- **Overwritten multi-manifest images keep their storage.** When a tag moves to a new build, storage garbage collection keeps the old index, its platform manifests and their layers. Deleting the old digest entries with a policy does not change this. This is a known limitation as of 1.13.3.
+- **Layers need blob garbage collection.** It only reports what it would delete until you set `BLOB_GC_ENABLED=true`.
 
 ## Eviction Strategy (size_quota_bytes)
 
@@ -149,19 +358,20 @@ flowchart TD
 
 ### Via API
 
-Create a policy with a POST request to `/api/v1/admin/lifecycle`:
+Create a policy with a POST request to `/api/v1/admin/lifecycle`. This example works on 1.11 and later and creates a disabled policy that deletes everything older than 30 days, releases included. For Docker and OCI repositories, first read [Protect platform manifests and signatures](#protect-platform-manifests-and-signatures).
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "repo-456",
-    "name": "Clean old snapshots",
-    "description": "Remove snapshot artifacts older than 30 days",
+    "repository_ids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+    "name": "Remove old artifacts",
+    "description": "Remove all artifacts older than 30 days",
     "policy_type": "max_age_days",
     "config": { "days": 30 },
-    "priority": 10
+    "priority": 10,
+    "enabled": false
   }'
 ```
 
@@ -170,27 +380,62 @@ Response:
 ```json
 {
   "id": "d4e5f6a7-b8c9-4d0e-a1f2-b3c4d5e6f7a8",
-  "repository_id": "repo-456",
-  "name": "Clean old snapshots",
-  "description": "Remove snapshot artifacts older than 30 days",
-  "enabled": true,
+  "repository_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "applies_to_all": false,
+  "repository_ids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+  "name": "Remove old artifacts",
+  "description": "Remove all artifacts older than 30 days",
+  "enabled": false,
   "policy_type": "max_age_days",
   "config": { "days": 30 },
   "priority": 10,
   "last_run_at": null,
   "last_run_items_removed": null,
+  "cron_schedule": null,
   "created_at": "2026-02-19T10:00:00Z",
   "updated_at": "2026-02-19T10:00:00Z"
 }
 ```
 
-For a **global policy** (applies to all repositories), omit the `repository_id` field.
+:::caution[Create new policies disabled]
+A policy is enabled unless you send `"enabled": false`, and a policy that has never run is due at the next scheduler check, about a minute later by default. A `cron_schedule` does not delay that first run. Create the policy disabled, [preview it](#dry-run-preview), then enable it.
+:::
+
+### Choosing Repositories
+
+| Request | Policy applies to |
+|---------|-------------------|
+| `"repository_ids": ["<uuid>", ...]` | Those repositories |
+| `"applies_to_all": true` | All current and future repositories |
+| Neither | Nothing, until you assign a repository |
+
+Leaving out `repository_ids` does **not** make a policy global. The older `repository_id` field still works for a single repository, but you cannot send it together with `repository_ids`.
+
+To add or remove one repository without changing the others:
+
+```bash
+# Assign
+curl -X PUT https://registry.example.com/api/v1/admin/lifecycle/$POLICY_ID/repositories/$REPO_ID \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+
+# Unassign
+curl -X DELETE https://registry.example.com/api/v1/admin/lifecycle/$POLICY_ID/repositories/$REPO_ID \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+A global policy cannot skip individual repositories, so both calls return 422 for one.
+
+From 1.12.0, policies always skip MCP registry repositories.
+
+### Remote Repositories
+
+Except for Docker and other OCI formats, only `max_age_days` and `no_downloads_days` can clean up a remote repository's proxy cache, and only when the policy is assigned to that repository explicitly. Global policies skip the cache. A policy that uses `exclude`, `min_keep` or `match.version_pattern` cannot be assigned to such a repository, because cache entries have no version. Use `match.path_prefix` instead.
 
 ### Via Web UI
 
 1. Navigate to **Administration > Lifecycle Policies**
 2. Click **Create Policy**
-3. Select the target repository (or leave blank for global)
+3. Choose where the policy applies
 4. Choose a policy type and fill in the configuration
 5. Set priority and enable/disable
 6. Save
@@ -209,7 +454,7 @@ curl -X PATCH https://registry.example.com/api/v1/admin/lifecycle/$POLICY_ID \
   }'
 ```
 
-You can update `name`, `description`, `enabled`, `config`, and `priority`. The `policy_type` and `repository_id` are immutable after creation.
+You can update `name`, `description`, `enabled`, `config`, `priority`, `cron_schedule`, `applies_to_all` and `repository_ids`. The `policy_type` cannot change after creation. `config` and `repository_ids` replace the stored value, so include any `exclude`, `match` or `min_keep` you want to keep. [Preview the policy](#dry-run-preview) again before you enable it.
 
 ## Dry-Run Preview
 
@@ -225,22 +470,30 @@ Response:
 ```json
 {
   "policy_id": "d4e5f6a7-b8c9-4d0e-a1f2-b3c4d5e6f7a8",
-  "policy_name": "Clean old snapshots",
+  "policy_name": "Remove old artifacts",
   "dry_run": true,
   "artifacts_matched": 142,
   "artifacts_removed": 0,
+  "bytes_matched": 3758096384,
   "bytes_freed": 0,
-  "errors": []
+  "errors": [],
+  "proxy_cache": {
+    "entries_matched": 0,
+    "entries_removed": 0,
+    "bytes_matched": 0,
+    "bytes_freed": 0,
+    "skipped_reason": null
+  }
 }
 ```
 
-In dry-run mode, `artifacts_matched` tells you how many artifacts would be affected, but `artifacts_removed` stays at 0 because nothing is actually deleted. Use this to verify a policy behaves as expected before enabling it.
+In dry-run mode, `artifacts_matched` and `bytes_matched` tell you how much would be affected. `artifacts_removed` and `bytes_freed` stay at 0 because nothing is deleted. The preview reports totals, not artifact names, and works on disabled policies. Use it to verify a policy before enabling it.
 
 ## Manual Execution
 
 ### Execute a Single Policy
 
-Requires admin privileges:
+This deletes artifacts at once. [Preview the policy](#dry-run-preview) first. Requires admin privileges:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/admin/lifecycle/$POLICY_ID/execute \
@@ -252,18 +505,28 @@ Response:
 ```json
 {
   "policy_id": "d4e5f6a7-b8c9-4d0e-a1f2-b3c4d5e6f7a8",
-  "policy_name": "Clean old snapshots",
+  "policy_name": "Remove old artifacts",
   "dry_run": false,
   "artifacts_matched": 142,
   "artifacts_removed": 142,
+  "bytes_matched": 3758096384,
   "bytes_freed": 3758096384,
-  "errors": []
+  "errors": [],
+  "proxy_cache": {
+    "entries_matched": 0,
+    "entries_removed": 0,
+    "bytes_matched": 0,
+    "bytes_freed": 0,
+    "skipped_reason": null
+  }
 }
 ```
 
+For artifacts, `bytes_freed` is the recorded size of the soft-deleted artifacts. Disk space comes back later, when storage garbage collection removes files that nothing else uses.
+
 ### Execute All Enabled Policies
 
-Run every enabled policy in priority order:
+Run every enabled policy in priority order, whether or not it is due. This deletes artifacts at once, so preview each policy first:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/admin/lifecycle/execute-all \
@@ -274,10 +537,12 @@ Returns an array of `PolicyExecutionResult` objects, one per policy.
 
 ## Scheduling
 
-The backend runs a background scheduler that executes all enabled policies automatically. There's nothing to configure:
+The backend runs a background scheduler that executes enabled policies when they are due:
 
-- **Interval**: Every 6 hours
-- **Startup delay**: 60 seconds after the server starts
+- **Default interval**: 6 hours after the policy's last run
+- **Custom schedule**: Set `cron_schedule` on the policy, for example `"0 3 * * *"`
+- **First run**: A policy that has never run is due immediately
+- **Check frequency**: Every 60 seconds (`LIFECYCLE_CHECK_INTERVAL_SECS`), starting about 60 seconds after the server starts
 - **Order**: Policies execute in descending priority order (higher priority number runs first)
 - **Error handling**: If one policy fails, the scheduler continues with the remaining policies
 
@@ -287,11 +552,11 @@ sequenceDiagram
     participant DB as Database
     participant LS as Lifecycle Service
 
-    loop Every 6 hours
-        S->>LS: execute_all_enabled()
+    loop Every 60 seconds
+        S->>LS: execute_due_policies()
         LS->>DB: Load enabled policies (ORDER BY priority DESC)
         DB-->>LS: [Policy A (priority 10), Policy B (priority 5), ...]
-        loop Each policy
+        loop Each due policy
             LS->>DB: Find matching artifacts
             DB-->>LS: Matched artifact IDs
             LS->>DB: SET is_deleted = true
@@ -309,28 +574,39 @@ Each policy has an integer `priority` field (default: 0). Higher values execute 
 - A `tag_pattern_keep` policy at priority 10 runs before a `max_age_days` policy at priority 5
 - Artifacts soft-deleted by the first policy won't be counted by the second
 
-Set priority to control the order when you have overlapping policies on the same repository.
+Priority controls order only. A higher-priority policy never protects an artifact from a lower-priority one. Every policy decides on its own, so an artifact survives only if **no** policy selects it. In the example above, the `max_age_days` policy can still delete the artifacts that `tag_pattern_keep` left in place. Use [`exclude`](#exclude) on the `max_age_days` policy to protect them.
 
 ## API Reference
 
-All endpoints are under `/api/v1/admin/lifecycle` and require authentication. Execute and execute-all require admin privileges.
+All endpoints are under `/api/v1/admin/lifecycle` and require admin privileges.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/` | List all policies (optional `?repository_id=` filter) |
+| `GET` | `/` | List all policies. `?repository_id=` returns the policies that apply to that repository, global ones included |
 | `POST` | `/` | Create a new policy |
 | `GET` | `/:id` | Get a single policy |
 | `PATCH` | `/:id` | Update a policy |
 | `DELETE` | `/:id` | Delete a policy |
-| `POST` | `/:id/execute` | Execute a policy (admin only) |
+| `PUT` | `/:id/repositories/:repository_id` | Assign a policy to a repository |
+| `DELETE` | `/:id/repositories/:repository_id` | Unassign a policy from a repository |
+| `POST` | `/:id/execute` | Execute a policy |
 | `POST` | `/:id/preview` | Preview/dry-run a policy |
-| `POST` | `/execute-all` | Execute all enabled policies (admin only) |
+| `POST` | `/execute-all` | Execute all enabled policies |
 
 ## Practical Examples
 
+These examples create disabled policies. [Preview](#dry-run-preview) each one, then enable it:
+
+```bash
+curl -X PATCH https://registry.example.com/api/v1/admin/lifecycle/$POLICY_ID \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "enabled": true }'
+```
+
 ### Development Repo Cleanup
 
-Keep the latest 10 versions and remove anything older than 14 days:
+Keep the latest 10 versions and remove anything older than 14 days. Works on 1.11 and later, except on Maven and Gradle repositories, where it needs 1.12.2. On formats where a release has several files, such as PyPI, `keep` and `min_keep` count files, so fewer than 10 releases are kept. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). Preview both policies first:
 
 ```bash
 # Keep latest 10 versions
@@ -338,11 +614,12 @@ curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "'$DEV_REPO_ID'",
+    "repository_ids": ["'$DEV_REPO_ID'"],
     "name": "Dev: keep latest 10",
     "policy_type": "max_versions",
     "config": { "keep": 10 },
-    "priority": 10
+    "priority": 10,
+    "enabled": false
   }'
 
 # Also remove anything older than 14 days
@@ -350,71 +627,107 @@ curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "'$DEV_REPO_ID'",
+    "repository_ids": ["'$DEV_REPO_ID'"],
     "name": "Dev: max 14 days",
     "policy_type": "max_age_days",
-    "config": { "days": 14 },
-    "priority": 5
+    "config": {
+      "days": 14,
+      "exclude": { "version_patterns": ["^sha256[:-]"] }
+    },
+    "priority": 5,
+    "enabled": false
   }'
 ```
 
-### Production Repo: Keep Only Release Tags
+`^sha256[:-]` [protects the platform manifests and signatures](#protect-platform-manifests-and-signatures) of Docker and OCI images. It has no effect on other formats.
+
+The two policies work independently: an artifact is deleted if it is outside the latest 10 **or** older than 14 days. To keep the latest 10 regardless of age, use one `max_age_days` policy with `"min_keep": 10` instead.
+
+### Production Repo: Keep Release Versions
+
+Remove everything older than 30 days except release versions such as `1.4.2` or `v1.4.2`. Works on 1.11 and later. On 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111) if the repository holds Docker or OCI images. Preview it first:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "'$PROD_REPO_ID'",
-    "name": "Prod: keep releases only",
-    "policy_type": "tag_pattern_keep",
-    "config": { "pattern": "^v?[0-9]+\\.[0-9]+\\.[0-9]+$" },
-    "priority": 10
+    "repository_ids": ["'$PROD_REPO_ID'"],
+    "name": "Prod: keep releases",
+    "policy_type": "max_age_days",
+    "config": {
+      "days": 30,
+      "exclude": {
+        "version_patterns": ["^v?[0-9]+\\.[0-9]+\\.[0-9]+$", "^sha256[:-]"]
+      }
+    },
+    "priority": 10,
+    "enabled": false
   }'
 ```
+
+`^sha256[:-]` [protects the platform manifests and signatures](#protect-platform-manifests-and-signatures) of Docker and OCI images. It has no effect on other formats.
+
+Tags such as `latest`, `1.4` and `1.4.2-rc1` are not release versions here. They are deleted 30 days after their last push. Add the ones you need to `exclude.versions`.
+
+Files stored without a version are deleted too. From 1.12.0, this includes the group-level `maven-metadata.xml` that maps Maven plugin prefixes.
 
 ### Global: Remove Unused Artifacts
 
-Apply across all repositories:
+Apply to all npm and PyPI repositories. Requires 1.12.0 or later: 1.11 rejects `match.format` with a 400 error. Preview it first:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
+    "applies_to_all": true,
     "name": "Global: remove unused after 6 months",
     "policy_type": "no_downloads_days",
-    "config": { "days": 180 },
-    "priority": 1
+    "config": {
+      "days": 180,
+      "match": { "format": ["npm", "pypi"] }
+    },
+    "priority": 1,
+    "enabled": false
   }'
 ```
 
+:::danger[Do not remove match.format]
+Without it, the policy also covers Docker and OCI repositories, where it can delete tags that are in use and, on 1.11 and 1.12, the platform manifests of images you keep. See [How age and downloads are measured](#how-age-and-downloads-are-measured).
+:::
+
+If you set `DOWNLOAD_STATS_RETENTION_DAYS`, it must be longer than `days`. Otherwise, artifacts that are in use look unused.
+
 ### Storage Budget per Repository
+
+Safe on 1.11 and later, but [not on Docker or OCI repositories](#size_quota_bytes). Preview it first:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "'$REPO_ID'",
+    "repository_ids": ["'$REPO_ID'"],
     "name": "Enforce 50 GB limit",
     "policy_type": "size_quota_bytes",
     "config": { "quota_bytes": 53687091200 },
-    "priority": 20
+    "priority": 20,
+    "enabled": false
   }'
 ```
 
 ## Best Practices
 
-**Start with dry-run.** Always preview a new policy before enabling it. Check `artifacts_matched` to make sure the scope is what you expect.
+**Start with dry-run.** Create the policy with `"enabled": false` and preview it before enabling it. Check `artifacts_matched` to make sure the scope is what you expect.
 
-**Use priority to layer policies.** A common pattern is a broad `max_age_days` at low priority with a more specific `tag_pattern_keep` at high priority. The keep policy runs first, protecting release artifacts, while the age policy cleans up everything else.
+**Protect artifacts with `exclude`.** Put the versions you must keep in the `exclude` block of every policy that could delete them. Do not rely on `tag_pattern_keep` or a high priority to protect anything: neither stops another policy from deleting the same artifacts.
 
 **Scope policies per-repo when possible.** Global policies are convenient but apply the same rule everywhere. Per-repo policies let you set different retention for development, staging, and production repositories.
 
-**Combine complementary types.** `max_versions` and `max_age_days` work well together: versions keeps the recent history tidy while age provides an absolute cutoff. Similarly, `size_quota_bytes` acts as a safety net alongside time-based policies.
+**Combine complementary types.** `max_versions` and `max_age_days` work well together: versions keeps the recent history tidy while age provides an absolute cutoff. When an artifact should go only if it is both old and unused, use one `composite` policy, not two separate policies. `size_quota_bytes` acts as a safety net alongside time-based policies, except on Docker and OCI repositories.
 
-**Monitor execution results.** After policies run, the `last_run_at` and `last_run_items_removed` fields on each policy show when it last ran and how many artifacts were cleaned up. Use these to verify policies are working as expected. The scheduler also records cleanup counts in Prometheus metrics (`artifact_keeper_cleanup_total{type="lifecycle"}`).
+**Monitor execution results.** After policies run, the `last_run_at` and `last_run_items_removed` fields on each policy show when it last ran and how many artifacts were cleaned up. Use these to verify policies are working as expected. The scheduler also records cleanup counts in Prometheus metrics (`ak_cleanup_items_removed_total{type="lifecycle"}`).
 
 ## Troubleshooting
 
@@ -422,8 +735,9 @@ curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
 
 - Verify the policy is **enabled** (`GET /api/v1/admin/lifecycle/:id`, check `enabled: true`)
 - Run a **preview** to see if artifacts match (`POST /api/v1/admin/lifecycle/:id/preview`)
-- For `max_versions`, confirm the policy has a `repository_id` (it won't work as a global policy)
-- For `size_quota_bytes`, confirm the policy has a `repository_id`
+- Confirm the policy applies to the repository: `repository_ids` lists it, or `applies_to_all` is `true`. A policy with neither does nothing
+- Check `errors` and `proxy_cache.skipped_reason` in the preview response
+- Check that `match` is not too narrow and `exclude` is not too broad
 - Check that artifacts haven't already been soft-deleted by another policy
 
 ### Regex patterns aren't matching
@@ -431,10 +745,11 @@ curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
 - Patterns use PostgreSQL regex syntax (`~` operator), not JavaScript or PCRE
 - Test your pattern: `SELECT 'my-artifact-name' ~ '^release-'` in psql
 - Remember that `tag_pattern_keep` has **inverse** logic: it deletes what does NOT match
+- `pattern` is tested against the artifact name, while `match.version_pattern` and `exclude.version_patterns` are tested against the version or tag
 
 ### Scheduler isn't running
 
-- The scheduler starts 60 seconds after server boot. Check server logs for: `"Running scheduled lifecycle policy execution"`
+- The scheduler starts about 60 seconds after server boot. When a run removes something, the server logs a line starting with `Lifecycle cleanup: removed`
 - If the server restarts frequently, policies may never get a chance to run. Ensure uptime is stable.
 - You can always trigger execution manually with `POST /api/v1/admin/lifecycle/execute-all`
 
