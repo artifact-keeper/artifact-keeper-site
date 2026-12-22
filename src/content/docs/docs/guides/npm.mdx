@@ -357,7 +357,7 @@ pnpm publish
 
 ## Integration with CI/CD
 
-These examples use the [virtual repository](#virtual-repository) `npm-virtual`, so that `npm ci` can also fetch public dependencies. A package published to a virtual repository is stored in its first hosted member that you can write to (since 1.11.0). If your `package.json` sets `publishConfig` to `npm-local`, add a token line for that path too.
+These examples use the [virtual repository](#virtual-repository) `npm-virtual`, so that `npm ci` can also fetch public dependencies. A package published to a virtual repository is stored in its first hosted member that you can write to (since 1.11.0). If your `package.json` sets `publishConfig` to `npm-local`, or an `.npmrc` maps your scope to it, add a token line for that path too. Because these jobs install through `npm-virtual`, also read [Protect Internal Names](#protect-internal-names).
 
 Each job sets `registry` as well as the token. With a token line alone, `npm publish` goes to `registry.npmjs.org`. Replace `registry.example.com` with your server; `localhost` in a CI job is the job's own machine.
 

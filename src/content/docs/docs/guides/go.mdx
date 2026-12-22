@@ -570,7 +570,7 @@ FROM golang:1.21 AS builder
 WORKDIR /app
 
 # Configure Go to use private registry
-ENV GOPROXY="https://registry.example.com/go/myrepo,direct"
+ENV GOPROXY="https://registry.example.com/go/go-virtual"
 ENV GONOSUMDB="github.com/yourcompany/*"
 
 # Copy go.mod and go.sum

@@ -50,9 +50,10 @@ These formats have limits:
 - **Chef**: a remote repository serves downloads of an exact version only.
 - **Git LFS**: hosted repositories only. `git lfs` first asks which objects exist, and that call looks only at files stored in the repository itself.
 - **Swift**: a remote repository serves source archives of an exact version only. Version lists and manifests are not proxied, so `swift package resolve` cannot use it as a mirror. A virtual repository lists versions from its hosted members only.
-- **JetBrains Plugins**: a remote repository serves downloads of an exact version only, and only from an upstream that uses Artifact Keeper's download path. JetBrains Marketplace does not.
+- **JetBrains Plugins**: a remote repository serves downloads of an exact version only, and only from an upstream that uses Artifact Keeper's download path. JetBrains Marketplace does not. A virtual repository lists no plugins; it only serves downloads of an exact version.
 - **Protobuf/BSR**: a remote repository cannot proxy `buf.build`, and the `buf` CLI cannot use remote or virtual repositories. A virtual repository serves only JSON downloads by commit digest. See the [Protobuf guide](/docs/guides/protobuf/#repository-types).
-- **Terraform**: a virtual repository serves modules, but not the provider network mirror.
+- **Terraform**: a virtual repository serves modules, but not providers. A remote repository serves providers through the network mirror only.
+- **Hugging Face**: a virtual repository serves single files, but not model info, so `hf download` of a whole model and `snapshot_download` do not work through it. Use the hosted or remote repository directly.
 
 Agent Plugins repositories support Remote with one rule: the upstream is a hosted Agent Plugins repository on another Artifact Keeper (`https://central.example.com/agentplugins/<key>`), not a GitHub-hosted marketplace, and every archive is checked against the SHA-256 the upstream lists before it is cached. Virtual Agent Plugins repositories are not supported yet: creating one is refused with `400`. See the [Agent Plugins guide](/docs/guides/agent-plugins/#remote-repositories).
 

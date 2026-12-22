@@ -93,8 +93,10 @@ modules:
 
 ```bash
 export BUF_TOKEN="your-api-token@protos.example.com"
-buf push --create --create-visibility public
+buf push --create --create-visibility private
 ```
+
+`buf push` goes to the host in `name`, so check `buf.yaml` first. If the name still starts with `buf.build/`, the module goes to the public registry. Artifact Keeper ignores `--create-visibility`: who can read a module depends on the repository.
 
 ### 4. Use the module from another one
 
@@ -376,7 +378,7 @@ To move your own modules from the public BSR to Artifact Keeper with the `buf` C
 
 1. [Create a local repository](#create-a-protobuf-repository) and [give it a host name](#1-give-the-repository-a-host-name).
 2. In the source of each module, change `name` in `buf.yaml` to your host name, for example `protos.example.com/acme/payments`. Change the `deps` entries of modules you also move.
-3. Run `buf dep update`, then `buf push --create`. Start with the modules that others depend on.
+3. Check that no `name` still starts with `buf.build/`. Then run `buf dep update` and `buf push --create --create-visibility private`. Start with the modules that others depend on.
 
 This publishes the current sources. Commits and labels on the BSR are not copied.
 

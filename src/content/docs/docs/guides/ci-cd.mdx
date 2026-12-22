@@ -72,7 +72,7 @@ jobs:
 ```
 
 :::caution[A project `.npmrc` can send the publish elsewhere]
-`ak setup npm` writes the registry and a token to `~/.npmrc`. A `registry=` line in the project's own `.npmrc`, or a scope mapping such as `@mycompany:registry=`, overrides it, and `npm publish` can then go to `registry.npmjs.org`. Set [`publishConfig`](/docs/guides/npm/#publish-to-registry) in `package.json` to fix the target.
+`ak setup npm` writes the registry and a token to `~/.npmrc`. A `registry=` line in the project's own `.npmrc`, or a scope mapping such as `@mycompany:registry=`, overrides it, and `npm publish` can then go to `registry.npmjs.org`. Set `publishConfig` in `package.json` to fix the target: `registry` for a [package without a scope](/docs/guides/npm/#prepare-your-package), and `@mycompany:registry` as well for a [scoped package](/docs/guides/npm/#publish-scoped-package).
 :::
 
 ### Security Scan After Upload
