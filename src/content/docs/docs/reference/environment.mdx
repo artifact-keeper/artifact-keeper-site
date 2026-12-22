@@ -26,7 +26,7 @@ The sections below give the setting or API call that does the job, where there i
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `BIND_ADDRESS` | No | `0.0.0.0:8080` | HTTP server bind address in `host:port` form. (There is no separate `PORT`/`HOST` variable.) |
-| `RUST_LOG` | No | `artifact_keeper_backend=debug,tower_http=debug,sqlx::query=info` | Log level (`trace`, `debug`, `info`, `warn`, `error`), or a filter per module. The default is verbose; set `info` in production. |
+| `RUST_LOG` | No | `info` in the container images | Log level (trace, debug, info, warn, error), or a filter per module. When it is unset, as in an install without the images, the backend uses `artifact_keeper_backend=debug,tower_http=debug,sqlx::query=info`; set `info` there in production. |
 | `LOG_FORMAT` | No | `pretty` | Diagnostics stdout log format. Accepted values are `pretty` (human-readable multi-line) and `json` (one JSON object per line, for structured stdout collection). Unrecognized values fall back to `pretty`. |
 | `LOG_PROBE_REQUESTS` | No | `false` | Log the per-request "Request completed" line for health/readiness/liveness probe endpoints (`/health`, `/healthz`, `/ready`, `/readyz`, `/livez`). Off by default so probe polling does not bury real request logs; a non-2xx probe response is always logged. Read once at first request. |
 | `ENVIRONMENT` | No | `production` | Runtime environment. Set to `development` to disable the `Secure` flag on auth cookies, allowing cookie-based auth over plain HTTP. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy). |
@@ -251,7 +251,7 @@ Memory and time limits are set per plugin, in the plugin's manifest.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `WEBHOOKS_V2_PRODUCER_ENABLED` | No | `false` | Send webhooks when events happen. **Off by default:** until it is `true` or `1`, configured webhooks receive no events. |
+| `WEBHOOKS_V2_PRODUCER_ENABLED` | No | `false` | Send webhooks when events happen. **Off by default:** until it is `true` or `1`, configured webhooks receive no events. See [Turn on event delivery](/docs/advanced/webhooks/#turn-on-event-delivery). |
 
 Delivery timeout and retry count are built in: each attempt times out after 30 seconds, and a failed delivery is tried up to 12 times with growing delays. See [Webhooks](/docs/advanced/webhooks/). Webhooks are created through the API or the web UI. To deliver to private addresses, see `WEBHOOK_ALLOW_PRIVATE_IPS` under [Outbound Request / SSRF Controls](#outbound-request--ssrf-controls).
 
