@@ -437,9 +437,10 @@ JWT_REFRESH_TOKEN_EXPIRY_DAYS=7     # Default: 7
 
 ### HTTPS Only
 
-Always use HTTPS in production. Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy); the backend does not refuse plain HTTP. Mark auth cookies as `Secure` even when the proxy connects to the backend over HTTP:
+Always use HTTPS in production. Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy); the backend does not refuse plain HTTP. Mark auth cookies as `Secure` even when the proxy connects to the backend over HTTP. This needs `ENVIRONMENT=production`: the Docker Compose file and the Helm chart default to `development`, where `AK_ENFORCE_HTTPS` has no effect.
 
 ```bash
+ENVIRONMENT=production
 AK_ENFORCE_HTTPS=true
 ```
 

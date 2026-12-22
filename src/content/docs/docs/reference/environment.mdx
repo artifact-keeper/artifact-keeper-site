@@ -29,7 +29,7 @@ The sections below give the setting or API call that does the job, where there i
 | `RUST_LOG` | No | `info` in the container images | Log level (trace, debug, info, warn, error), or a filter per module. When it is unset, as in an install without the images, the backend uses `artifact_keeper_backend=debug,tower_http=debug,sqlx::query=info`; set `info` there in production. |
 | `LOG_FORMAT` | No | `pretty` | Diagnostics stdout log format. Accepted values are `pretty` (human-readable multi-line) and `json` (one JSON object per line, for structured stdout collection). Unrecognized values fall back to `pretty`. |
 | `LOG_PROBE_REQUESTS` | No | `false` | Log the per-request "Request completed" line for health/readiness/liveness probe endpoints (`/health`, `/healthz`, `/ready`, `/readyz`, `/livez`). Off by default so probe polling does not bury real request logs; a non-2xx probe response is always logged. Read once at first request. |
-| `ENVIRONMENT` | No | `production` | Runtime environment. Set to `development` to disable the `Secure` flag on auth cookies, allowing cookie-based auth over plain HTTP. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy). |
+| `ENVIRONMENT` | No | behaves as `production` when unset | Runtime environment. The project's Docker Compose file and the Helm chart's default values set it to `development`, so set `production` yourself. `development` turns off the `Secure` flag on auth cookies, even with `AK_ENFORCE_HTTPS=true`, and allows browser requests from localhost and private-network origins. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy). |
 | `DEMO_MODE` | No | `false` | Enable demo mode (read-only) |
 | `AK_EXTERNAL_URL` | No | - | Public base URL (e.g., `https://registry.example.com`). See [Network Security](#network-security) for the full behavior. |
 
@@ -58,7 +58,7 @@ The sections below give the setting or API call that does the job, where there i
 | `ALLOW_LOCAL_ADMIN_LOGIN` | No | `false` | When SSO is enabled, local login is disabled by default. Set to `true` to allow the built-in admin account to log in with local credentials even when SSO providers are configured. Intended as a break-glass recovery mechanism. See [Authentication Security](/docs/security/authentication). |
 | `SETUP_PASSWORD_HINT` | No | - | Free-text hint shown alongside the setup lock, telling operators how to retrieve the generated admin password (e.g. a `kubectl exec` command or a link to internal documentation). Leave unset to keep the built-in Docker Compose default. Whitespace-only values are ignored. |
 
-No setting makes the backend refuse plain HTTP. Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy), and set `AK_ENFORCE_HTTPS` (see [Network Security](#network-security)) so auth cookies are always marked `Secure`.
+No setting makes the backend refuse plain HTTP. Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy), and set `ENVIRONMENT=production` and `AK_ENFORCE_HTTPS=true` (see [Network Security](#network-security)) so auth cookies are always marked `Secure`. With `ENVIRONMENT=development`, the default in the Docker Compose file and the Helm chart, `AK_ENFORCE_HTTPS` has no effect.
 
 Login attempt limits are configured in the [Rate Limiting](#rate-limiting) section, and brute-force lockout in [Account Lockout](#account-lockout) below.
 
@@ -89,7 +89,7 @@ These settings apply to local users only. SSO users authenticate through their i
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `QUARANTINE_ENABLED` | No | `false` | Hold newly uploaded artifacts in quarantine until security scanning completes or the hold period expires. Downloads return 409 while an artifact is quarantined. |
+| `QUARANTINE_ENABLED` | No | `false` | Hold newly uploaded artifacts until a security scan completes or the hold period expires. Downloads return 409 during the hold. A scan with no findings releases the artifact. A scan with any finding, even a low one, rejects it, and downloads then return 403 until an administrator releases it. |
 | `QUARANTINE_DURATION_MINUTES` | No | `60` | Default quarantine hold period in minutes. Per-repository overrides are available via the `repository_config` table keys `quarantine_enabled` and `quarantine_duration_minutes`. |
 
 ## Repository Metadata Signing
@@ -502,11 +502,14 @@ OIDC_REDIRECT_URI=https://registry.example.com/api/v1/auth/sso/oidc/callback
 
 ```bash
 # Database & JWT
-DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
+DATABASE_URL=postgres://registry:password@db.example.com:5432/artifact_registry?sslmode=verify-full&sslrootcert=/path/to/ca.pem
 JWT_SECRET=generate-secure-secret-here
 JWT_ACCESS_TOKEN_EXPIRY_MINUTES=15
 
 # Network and access
+# AK_ENFORCE_HTTPS has no effect with ENVIRONMENT=development,
+# the default in the Docker Compose file and the Helm chart
+ENVIRONMENT=production
 AK_ENFORCE_HTTPS=true
 AK_EXTERNAL_URL=https://registry.example.com
 AK_GUEST_ACCESS_ENABLED=false
@@ -537,9 +540,13 @@ PLUGINS_REQUIRE_SIGNED=true
 PLUGINS_TRUSTED_PUBKEY=your-base64-ed25519-public-key
 ```
 
+With Docker Compose, a line in `.env` reaches the backend only if the `environment:` list of the `backend` service names that variable. Add the missing ones there.
+
 Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy).
 
-`QUARANTINE_ENABLED` only holds new artifacts for a limited time. To scan every upload and block vulnerable artifacts, also make these two calls for each repository:
+With `QUARANTINE_ENABLED`, a new artifact cannot be downloaded until its scan finishes or the hold ends (60 minutes by default). If the scan finishes during the hold and reports any finding, even a low one, the artifact is rejected and stays blocked until an administrator releases it. If no scan finishes in time, the hold ends without a verdict. Leave the setting out if only the severity in the scan policy below should decide.
+
+To scan every upload and block vulnerable artifacts, make these two calls for each hosted repository:
 
 ```bash
 # Scan every upload to the repository
@@ -548,8 +555,8 @@ curl -X PUT https://registry.example.com/api/v1/repositories/my-repo/security \
   -H "Content-Type: application/json" \
   -d '{"scan_enabled": true, "scan_on_upload": true}'
 
-# Refuse downloads of artifacts with high or critical findings,
-# without a completed scan, or whose scan failed
+# Refuse downloads of artifacts with high or critical findings, not yet
+# scanned, or whose scan failed. Files that no scanner supports are still served.
 curl -X POST https://registry.example.com/api/v1/security/policies \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
@@ -562,4 +569,6 @@ curl -X POST https://registry.example.com/api/v1/security/policies \
   }'
 ```
 
-Leave out `repository_id` to apply the policy to every repository. With `block_unscanned`, that also blocks downloads from repositories where scanning is off.
+Leave out `repository_id` to apply the policy to every repository. With `block_unscanned`, that also blocks downloads of hosted artifacts from repositories where scanning is off. Artifacts uploaded before you turned scanning on are blocked too, until they are scanned: start that with `POST /api/v1/security/scan` and a `repository_id`.
+
+A scan policy does not check the findings or scan state of files that a remote repository proxies from upstream. For those, set `scan_on_proxy` to `true` on the remote repository with the same `PUT .../security` call. It is off by default and not enforced for every format; `GET /api/v1/formats` shows which formats enforce it.
