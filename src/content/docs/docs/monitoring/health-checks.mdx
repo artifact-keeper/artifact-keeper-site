@@ -43,6 +43,8 @@ Verifies that the server is ready to accept traffic by checking three things:
 
 Returns `200 OK` when all checks pass, or `503 Service Unavailable` when any check fails.
 
+Since 1.13.0, from the moment the backend receives a stop signal (SIGTERM, Ctrl+C or a Windows service stop), `/readyz` answers `503` at once without probing anything: `status` is `not_ready`, `failing` is `["shutting_down"]`, and the database and migration checks read `not_checked`. `/livez` and `/health` are not affected, so nothing restarts the process while it drains. Set `SHUTDOWN_DRAIN_SECS` (see [Environment Variables](/docs/reference/environment/#core-settings)) to keep serving for a few seconds after the signal, so the load balancer stops sending traffic before the listeners close.
+
 ```json
 {
   "status": "ok",
@@ -175,7 +177,41 @@ curl -s http://localhost:8080/health | jq .
 }
 ```
 
-The `db_pool` block (and the `commit`/`dirty` build fields) shown above appear only when `EXPOSE_DETAILED_HEALTH=true`. With the default off, the response is limited to `status`, `version`, and `checks`.
+The `db_pool` block (and the `commit`/`dirty` build fields) shown above appear only when `EXPOSE_DETAILED_HEALTH=true`. With the default off, the response is limited to `status`, `version`, `demo_mode` and `checks` (plus `skipped_storage_backends` when any backend is skipped), and the `crypto` block described below.
+
+### TLS key exchange (`crypto`)
+
+Since 1.13.0, `/health` also reports which TLS key exchange groups each outbound TLS stack offers, and whether they include hybrid post-quantum key exchange. There is one entry per stack:
+
+| Key | Library | Used by |
+|-----|---------|---------|
+| `rustls` | The installed rustls provider (`aws-lc-rs` by default, `ring` with `AK_TLS_PROVIDER=ring`) | Redis, sigstore/TUF |
+| `native_tls` | The linked OpenSSL on Linux (SChannel on Windows, Security.framework on macOS) | Outbound HTTP, object storage, OpenSearch, LDAP, SMTP |
+| `postgres` | `ring` | The PostgreSQL connection |
+
+```json
+"crypto": {
+  "rustls": {
+    "library": "aws-lc-rs",
+    "kx_groups": ["X25519MLKEM768", "X25519", "secp256r1", "secp384r1"],
+    "post_quantum": true,
+    "used_by": ["redis", "sigstore/TUF"]
+  },
+  "native_tls": { "library": "OpenSSL", "kx_groups": ["..."], "post_quantum": true, "used_by": ["outbound HTTP", "object storage", "OpenSearch", "LDAP", "SMTP"] },
+  "postgres": { "library": "ring", "kx_groups": ["..."], "post_quantum": false, "used_by": ["postgres (sqlx)"] }
+}
+```
+
+Each entry has:
+
+- `library`: the TLS library or provider.
+- `kx_groups`: the key exchange groups offered, in preference order. `null` when they could not be determined.
+- `post_quantum`: whether an ML-KEM group (such as X25519MLKEM768) is offered. `null` when the groups could not be determined.
+- `used_by`: the clients that use this stack.
+- `error`: present only when the groups could not be determined. The message is generic unless `EXPOSE_DETAILED_HEALTH=true`, in which case it carries the raw error.
+- `version`: the library's version string (OpenSSL), only with `EXPOSE_DETAILED_HEALTH=true`.
+
+The report is built at startup, off the request path, and is informational: it never changes `status` or the HTTP status code. See [Post-Quantum Cryptography](/docs/security/post-quantum/#check-your-own-deployment) for what the values mean and how to change them.
 
 ## Kubernetes Configuration
 
@@ -274,12 +310,12 @@ The `db_pool` field in the `/health` response provides real-time connection pool
 |-------|------|-------------|
 | `active` | integer | Connections currently checked out and executing queries |
 | `idle` | integer | Connections sitting in the pool, available for immediate use |
-| `max` | integer | Configured maximum pool size (set via `DB_POOL_SIZE`, default `20`) |
+| `max` | integer | Configured maximum pool size (set via `DATABASE_MAX_CONNECTIONS`, default `50`) |
 | `size` | integer | Total connections currently in the pool (`active + idle`) |
 
 These metrics are useful for capacity planning and diagnosing connection exhaustion:
 
-- **`active` approaching `max`** -- The application is under heavy database load. Consider increasing `DB_POOL_SIZE` or optimizing slow queries.
+- **`active` approaching `max`** -- The application is under heavy database load. Consider increasing `DATABASE_MAX_CONNECTIONS` or optimizing slow queries.
 - **`size` less than `max`** -- The pool has not yet needed to open all allowed connections. This is normal under light load.
 - **`idle` at zero, `active` at `max`** -- All connections are in use. New requests will block waiting for a connection. This typically indicates the pool is undersized for the workload or a query is holding connections too long.
 

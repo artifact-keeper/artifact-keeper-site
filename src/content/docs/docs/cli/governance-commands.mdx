@@ -5,91 +5,110 @@ description: "Groups, permissions, approvals, promotions, quality gates, lifecyc
 
 These commands manage access control, artifact promotion workflows, and repository organization.
 
+Every `<...-id>` on this page is a full UUID. Tables shorten IDs to eight characters, which the commands don't accept. Add `--format json` to a `list` command to see the full ones.
+
 ## `ak group`
 
 Manage user groups for role-based access control. Groups let you assign permissions to teams rather than individual users.
 
 ```
 ak group list                              # List all groups
-ak group show <group-name>                 # Show group details and membership
-ak group create <group-name>               # Create a new group
-ak group delete <group-name>               # Delete a group
-ak group add-member <group-name> <user>    # Add a user to a group
-ak group remove-member <group-name> <user> # Remove a user from a group
+ak group show <group-id>                   # Show group details and members
+ak group create <name>                     # Create a new group
+ak group update <group-id> <name>          # Rename a group
+ak group delete <group-id>                 # Delete a group
+ak group add-member <group-id> <user-id>     # Add a user to a group
+ak group remove-member <group-id> <user-id>  # Remove a user from a group
 ```
 
 **Create a team group and add members:**
 
 ```bash
-ak group create platform-team
-ak group add-member platform-team alice
-ak group add-member platform-team bob
+ak group create platform-team --description "Platform engineering"
+
+# Find the full IDs of the group and the user
+ak group list --search platform-team --format json
+ak admin users list --search alice --format json
+
+ak group add-member <group-id> <user-id>
 ```
 
 **List members of a group:**
 
 ```bash
-ak group show platform-team
+ak group show <group-id>
 ```
 
 **Remove a user from a group:**
 
 ```bash
-ak group remove-member platform-team bob
+ak group remove-member <group-id> <user-id>
 ```
 
 ## `ak permission`
 
-Manage fine-grained permissions for repositories and other resources. Permissions bind a principal (user or group) to a target with a specific access level.
+Manage fine-grained permission rules. A rule grants a user or group a set of actions on a target.
 
 ```
-ak permission list                         # List all permissions
-ak permission create                       # Grant a permission
-ak permission delete <permission-id>       # Revoke a permission
+ak permission list                         # List permission rules
+ak permission show <permission-id>         # Show one rule
+ak permission create                       # Create a rule
+ak permission update <permission-id>       # Replace all fields of a rule
+ak permission delete <permission-id>       # Delete a rule
 ```
 
 Key flags for `list`:
 
 | Flag | Description |
 |------|-------------|
-| `--target-type <type>` | Filter by target type: `repository`, `group`, `system` |
+| `--target-type <type>` | Filter by target type: `repository`, `group` |
+| `--target <target>` | Filter by target ID, or by repository key with `--target-type repository` |
 | `--principal-type <type>` | Filter by principal type: `user`, `group` |
+| `--principal <id>` | Filter by user or group ID |
 
-**Grant a group write access to a repository:**
+**Grant a group read and write access to a repository:**
 
 ```bash
 ak permission create \
   --principal-type group \
-  --principal platform-team \
+  --principal <group-id> \
   --target-type repository \
   --target my-npm-repo \
-  --access write
+  --actions read,write
 ```
 
-**List all permissions for a specific repository:**
+**List the rules for one repository:**
 
 ```bash
-ak permission list --target-type repository
+ak permission list --target-type repository --target my-npm-repo
 ```
 
-**Revoke a permission by ID:**
+**Delete a rule:**
 
 ```bash
-ak permission delete perm_3f8a1b2c
+ak permission delete <permission-id>
 ```
 
 ## `ak approval`
 
-View and act on approval requests. Some promotion or deployment workflows require one or more approvals before artifacts can move between repositories. Approvals integrate with quality gates and promotion rules.
+Request, review, and act on approvals to promote an artifact from one repository to another.
 
 ```
-ak approval list                           # List approval requests
+ak approval list                           # List pending approvals
+ak approval request <artifact-id> --source <repo> --target <repo>  # Ask for approval to promote
 ak approval show <approval-id>             # Show approval details
 ak approval approve <approval-id>          # Approve a request
 ak approval reject <approval-id>           # Reject a request
 ```
 
-Both `approve` and `reject` accept an optional `--notes` flag for adding context.
+Both `approve` and `reject` accept an optional `--comment` flag for adding context.
+
+**Request approval:**
+
+```bash
+ak approval request <artifact-id> --source staging-repo --target prod-repo \
+  --notes "Release 1.2.0"
+```
 
 **List pending approvals:**
 
@@ -97,48 +116,55 @@ Both `approve` and `reject` accept an optional `--notes` flag for adding context
 ak approval list
 ```
 
-**Approve a request with a note:**
+**Approve a request with a comment:**
 
 ```bash
-ak approval approve apr_9c7d2e4f --notes "Scans passed, QA sign-off complete"
+ak approval approve <approval-id> --comment "Scans passed, QA sign-off complete"
 ```
 
 **Reject a request with an explanation:**
 
 ```bash
-ak approval reject apr_1a3b5c7d --notes "Failing integration tests in CI, see run #4521"
+ak approval reject <approval-id> --comment "Failing integration tests in CI, see run #4521"
 ```
 
 ## `ak promotion`
 
-Move artifacts between repositories through controlled promotion workflows. Promotions provide an auditable chain of custody as artifacts move from development through staging to production.
+Move artifacts between repositories, such as from staging to production, and record each move.
 
 ```
-ak promotion promote <repo> <artifact-path>   # Promote an artifact to a target repo
+ak promotion promote <artifact-id> --from <repo> --to <repo>       # Promote an artifact
+ak promotion bulk-promote --from <repo> --artifact <artifact-id>   # Promote several artifacts at once
 ak promotion rule list                         # List promotion rules
-ak promotion rule create                       # Create an auto-promotion rule
+ak promotion rule create <name> --from <repo> --to <repo>          # Create a promotion rule
+ak promotion rule evaluate <rule-id>           # Check a rule against candidate artifacts
 ak promotion rule delete <rule-id>             # Delete a promotion rule
-ak promotion history                           # View promotion history
+ak promotion history --repo <repo>             # View a repository's promotion history
 ```
 
 **Promote an artifact from staging to production:**
 
 ```bash
-ak promotion promote staging-repo org/my-app/1.2.0/my-app-1.2.0.jar \
-  --to-repo prod-repo
+# Get the artifact's ID
+ARTIFACT_ID=$(ak artifact show staging-repo org/my-app/1.2.0/my-app-1.2.0.jar --format json | jq -r .id)
+
+ak promotion promote "$ARTIFACT_ID" --from staging-repo --to prod-repo
 ```
 
-**Create an auto-promotion rule:**
+If a policy blocks the promotion, the command prints the violations and exits with code 7.
+
+**Create a promotion rule:**
 
 ```bash
-ak promotion rule create \
-  --source-repo staging-repo \
-  --target-repo prod-repo \
-  --require-approval \
-  --require-quality-gate release-gate
+ak promotion rule create release-rule \
+  --from staging-repo \
+  --to prod-repo \
+  --min-staging-hours 24 \
+  --max-cve-severity medium \
+  --require-signature true
 ```
 
-This rule automatically initiates a promotion request when an artifact lands in `staging-repo`, requiring both an approval and a passing quality gate before the artifact reaches `prod-repo`.
+Every enabled rule for that pair of repositories has to pass before an artifact can be promoted. A rule doesn't promote artifacts by itself: the server stores the `--auto` flag, but nothing acts on it yet.
 
 **View promotion history:**
 
@@ -148,96 +174,118 @@ ak promotion history --repo prod-repo
 
 ## `ak quality-gate`
 
-Define and enforce quality criteria that artifacts must meet before they can be promoted, deployed, or downloaded. The `check` subcommand exits with a non-zero status code when an artifact fails the gate, making it straightforward to integrate into CI pipelines.
+Define quality criteria that artifacts must meet, and check artifacts against them. The `check` subcommand exits with a non-zero status code when an artifact fails, so you can use it in CI pipelines.
 
 Alias: `ak qg`
 
 ```
 ak quality-gate list                       # List all quality gates
-ak quality-gate show <gate-name>           # Show gate details and rules
-ak quality-gate create <gate-name>         # Create a new quality gate
-ak quality-gate update <gate-name>         # Update an existing gate
-ak quality-gate delete <gate-name>         # Delete a quality gate
-ak quality-gate check <gate-name> <repo> <artifact-path>  # Check artifact against a gate
+ak quality-gate show <gate-id>             # Show gate details
+ak quality-gate create <name>              # Create a new quality gate
+ak quality-gate update <gate-id>           # Update an existing gate
+ak quality-gate delete <gate-id>           # Delete a quality gate
+ak quality-gate check <artifact>           # Check an artifact
 ```
 
-The `check` command returns exit code 0 on pass and exit code 1 on failure. In CI environments, a failing gate will stop the pipeline.
+`check` takes an artifact ID or `<repo-key>/<path>`. You don't name a gate: the server uses the repository's own gate, or a global one if it has none. `check` exits with code 0 on a pass and 7 on a failure.
 
-**Create a gate requiring zero critical CVEs:**
+Other codes mean the check itself didn't run. Code 4 means you aren't logged in or aren't allowed: quality gates need an admin credential that isn't restricted to some repositories. Code 5 means there's no enabled gate, or the artifact has no health score yet. Run `ak quality-gate check-trigger --artifact <artifact>` to give it one.
+
+**Create a gate requiring zero critical issues:**
 
 ```bash
 ak quality-gate create release-gate \
-  --rule "max_critical_cves=0" \
-  --rule "max_high_cves=5" \
-  --rule "require_sbom=true"
+  --max-critical 0 \
+  --max-high 5 \
+  --action block \
+  --repo prod-repo
 ```
 
 **Run a quality gate check in CI:**
 
 ```bash
-# This will fail the pipeline if the artifact has critical CVEs or is missing an SBOM
-ak qg check release-gate prod-repo org/my-app/1.2.0/my-app-1.2.0.jar
+# This fails the pipeline if the artifact fails the gate
+ak qg check prod-repo/org/my-app/1.2.0/my-app-1.2.0.jar
 
 # Use in a conditional
-if ak qg check release-gate prod-repo org/my-app/1.2.0/my-app-1.2.0.jar; then
+if ak qg check prod-repo/org/my-app/1.2.0/my-app-1.2.0.jar; then
   echo "Quality gate passed, proceeding with deployment"
 else
-  echo "Quality gate failed, blocking release"
+  echo "Quality gate failed or couldn't be checked, blocking release"
   exit 1
 fi
 ```
 
-**View the rules configured on a gate:**
+**View the settings of a gate:**
 
 ```bash
-ak quality-gate show release-gate
+ak quality-gate show <gate-id>
 ```
 
 ## `ak lifecycle`
 
-Create and manage lifecycle policies that automate cleanup and retention of artifacts. Policies define criteria (age, download count, version patterns) and actions (delete, archive, move). The `preview` subcommand supports a dry-run mode so you can verify what a policy would affect before executing it.
+Create and manage lifecycle policies that delete old artifacts. `preview` shows what a policy would delete, without deleting it.
 
 ```
 ak lifecycle list                          # List all lifecycle policies
-ak lifecycle show <policy-name>            # Show policy details
-ak lifecycle create <policy-name>          # Create a new lifecycle policy
-ak lifecycle delete <policy-name>          # Delete a lifecycle policy
-ak lifecycle preview <policy-name>         # Dry-run: show what would be affected
-ak lifecycle execute <policy-name>         # Execute the policy immediately
+ak lifecycle show <policy-id>              # Show policy details
+ak lifecycle create <name> --policy-type <type> --config <json> --repo <repo>  # Create a policy
+ak lifecycle update <policy-id>            # Change or enable a policy
+ak lifecycle delete <policy-id>            # Delete a lifecycle policy
+ak lifecycle preview <policy-id>           # Dry run: show what would be deleted
+ak lifecycle execute <policy-id>           # Execute the policy now
 ```
 
-**Create a cleanup policy for old snapshots:**
+A policy needs a type, a JSON config for that type, and a scope: `--repo`, `--repos` or `--all-repos`.
+
+| `--policy-type` | `--config` |
+|------|-------------|
+| `max_age_days` | `{"days": 30}` |
+| `no_downloads_days` | `{"days": 90}` |
+| `max_versions` | `{"keep": 5}` |
+| `size_quota_bytes` | `{"quota_bytes": 10737418240}` |
+| `tag_pattern_keep`, `tag_pattern_delete` | `{"pattern": "<regex>"}` |
+
+`tag_pattern_delete` deletes artifacts that match the pattern. `tag_pattern_keep` deletes every artifact that doesn't.
+
+:::caution
+A new policy is live at once, and the server can start deleting within about a minute. Create it with `--disabled` so you can preview it first.
+:::
+
+**Create a cleanup policy, preview it, then enable it:**
 
 ```bash
-ak lifecycle create snapshot-cleanup \
+# Create it disabled, and keep its ID
+POLICY_ID=$(ak lifecycle create snapshot-cleanup \
   --repo staging-repo \
-  --match "*.SNAPSHOT*" \
-  --older-than 30d \
-  --action delete
+  --policy-type max_age_days \
+  --config '{"days": 30}' \
+  --disabled --quiet)
+
+# See what it would delete
+ak lifecycle preview "$POLICY_ID"
+
+# Turn it on
+ak lifecycle update "$POLICY_ID" --enabled
 ```
 
-**Preview the results before executing (dry-run):**
+**Execute the policy now, rather than waiting for the server:**
 
 ```bash
-ak lifecycle preview snapshot-cleanup
+ak lifecycle execute "$POLICY_ID"
 ```
 
-This lists all artifacts that match the policy criteria without deleting anything, so you can verify the scope is correct.
-
-**Execute the policy:**
-
-```bash
-ak lifecycle execute snapshot-cleanup
-```
+This says how much it will delete and asks you to confirm. In a script, add `--yes`.
 
 ## `ak label`
 
-Apply key-value labels to repositories for organization, filtering, and automation. Labels are useful for tagging environments, teams, cost centers, or any other metadata that helps categorize repositories.
+Apply key-value labels to repositories and artifacts for organization, filtering, and automation. Labels are useful for tagging environments, teams, cost centers, or any other metadata that helps categorize repositories.
 
 ```
 ak label repo list <repo-key>             # List all labels on a repository
 ak label repo add <repo-key> <key=value>  # Add a label to a repository
 ak label repo remove <repo-key> <key>     # Remove a label by key
+ak label repo set <repo-key> <key=value>... # Replace all labels on a repository
 ```
 
 **Tag a repository with environment and team labels:**
@@ -259,3 +307,5 @@ ak label repo list prod-repo
 ```bash
 ak label repo remove prod-repo cost-center
 ```
+
+`ak label artifact` has the same subcommands for artifacts, and takes an artifact ID.
