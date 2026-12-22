@@ -53,7 +53,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 |----------|----------|---------|-------------|
 | `DATABASE_URL` | **Yes** | - | PostgreSQL connection string (e.g., `postgresql://user:pass@localhost/artifact_keeper`) |
 | `BIND_ADDRESS` | No | `0.0.0.0:8080` | Server bind address and port |
-| `LOG_LEVEL` | No | `info` | Logging level: `trace`, `debug`, `info`, `warn`, `error` |
+| `RUST_LOG` | No | `info` in the container images | Logging level: `trace`, `debug`, `info`, `warn`, `error`. Without the images the default is verbose; set `info` in production. |
 | `DEMO_MODE` | No | `false` | Enable read-only demo mode (disables writes) |
 
 ## Storage Configuration
@@ -83,7 +83,6 @@ curl -H "Authorization: Bearer $TOKEN" \
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `JWT_SECRET` | **Yes** | - | Secret key for signing JWT tokens (use a secure random string) |
-| `JWT_EXPIRATION_SECS` | No | `86400` | JWT token expiration in seconds (default: 24 hours) |
 | `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` | No | `30` | Access token expiration in minutes |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | No | `7` | Refresh token expiration in days |
 
@@ -147,7 +146,7 @@ DATABASE_URL=postgresql://postgres:postgres@localhost/artifact_keeper
 JWT_SECRET=dev-secret-change-in-production
 STORAGE_BACKEND=filesystem
 STORAGE_PATH=/tmp/artifacts
-LOG_LEVEL=debug
+RUST_LOG=debug
 ```
 
 ### Production Configuration (AWS)
@@ -157,7 +156,7 @@ LOG_LEVEL=debug
 DATABASE_URL=postgresql://artifact_keeper:secure_password@db.example.com/artifact_keeper
 JWT_SECRET=generated-with-openssl-rand-hex-32
 BIND_ADDRESS=0.0.0.0:8080
-LOG_LEVEL=info
+RUST_LOG=info
 
 # S3 storage
 STORAGE_BACKEND=s3
@@ -186,7 +185,7 @@ OPENSEARCH_PASSWORD=your-opensearch-password
 DATABASE_URL=postgresql://artifact_keeper:secure_password@postgres:5432/artifact_keeper
 JWT_SECRET=generated-with-openssl-rand-hex-32
 BIND_ADDRESS=0.0.0.0:8080
-LOG_LEVEL=info
+RUST_LOG=info
 
 # Filesystem storage
 STORAGE_BACKEND=filesystem
@@ -210,7 +209,7 @@ services:
     environment:
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/artifact_keeper
       - JWT_SECRET=${JWT_SECRET:-change-this-in-production}
-      - LOG_LEVEL=info
+      - RUST_LOG=info
       - STORAGE_BACKEND=s3
       - S3_BUCKET=artifacts
       - S3_REGION=us-east-1

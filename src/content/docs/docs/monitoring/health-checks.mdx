@@ -274,12 +274,12 @@ The `db_pool` field in the `/health` response provides real-time connection pool
 |-------|------|-------------|
 | `active` | integer | Connections currently checked out and executing queries |
 | `idle` | integer | Connections sitting in the pool, available for immediate use |
-| `max` | integer | Configured maximum pool size (set via `DB_POOL_SIZE`, default `20`) |
+| `max` | integer | Configured maximum pool size (set via `DATABASE_MAX_CONNECTIONS`, default `50`) |
 | `size` | integer | Total connections currently in the pool (`active + idle`) |
 
 These metrics are useful for capacity planning and diagnosing connection exhaustion:
 
-- **`active` approaching `max`** -- The application is under heavy database load. Consider increasing `DB_POOL_SIZE` or optimizing slow queries.
+- **`active` approaching `max`** -- The application is under heavy database load. Consider increasing `DATABASE_MAX_CONNECTIONS` or optimizing slow queries.
 - **`size` less than `max`** -- The pool has not yet needed to open all allowed connections. This is normal under light load.
 - **`idle` at zero, `active` at `max`** -- All connections are in use. New requests will block waiting for a connection. This typically indicates the pool is undersized for the workload or a query is holding connections too long.
 
