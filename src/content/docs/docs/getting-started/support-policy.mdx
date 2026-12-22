@@ -8,7 +8,7 @@ import { release } from '../../../../data/site';
 import { supportedLinesText } from '../../../../data/support';
 
 {/*
-  Sources (checked 2026-12-09):
+  Sources (checked 2026-12-21):
   - Supported versions: upstream SECURITY.md
     (gh api repos/artifact-keeper/artifact-keeper/contents/SECURITY.md)
   - Supported lines: artifact-keeper#6951 (three newest minor lines, no time
@@ -29,7 +29,7 @@ Artifact Keeper supports the **{supportedLinesText} newest minor release lines**
 
 The current release is **{release.version}** ({release.date}). The latest patch of each supported line is in the table above. To check whether your version needs an upgrade, and what the upgrade involves, use [Should I upgrade?](/should-i-upgrade/).
 
-**Known gaps while backports land:** four advisories published with 1.13.0 ([GHSA-r9h6-3vp3-mpx9](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-r9h6-3vp3-mpx9), [GHSA-755g-4f83-vxj7](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-755g-4f83-vxj7), [GHSA-m5cg-2v6v-hf7w](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-m5cg-2v6v-hf7w) and [GHSA-cq62-w9h8-9q63](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-cq62-w9h8-9q63)) are fixed only in 1.13.0 so far; 1.12.7 will carry them. 1.11.x is also missing the fixes from 1.12.5 and 1.12.6. Until patches ship for your line, upgrading to 1.13.0 is the fix: see the [v1.13.x release notes](/docs/release-notes/v1-13-0/) for the upgrade notes.
+Each published [security advisory](https://github.com/artifact-keeper/artifact-keeper/security/advisories) names the affected versions and the release that fixes them.
 
 ## Cadence
 
