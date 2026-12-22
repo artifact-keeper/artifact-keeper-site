@@ -1,0 +1,188 @@
+---
+title: "Podman"
+description: "Run Artifact Keeper with rootless Podman on RHEL, Fedora and other Linux hosts, and use Podman as a client"
+---
+
+The standard `docker-compose.yml` also works with rootless Podman. What matters most is which program reads the file: use `podman compose` with Docker Compose as its provider.
+
+:::caution[Not every step here was tested]
+This page was checked against the Compose file, the installer, and the source code of Podman and podman-compose. The full set of steps has not been run on RHEL. If one fails for you, please [open an issue](https://github.com/artifact-keeper/artifact-keeper-site/issues).
+:::
+
+## Choose a Compose Provider
+
+`podman compose` does not read Compose files itself. It passes them to another program, called the provider.
+
+| Provider | Works with the standard file |
+|----------|------------------------------|
+| **Docker Compose** over the Podman socket | Yes. Recommended. Needs Podman 4.7 or later for `podman compose` |
+| **podman-compose** 1.6.0 and earlier | No. The backend and the web UI do not start. Version 1.6.0 stops with `KeyError: 'dtrack-init'` |
+| **podman-compose**, development version | Should work: the problem [is fixed](https://github.com/containers/podman-compose/pull/1476), but not in a release as of December 2026 |
+
+podman-compose up to 1.6.0 has two problems with this file. It does not support optional dependencies (`required: false`), so it fails on `dtrack-init`, which is off by default. It also tells Podman that containers which do one job and exit, such as `pg-certs`, must still be running. This can cause the error `the following dependencies of container ... are not running`.
+
+Red Hat does not ship or support a Compose provider for RHEL.
+
+:::danger[Do not remove depends_on from the Compose file]
+It gets past the error, but the containers then start without waiting for each other. If PostgreSQL starts for the first time before its certificates exist, it is set up without TLS. The backend requires TLS, so it cannot connect, and a restart does not fix it.
+:::
+
+## Install on RHEL or Fedora
+
+Run these steps as a normal user, not as root.
+
+1. **Install Podman, and Docker Compose as its provider.** You do not need the Docker engine:
+
+```bash
+sudo dnf install -y podman openssl
+mkdir -p ~/.docker/cli-plugins
+curl -fSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)" \
+  -o ~/.docker/cli-plugins/docker-compose
+chmod +x ~/.docker/cli-plugins/docker-compose
+```
+
+2. **Turn on the Podman socket**, which Docker Compose talks to, and keep your containers running after you log out:
+
+```bash
+systemctl --user enable --now podman.socket
+sudo loginctl enable-linger $USER
+```
+
+3. **Check the provider.** The output must include a line that starts with `Docker Compose version`. Podman may also print a message that mentions `podman-compose(1)`. That is only the name of a manual page:
+
+```bash
+podman compose version
+```
+
+If that line is missing, add `export PODMAN_COMPOSE_PROVIDER="$HOME/.docker/cli-plugins/docker-compose"` to `~/.bashrc`, log in again, and check again.
+
+4. **Download the files and generate the secrets, without starting the stack.** If podman-compose is installed, the installer may use it, so start the stack yourself:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/scripts/install.sh | AK_SKIP_START=1 bash
+cd artifact-keeper
+chmod a+r docker/*
+```
+
+The last command matters on hardened hosts, where new files are private to your user. PostgreSQL must be able to read its setup scripts.
+
+5. **Start it**, then wait until the backend is healthy:
+
+```bash
+podman compose up -d
+podman compose ps
+```
+
+6. **Log in** as `admin` at `http://localhost:30080`. If the server has no browser, run `ssh -L 30080:localhost:30080 user@server` on your own computer first, and open the same address there. The password is in `.env`:
+
+```bash
+grep ADMIN_PASSWORD= .env
+```
+
+On other pages of these docs, replace `docker compose` with `podman compose`, and `docker` with `podman`. One command differs. SELinux can block the `docker run` command that backs up the artifacts, so use this instead:
+
+```bash
+podman volume export artifact-keeper_artifact_storage --output artifacts-backup.tar
+```
+
+### Open the firewall
+
+Port 30080 is plain HTTP, so passwords cross the network unencrypted. Open it only on a network you trust:
+
+```bash
+sudo firewall-cmd --permanent --add-port=30080/tcp
+sudo firewall-cmd --reload
+```
+
+For HTTPS, set `SITE_ADDRESS` in `.env` to your domain, as in the [TLS guide](/docs/deployment/reverse-proxy/). Until then, port 30443 only has a certificate for `localhost`.
+
+Automatic certificates need ports 80 and 443, which rootless Podman cannot publish by default. This allows it, for every user on the host:
+
+```bash
+echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/90-unprivileged-ports.conf
+sudo sysctl --system
+sudo firewall-cmd --permanent --add-service=http --add-service=https
+sudo firewall-cmd --reload
+```
+
+Then set `HTTP_PORT=80` and `HTTPS_PORT=443` in `.env`, and run `podman compose up -d`.
+
+With rootless Podman, all clients appear to come from one internal address, so the logs do not show who connected. If you need real client addresses, put a reverse proxy that runs on the host in front, and keep its access logs.
+
+### Start after a reboot
+
+The services use the restart policy `unless-stopped`. From Podman 5.8.2 (check with `podman --version`), this brings them back after a reboot:
+
+```bash
+systemctl --user enable podman-restart.service
+```
+
+On older versions, run `podman compose up -d` after a reboot.
+
+## SELinux
+
+You do not need to change the Compose file. Its bind mounts already have the `z` label, which lets containers read them with SELinux enforcing. If you add a bind mount of your own, add `:z` when several containers use it, or `:Z` when only one does. Do not use either on a home or system directory: Podman changes the labels of everything in it.
+
+## Use Podman as a Client
+
+`podman` takes the same commands as `docker`, so the [Docker & OCI guide](/docs/guides/docker/) applies. One thing differs: Podman expects HTTPS, for `localhost` too. For a test server on plain HTTP, turn that off for each command:
+
+```bash
+podman login --tls-verify=false localhost:30080
+podman push --tls-verify=false localhost:30080/docker-local/myapp:latest
+podman pull --tls-verify=false localhost:30080/docker-local/myapp:latest
+```
+
+Use this for local tests only. Replace `docker-local` with the key of your repository.
+
+To sign images and verify signatures with Podman, see [Verifying with Podman, Skopeo, bootc and Anaconda](/docs/security/signing/#verifying-with-podman-skopeo-bootc-and-anaconda).
+
+## Troubleshooting
+
+### KeyError dtrack-init, a hang, or dependencies "are not running"
+
+podman-compose is reading the file. If you removed `depends_on`, first download the Compose file again:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/docker-compose.yml -o docker-compose.yml
+```
+
+Remove the containers that podman-compose created. This keeps your data:
+
+```bash
+podman-compose down
+```
+
+Then switch to Docker Compose as in steps 1 to 3 of [the installation](#install-on-rhel-or-fedora), and run `podman compose up -d`.
+
+If the backend log then says `server does not support TLS`, the database was set up without certificates. On a new installation with no data in it, start over. **This deletes all data of this installation:**
+
+```bash
+podman compose down -v
+podman compose up -d
+```
+
+### Image pulls fail with a UID or GID error
+
+Your user needs a range in `/etc/subuid` and `/etc/subgid`. Local users get one automatically, but LDAP and Active Directory users often do not. Pick a range that no other user has:
+
+```bash
+sudo usermod --add-subuids 200000-265535 --add-subgids 200000-265535 $USER
+podman system migrate
+```
+
+If `usermod` does not know the user, add the line `username:200000:65536` to both files instead.
+
+### Containers stop when you log out
+
+Linger is off. Run `sudo loginctl enable-linger $USER`.
+
+### Cannot connect to the socket
+
+Run `systemctl --user status podman.socket`, and start it as in step 2. Log in as the user directly: after `su` or `sudo -u`, user services are often not available.
+
+## See Also
+
+- [Docker Compose deployment](/docs/deployment/docker/) for configuration, backups and upgrades
+- [Quickstart Installer](/docs/getting-started/quickstart-installer/) for all installer options
+- [OpenSCAP](/docs/security/openscap/), which works in rootless Podman without changes

@@ -15,7 +15,7 @@ Get Artifact Keeper up and running in minutes using Docker Compose.
 
 ## Prerequisites
 
-- Docker and Docker Compose (or Podman with `podman compose` / `podman-compose`) installed
+- Docker and Docker Compose installed, or [Podman](/docs/deployment/podman/) with Docker Compose as its provider
 - `openssl` (to generate secrets)
 
 :::tip[Quickstart Installer]
@@ -70,11 +70,7 @@ docker compose up -d
 ```
 
 :::note[Using Podman?]
-Replace `docker compose` with `podman compose` (Podman 5 using docker-compose as the provider over the Podman socket runs the unmodified compose file, rootless) or `podman-compose` (Podman 4.4+ with podman-compose 1.0+). If running rootless Podman on RHEL/Fedora, enable linger so containers persist after logout:
-```bash
-sudo loginctl enable-linger $USER
-```
-With `short-name-mode = "enforcing"` in `registries.conf`, unqualified images such as `postgres`, `alpine` and `caddy` are resolved against local images first, so an unrelated local image with the same short name can be used. Pull them with fully qualified names (for example `docker.io/library/postgres:18-alpine`) if in doubt.
+Use `podman compose` with Docker Compose as its provider. podman-compose 1.6.0 and earlier cannot start this stack. The [Podman guide](/docs/deployment/podman/) has the steps for RHEL and Fedora.
 :::
 
 This starts the full stack:
