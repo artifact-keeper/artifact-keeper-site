@@ -7,17 +7,21 @@ Artifact Keeper serves as a Maven-compatible repository for Java artifacts, supp
 
 ## Endpoint
 
-Maven operations use the `/maven` endpoint:
+Maven operations use the `/maven/{repo}` endpoint:
 
 ```
-http://localhost:8080/maven
+http://localhost:8080/maven/my-repo
 ```
+
+Replace `my-repo` with your repository key. The examples on this page use hosted repositories named `releases` and `snapshots`, and a virtual repository named `maven-virtual` that contains them and a Maven Central cache. See [Remote & Virtual Repositories](#remote--virtual-repositories) for how to create it.
 
 ## Maven Configuration
 
 ### settings.xml
 
-Configure Maven to use Artifact Keeper by editing `~/.m2/settings.xml`:
+Configure Maven to use Artifact Keeper by editing `~/.m2/settings.xml`. New repositories are private, so Maven needs credentials to download as well as to deploy. It finds them by matching the `<id>` of the repository or mirror to the `<id>` of a `<server>`. An API token also works as the password.
+
+`<mirrorOf>*</mirrorOf>` sends every download through Artifact Keeper, including Maven's own plugins, so the mirror URL must be a repository that can also serve Maven Central:
 
 ```xml
 <settings>
@@ -33,7 +37,7 @@ Configure Maven to use Artifact Keeper by editing `~/.m2/settings.xml`:
     <mirror>
       <id>artifact-keeper</id>
       <name>Artifact Keeper</name>
-      <url>http://localhost:8080/maven</url>
+      <url>http://localhost:8080/maven/maven-virtual</url>
       <mirrorOf>*</mirrorOf>
     </mirror>
   </mirrors>
@@ -44,7 +48,7 @@ Configure Maven to use Artifact Keeper by editing `~/.m2/settings.xml`:
       <repositories>
         <repository>
           <id>artifact-keeper</id>
-          <url>http://localhost:8080/maven</url>
+          <url>http://localhost:8080/maven/maven-virtual</url>
           <releases>
             <enabled>true</enabled>
           </releases>
@@ -95,7 +99,7 @@ Deploy a release version to Artifact Keeper:
 mvn clean deploy
 ```
 
-This builds your project and uploads it to the releases repository.
+This builds your project and uploads it to the repository in `distributionManagement`.
 
 ### Deploy Snapshot Versions
 
@@ -157,10 +161,12 @@ mvn dependency:get \
 
 ## Snapshot vs Release Repositories
 
+Artifact Keeper decides by the version, not by the repository. Any hosted Maven repository accepts both kinds, and keeping them in separate repositories is a convention.
+
 ### Release Repositories
 
-- Immutable versions (1.0.0, 2.1.3, etc.)
-- Cannot be overwritten once deployed
+- Versions without a `-SNAPSHOT` suffix (1.0.0, 2.1.3, etc.)
+- A file cannot be overwritten once deployed: uploading it again returns `409`
 - Used for stable, production-ready artifacts
 - URL: `http://localhost:8080/maven/releases`
 
@@ -200,7 +206,7 @@ plugins {
 
 repositories {
     maven {
-        url = 'http://localhost:8080/maven'
+        url = 'http://localhost:8080/maven/maven-virtual'
         credentials {
             username = project.findProperty('artifactKeeperUser') ?: 'username'
             password = project.findProperty('artifactKeeperPassword') ?: 'password'
@@ -244,7 +250,7 @@ plugins {
 
 repositories {
     maven {
-        url = uri("http://localhost:8080/maven")
+        url = uri("http://localhost:8080/maven/maven-virtual")
         credentials {
             username = project.findProperty("artifactKeeperUser") as String? ?: "username"
             password = project.findProperty("artifactKeeperPassword") as String? ?: "password"
@@ -283,7 +289,7 @@ publishing {
 
 ### gradle.properties
 
-Store credentials securely:
+Store credentials in `~/.gradle/gradle.properties`, not in the project, so they are not committed. For a server that is not on `localhost`, Gradle refuses `http://` URLs unless you set `allowInsecureProtocol = true` on the repository:
 
 ```properties
 artifactKeeperUser=your-username
@@ -367,6 +373,22 @@ Deploy artifacts with classifiers (sources, javadoc):
 
 ## Integration with CI/CD
 
+Both examples deploy with a settings file that reads the credentials from the environment. Commit it as `.github/settings.xml`:
+
+```xml
+<settings>
+  <servers>
+    <server>
+      <id>artifact-keeper</id>
+      <username>${env.MAVEN_USERNAME}</username>
+      <password>${env.MAVEN_PASSWORD}</password>
+    </server>
+  </servers>
+</settings>
+```
+
+The `<id>` must match the one in `distributionManagement`.
+
 ### GitHub Actions
 
 ```yaml
@@ -411,11 +433,11 @@ pipeline {
                 withCredentials([
                     usernamePassword(
                         credentialsId: 'artifact-keeper',
-                        usernameVariable: 'MAVEN_USER',
-                        passwordVariable: 'MAVEN_PASS'
+                        usernameVariable: 'MAVEN_USERNAME',
+                        passwordVariable: 'MAVEN_PASSWORD'
                     )
                 ]) {
-                    sh 'mvn clean deploy'
+                    sh 'mvn clean deploy -s .github/settings.xml'
                 }
             }
         }
@@ -427,10 +449,11 @@ pipeline {
 
 ### Authentication Failures
 
-Verify credentials in `settings.xml` match your Artifact Keeper account:
+Check your credentials by downloading a file you know exists. `401` means they were refused:
 
 ```bash
-curl -u username:password http://localhost:8080/maven
+curl -I -u username:password \
+  http://localhost:8080/maven/releases/com/example/myapp/1.0.0/myapp-1.0.0.pom
 ```
 
 ### Deployment Failures
@@ -476,11 +499,11 @@ curl -X POST http://localhost:8080/api/v1/repositories \
   }'
 ```
 
-Add the remote repository to your `settings.xml` or `pom.xml`:
+Add the remote repository to your `settings.xml` or `pom.xml`. The `<id>` must match a `<server>` in `settings.xml` unless the repository is public:
 
 ```xml
 <repository>
-  <id>artifact-keeper-cache</id>
+  <id>artifact-keeper</id>
   <url>http://localhost:8080/maven/maven-remote/</url>
 </repository>
 ```
@@ -521,5 +544,5 @@ For full details on cache TTL, priority ordering, and monitoring, see the [Remot
 
 ## See Also
 
-- [Security Scanning](/docs/security/scanning) - Automatic vulnerability scanning for Java dependencies
+- [Security Scanning](/docs/security/scanning) - Vulnerability scanning for Java dependencies
 - [Security Policies](/docs/security/policies) - Configure policies to block vulnerable artifacts
