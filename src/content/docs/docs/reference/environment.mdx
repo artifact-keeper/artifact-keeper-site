@@ -32,6 +32,7 @@ The sections below give the setting or API call that does the job, where there i
 | `ENVIRONMENT` | No | behaves as `production` when unset | Runtime environment. The project's Docker Compose file and the Helm chart's default values set it to `development`, so set `production` yourself. `development` turns off the `Secure` flag on auth cookies, even with `AK_ENFORCE_HTTPS=true`, and allows browser requests from localhost and private-network origins. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy). |
 | `DEMO_MODE` | No | `false` | Enable demo mode (read-only) |
 | `AK_EXTERNAL_URL` | No | - | Public base URL (e.g., `https://registry.example.com`). See [Network Security](#network-security) for the full behavior. |
+| `SHUTDOWN_DRAIN_SECS` | No | `0` | Since 1.13.0. Seconds a stopping backend keeps serving after the stop signal (SIGTERM, Ctrl+C or a Windows service stop) before it closes its listeners. `/readyz` answers `503` from the signal on, so a load balancer takes the replica out of rotation while it still serves. `0` closes the listeners at once, as before. Values above `300` are capped. Behind a Kubernetes Service or ingress, 5 to 10 seconds is typical; keep `terminationGracePeriodSeconds` above the drain plus the longest request. See [Health Checks](/docs/monitoring/health-checks/#readyz--readiness-probe). |
 
 ## Database
 
@@ -44,6 +45,12 @@ The sections below give the setting or API call that does the job, where there i
 | `DATABASE_IDLE_TIMEOUT_SECS` | No | `600` | Close connections idle longer than this many seconds (10 minutes) |
 | `DATABASE_MAX_LIFETIME_SECS` | No | `1800` | Recycle connections older than this, even if healthy (30 minutes). Useful behind TCP load balancers with an idle disconnect. |
 | `SKIP_MIGRATIONS` | No | `false` | Skip automatic database migrations on startup. Use when migrations are applied out-of-band (e.g., via a CI job or init container). |
+| `MIGRATIONS_IGNORE_MISSING` | No | `false` | Since 1.13.0. Lets a backend start on a database that a newer release has already migrated, as long as the newer migrations are backward compatible (an "expand"), or are a "contract" whose matching expand this binary already contains. It still refuses to start past a contract whose expand is newer than the binary. Use it during rolling upgrades so a pod of the previous release can restart mid-rollout. Accepts `true`, `1`, `yes` or `on`. |
+| `DATABASE_REQUEST_CONCURRENCY` | No | 4 x `DATABASE_MAX_CONNECTIONS` | Since 1.13.0. While the connection pool is busy, at most this many requests run their handler at once; the rest queue at an admission gate. Nothing is queued or shed while the pool has room, and health, readiness and liveness probes are never gated. `0` turns the gate off. |
+| `DATABASE_REQUEST_ACQUIRE_WAIT_MS` | No | `DATABASE_ACQUIRE_TIMEOUT_SECS` x 1000 | Since 1.13.0. Longest a request queues at the admission gate. A request that would wait longer is answered `503 POOL_EXHAUSTED` at once, with a `Retry-After` header. `0` turns the gate off. |
+| `DATABASE_REQUEST_CREDENTIALED_RESERVE_PERCENT` | No | `25` | Since 1.13.0. Share of the admission slots that only requests presenting a credential (an `Authorization` header, an API key header, the session cookie or a `/t/<token>/` path) may take while the pool is busy, so an anonymous flood cannot shed authenticated clients. `0` turns the reserve off. |
+| `DATABASE_REQUEST_CLIENT_SHARE_PERCENT` | No | `25` | Since 1.13.0. Share of the admission slots one client (by client IP) may hold or wait for while another client is waiting. A client alone on a busy pool is not limited. `0` turns the share off. |
+| `DATABASE_PROBE_CONNECTIONS` | No | `1` | Since 1.13.0. Size of a separate connection pool used by `/health` and `/readyz`, so a saturated request pool does not fail readiness. It counts toward the PostgreSQL connection budget (one more connection per replica by default). `0` makes the probes share the request pool, as before 1.13.0. |
 
 ## Authentication
 
@@ -143,6 +150,10 @@ All storage variables are read by the **backend** process.
 | `STORAGE_PATH` | No | `/var/lib/artifact-keeper/artifacts` | Filesystem storage path |
 | `STORAGE_PATH_FORMAT` | No | `native` | Path layout: `native`, `artifactory` (JFrog-compatible), or `migration` (reads both during migration) |
 | `STORAGE_KEY_SCHEME` | No | `repo-scoped` | Storage key scheme for path-addressed format objects (Maven/sbt) on shared cloud backends (S3/GCS/Azure): `repo-scoped` writes `{format}/{repository_id}/{path}` so keys can never collide across repositories; `flat` keeps the legacy `{format}/{path}` layout. Reads fall back to the flat key, so existing objects stay readable either way. Filesystem storage is unaffected (already isolated per repository). |
+| `STORAGE_DISK_WARN_PERCENT` | No | `95` | Since 1.13.0. Measures the volume under `STORAGE_PATH` with filesystem storage, and the volume under `AK_UPLOAD_STAGING_DIR` when that is set (with any storage backend); the fullest one counts. When it is this full, the backend logs a rate-limited warning and sets the `ak_storage_disk_state` gauge. Nothing is refused. `0` turns the warning off. |
+| `STORAGE_DISK_BLOCK_PERCENT` | No | `0` (off) | Since 1.13.0. Measured on the same volumes as `STORAGE_DISK_WARN_PERCENT`. When the fullest is this full, writes that store new bytes are refused with `403 DISK_THRESHOLD_EXCEEDED` before the body is read. Downloads, deletes, lifecycle and garbage collection keep working. |
+| `STORAGE_DISK_CHECK_INTERVAL_SECS` | No | `5` | Since 1.13.0. How often the volume's usage is measured, in seconds (minimum `1`). Requests read the cached measurement. |
+| `DOWNLOAD_VERIFY_SKIP_CLIENT_VERIFIED` | No | - | Since 1.13.0. Set to `oci` to skip serve-time SHA-256 verification of OCI blob pulls, where the client checks the digest itself. Saves backend CPU on large pulls. Other values are logged and ignored; every other route keeps verifying. |
 
 ## S3 Storage
 
@@ -158,6 +169,8 @@ When `STORAGE_BACKEND=s3`. Read by the **backend** process.
 | `AWS_SECRET_ACCESS_KEY` | No | - | S3 secret access key |
 | `S3_REDIRECT_DOWNLOADS` | No | `false` | Redirect downloads to presigned S3 URLs instead of proxying |
 | `S3_PRESIGN_EXPIRY_SECS` | No | - | Deprecated: use `PRESIGNED_DOWNLOAD_EXPIRY_SECS`. Since 1.13.0 this value is used for downloads when that one is unset; earlier versions ignore it for downloads. |
+| `S3_VIRTUAL_HOSTED_STYLE` | No | `false` | Since 1.13.0. `true` puts the bucket in the hostname (`https://<bucket>.s3.<region>.amazonaws.com/<key>`) for the backend's requests and presigned URLs, so presigned redirects can be allow-listed by host. Default is path-style, except that an Alibaba Cloud OSS endpoint defaults to virtual-hosted style. |
+| `S3_READ_TIMEOUT_SECS` | No | `10` | Since 1.13.0. Read-inactivity timeout for object reads: a read that receives nothing for this long is retried on a new connection. The timer restarts on every byte, so long downloads are not cut. `0` turns it off. |
 | `S3_PRESIGN_ACCESS_KEY_ID` | No | - | Separate credentials for presigned URLs (optional) |
 | `S3_PRESIGN_SECRET_ACCESS_KEY` | No | - | Separate credentials for presigned URLs (optional) |
 | `S3_CA_CERT_PATH` | No | - | PEM file with custom CA certificate(s) for the S3 endpoint |
@@ -233,6 +246,7 @@ Read by the **backend** process.
 | `PEER_PUBLIC_ENDPOINT` | No | `http://localhost:8080` | URL at which other peers reach this instance |
 | `PEER_API_KEY` | No | random | API key for peer-to-peer auth. When unset, a new random key is generated at every start, so set it for stable peer authentication. |
 | `PEER_HEARTBEAT_INTERVAL_SECS` | No | `60` | Heartbeat interval in seconds |
+| `SYNC_TASK_UNREACHABLE_MAX_SECS` | No | `86400` | Since 1.13.0. A sync push that never connects to its peer (connection refused, connect timeout, name resolution failure) no longer uses up one of the task's retries. Instead, a task that has not reached its peer for longer than this many seconds is failed for good on its next attempt (minimum `60`). |
 
 Peers are registered through the API (`POST /api/v1/peers`), not through environment variables.
 
@@ -252,6 +266,9 @@ Memory and time limits are set per plugin, in the plugin's manifest.
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `WEBHOOKS_V2_PRODUCER_ENABLED` | No | `false` | Send webhooks when events happen. **Off by default:** until it is `true` or `1`, configured webhooks receive no events. See [Turn on event delivery](/docs/advanced/webhooks/#turn-on-event-delivery). |
+| `WEBHOOK_DELIVERY_POLL_SECS` | No | `5` | Since 1.13.0. How often the delivery worker looks for retries that have come due when nothing wakes it (minimum `1`). New deliveries are sent as soon as they are queued. Also the shortest endpoint backoff. |
+| `WEBHOOK_ENDPOINT_BACKOFF_MAX_SECS` | No | `300` | Since 1.13.0. Cap on the per-endpoint backoff after an endpoint is unavailable (no response, 3xx, 5xx or most 4xx). `0` leaves only the poll interval, one attempt per poll. For the pre-1.13.0 cadence set `WEBHOOK_DELIVERY_POLL_SECS=30` and this to `0`. |
+| `WEBHOOK_RESPONSE_BODY_MAX_BYTES` | No | `4096` | Since 1.13.0. How many bytes of a receiver's response body are kept with a delivery for troubleshooting. Success depends only on the status code. |
 
 Delivery timeout and retry count are built in: each attempt times out after 30 seconds, and a failed delivery is tried up to 12 times with growing delays. See [Webhooks](/docs/advanced/webhooks/). Webhooks are created through the API or the web UI. To deliver to private addresses, see `WEBHOOK_ALLOW_PRIVATE_IPS` under [Outbound Request / SSRF Controls](#outbound-request--ssrf-controls).
 
@@ -265,6 +282,16 @@ Delivery timeout and retry count are built in: each attempt times out after 30 s
 | `OPENSCAP_PROFILE` | No | `xccdf_org.ssgproject.content_profile_cis_server_l1` | OpenSCAP SCAP profile to evaluate. Before 1.12.0 the default was `xccdf_org.ssgproject.content_profile_standard`. |
 | `SCAN_WORKSPACE_PATH` | No | `/scan-workspace` | Temporary workspace directory for scanning artifacts |
 | `GITHUB_TOKEN` | No | - | GitHub token for downloading advisory databases during scanning |
+| `SCAN_VULN_DB_MAX_AGE_HOURS` | No | - (off) | Since 1.13.0. Marks a scanner's vulnerability database stale, with a warning and the `ak_scanner_vuln_db_stale` gauge, when it is older than this many hours. Unset or `0`: never stale. A stale database only reports; verdicts are unchanged. |
+| `PROXY_SCAN_DB_GRACE_HOURS` | No | `6` | Since 1.13.0. After a vulnerability database update, how long a cached proxy package's previous verdict still decides pulls on `fail_open` and `record_only` repositories while it is re-graded in the background (maximum `72`). `0` re-scans on the next pull, as before. |
+| `PROXY_SCAN_DB_GRACE_HOURS_FAIL_CLOSED` | No | `0` (off) | Since 1.13.0. The same grace window for `fail_closed` repositories (maximum `24`). Off by default. |
+
+Scanning on upload and blocking are not environment settings:
+
+- **Scan on upload** is set per repository with `PUT /api/v1/repositories/{key}/security`. It is off by default.
+- **Blocking** is done by scan policies (`POST /api/v1/security/policies`). A policy refuses the **download** of an artifact that violates it; the upload itself is accepted.
+
+[High-Security Configuration](#high-security-configuration) shows both calls.
 
 Scanning on upload and blocking are not environment settings:
 
@@ -331,6 +358,7 @@ A dedicated limiter protects the login and password-change endpoints against bru
 |----------|----------|---------|-------------|
 | `TOKIO_WORKER_THREADS` | No | one per CPU core | Number of worker threads of the async runtime |
 | `MAX_UPLOAD_SIZE` | No | `10737418240` | Maximum upload size in bytes (10 GB). Set to 0 to disable the limit. |
+| `QUOTA_PRECHECK_BUDGET_MS` | No | `500` | Since 1.13.0. Time budget, in milliseconds, for the quota lookups made before an upload body is read. When it runs out the upload is admitted with a warning, and quotas are still enforced after the body is read. |
 
 :::note[Proxy cache TTL]
 There is no `CACHE_TTL_SECONDS` environment variable. In a **remote/proxy repository cache**, content that can change, such as package indexes and mutable tags, has a default TTL of **300 seconds (5 minutes)**. Content that cannot change, such as a released package file, does not expire. The TTL is configured **per repository** via the repository's `cache-ttl` endpoint, not globally through an environment variable.
@@ -343,6 +371,26 @@ There is no `CACHE_TTL_SECONDS` environment variable. In a **remote/proxy reposi
 | `GC_SCHEDULE` | No | `0 0 * * * *` | Cron schedule for storage garbage collection (6-field: sec min hour day month weekday). Default: hourly. |
 | `BLOB_GC_ENABLED` | No | `false` | Opt in to live blob deletion during the GC pass. When `false` (default) the pass dry-runs and only logs what it would remove. |
 | `LIFECYCLE_CHECK_INTERVAL_SECS` | No | `60` | How often (in seconds) the lifecycle scheduler checks for due policies |
+| `HEALTH_LOG_RETENTION_DAYS` | No | `30` | Since 1.13.0. Health monitor log rows older than this are deleted by an hourly pass. `0` keeps every row. Rows older than 30 days are deleted on the first passes after upgrading; set `0` before upgrading to keep them. |
+| `METRICS_SNAPSHOT_RETENTION_DAYS` | No | `400` | Since 1.13.0. Daily storage and repository metric snapshots older than this are deleted by a daily pass. `0` keeps every snapshot. |
+| `SSO_SESSION_CLEANUP_INTERVAL_SECS` | No | `600` | Since 1.13.0. How often expired SSO login state (from OIDC and SAML logins that were started and never finished) is deleted. `0` turns the pass off. |
+| `SSO_EXCHANGE_CODE_CLEANUP_INTERVAL_SECS` | No | `60` | Since 1.13.0. How often expired, unredeemed SSO exchange codes are deleted. `0` turns the pass off. |
+
+## Remote Repositories
+
+Read by the **backend** process. Since 1.13.0.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `AK_UPSTREAM_CIRCUIT_FAILURES` | No | `5` | Consecutive upstream failures (connect errors, timeouts, `502`, `503`, `504`) after which a Remote stops contacting that upstream host for a while. Each failure must come within `AK_UPSTREAM_CIRCUIT_WINDOW_SECS` of the previous one. |
+| `AK_UPSTREAM_CIRCUIT_WINDOW_SECS` | No | `120` | Longest gap between two failures that still counts them as consecutive |
+| `AK_UPSTREAM_CIRCUIT_OPEN_SECS` | No | `10` | How long the upstream is skipped once the circuit opens, before one request probes it. While it is open, a Remote serves an expired cached copy only within the stale-if-error grace (`PROXY_STALE_IF_ERROR_GRACE_SECS`, `3600` by default), and a virtual repository moves on to its next member unless its `virtual_member_fallback` is `strict`. `0` turns the circuit breaker off and contacts the upstream on every request, as before 1.13.0. |
+| `AK_UPSTREAM_CIRCUIT_MAX_OPEN_SECS` | No | `300` | Each failed probe doubles the open period, up to this cap |
+| `AK_UPSTREAM_CIRCUIT_SLOW_CALL_SECS` | No | `10` | A request that waited this long for response headers before the server gave up counts as a failure. `0` turns this off. |
+| `PROXY_CACHE_CATALOG_SYNC_COMMIT` | No | `false` | `true` makes the catalog write of a proxy cache fill commit synchronously. By default it commits without waiting for the WAL flush, so concurrent cold fills into one Remote do not queue; a database crash or failover can then lose the catalog rows of the last fraction of a second of fills (the cached files stay, and the recatalog sweep below restores the rows). |
+| `PROXY_CACHE_RECATALOG_INTERVAL_SECS` | No | `21600` | How often a background sweep restores missing catalog rows for cached proxy files (6 hours). `0` turns the sweep off. |
+| `PROXY_CACHE_RECATALOG_BUDGET` | No | `100000` | Cache keys the sweep examines per chunk |
+| `PROXY_CACHE_RECATALOG_MIN_AGE_SECS` | No | `600` | The sweep leaves cache entries younger than this alone |
 
 ## Presigned Download Redirects
 
@@ -413,6 +461,8 @@ With `ENVIRONMENT=development`, the default is `http://localhost:3000`, and loca
 | `ALLOW_HTTP_INTEGRATIONS` | No | `false` | Allow HTTP (non-TLS) connections for remote repository proxying, Artifactory migration, and Dependency-Track integration. Required when upstream services use plain HTTP, which is common in air-gapped or development environments. When `false`, all outbound connections to external services enforce HTTPS. |
 | `CUSTOM_CA_CERT_PATH` | No | - | Path to a PEM file containing one or more custom CA certificates. Used for HTTPS connections to internal services (Artifactory, Nexus, remote repositories) and for the SMTP server (unless `SMTP_TLS_CA_CERT` is set) when they use certificates signed by a private CA. Mount the cert file into the container and set this path (e.g., `/etc/ssl/certs/custom-ca.pem`). The file can contain multiple certificates for CA bundles. |
 | `AK_ENFORCE_HTTPS` | No | `false` | Force the `Secure` flag on auth cookies (and treat requests as HTTPS) even when the direct connection is plain HTTP. Set to `true` when terminating TLS at a proxy. Ignored when `ENVIRONMENT=development`. |
+| `AK_TLS_PROVIDER` | No | `aws-lc-rs` | Since 1.13.0. rustls crypto provider for Redis and sigstore/TUF connections. `ring` returns to the pre-1.13.0 provider. See [Post-Quantum Cryptography](/docs/security/post-quantum/#turning-it-off). |
+| `AK_TLS_PQ` | No | `on` | Since 1.13.0. Under `aws-lc-rs`, `on` offers hybrid post-quantum key exchange (X25519MLKEM768) first; `off` offers classical groups only. Ignored under `ring`. |
 | `AK_EXTERNAL_URL` | No | - | The trusted public base URL of the deployment (e.g., `https://registry.example.com`). Used to build absolute callback/ACS URLs (SAML, OIDC) instead of trusting request headers, which closes a host-header spoofing vector. |
 | `AK_GUEST_ACCESS_ENABLED` | No | `true` | Allow unauthenticated read of public repositories. Set to `false` (or `0`) to require authentication for all access. |
 
