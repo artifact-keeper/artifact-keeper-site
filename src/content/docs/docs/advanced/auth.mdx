@@ -11,7 +11,7 @@ Artifact Keeper provides comprehensive authentication and authorization features
 
 Artifact Keeper uses JSON Web Tokens (JWT) for stateless authentication:
 
-- **Access tokens**: Short-lived tokens (default 15 minutes) for API requests
+- **Access tokens**: Short-lived tokens (default 30 minutes) for API requests
 - **Refresh tokens**: Long-lived tokens (default 7 days) to obtain new access tokens
 - Tokens are signed with HS256 using the `JWT_SECRET` environment variable
 
@@ -27,7 +27,7 @@ curl -X POST https://registry.example.com/api/v1/auth/login \
 {
   "access_token": "eyJhbGc...",
   "refresh_token": "eyJhbGc...",
-  "expires_in": 900
+  "expires_in": 1800
 }
 
 # Use access token in subsequent requests
@@ -43,6 +43,21 @@ curl -X POST https://registry.example.com/api/v1/auth/refresh \
   -H "Content-Type: application/json" \
   -d '{"refresh_token": "eyJhbGc..."}'
 ```
+
+#### Signing Out
+
+```bash
+# End this session: its refresh token and its access token stop working
+curl -X POST https://registry.example.com/api/v1/auth/logout \
+  -H "Authorization: Bearer eyJhbGc..." \
+  -H "Content-Type: application/json" -d '{}'
+```
+
+Logout ends only the session that presents the token; the user's other logins keep working. The refresh token can also be sent in the body (`{"refresh_token": "..."}`), and the web UI's session cookies are cleared.
+
+From 1.12.0 the session's access token is refused after logout too, not only its refresh token. Refresh-token replay detection (a used refresh token presented again) ends the session's access tokens the same way. The replica that handled the logout refuses the access token at once; other replicas refuse it within `SESSION_REVOCATION_CACHE_TTL_SECS` seconds (default 5, see [Environment Variables](/docs/reference/environment#authentication)). Before 1.12.0 a signed-out access token stayed valid until it expired.
+
+A password change, an admin password reset and deactivation end every session of the user. API tokens are not sessions and are not affected by logout; revoke them explicitly.
 
 ### API Tokens
 
@@ -126,9 +141,11 @@ curl -X POST https://registry.example.com/api/v1/permissions \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "repo-123",
-    "user_id": "user-456",
-    "permissions": ["read", "write"]
+    "principal_type": "user",
+    "principal_id": "<user-uuid>",
+    "target_type": "repository",
+    "target_id": "<repository-uuid>",
+    "actions": ["read", "write"]
   }'
 
 # Grant group permissions
@@ -136,11 +153,36 @@ curl -X POST https://registry.example.com/api/v1/permissions \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "repo-123",
-    "group_id": "group-789",
-    "permissions": ["read"]
+    "principal_type": "group",
+    "principal_id": "<group-uuid>",
+    "target_type": "repository",
+    "target_id": "<repository-uuid>",
+    "actions": ["read"]
   }'
 ```
+
+### Virtual Repositories
+
+A grant on a virtual repository does not grant its members. Each member is a separate repository with its own permissions, and it is checked against the caller exactly as a direct read of that member would be. **To read through a virtual, the principal needs read on each private member it should see.** Public and internal members need no grant for a signed-in user. If every member is private, a grant on the virtual alone yields an empty channel. If the virtual itself is private, the grant on it is still needed, because it is what lets the caller reach the virtual's URL.
+
+```bash
+# Let group "developers" resolve through the Maven virtual "maven-all",
+# whose members are "maven-internal" (local) and "maven-central" (remote).
+# All three are private, so the group needs read on the virtual AND on
+# every member it should see.
+for repo in maven-all maven-internal maven-central; do
+  REPO_ID=$(curl -s -H "Authorization: Bearer $ACCESS_TOKEN" \
+    "https://registry.example.com/api/v1/repositories/$repo" | jq -r .id)
+  curl -s -X POST https://registry.example.com/api/v1/permissions \
+    -H "Authorization: Bearer $ACCESS_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d "{\"principal_type\": \"group\", \"principal_id\": \"$GROUP_ID\",
+         \"target_type\": \"repository\", \"target_id\": \"$REPO_ID\",
+         \"actions\": [\"read\"]}"
+done
+```
+
+With `read` on `maven-all` only, and every member private, every artifact requested through `/maven/maven-all/...` answers 404. Since v1.11.2, `GET /api/v1/repositories/maven-all/members` and `/artifacts` add an `X-AK-Virtual-Members-Notice` header explaining why the result is empty. To narrow a virtual for one audience, grant that audience only the members it should see. To cover the virtual and all of its members with one rule, put them in one [project](/docs/advanced/projects) and grant the group on the project.
 
 ## Groups
 
@@ -216,8 +258,8 @@ Support for OpenID Connect (OIDC) enables SSO with providers like:
 OIDC_ISSUER=https://accounts.google.com
 OIDC_CLIENT_ID=your-client-id.apps.googleusercontent.com
 OIDC_CLIENT_SECRET=your-client-secret
-OIDC_REDIRECT_URI=https://registry.example.com/api/v1/auth/oidc/callback
-OIDC_SCOPES=openid,email,profile
+OIDC_REDIRECT_URI=https://registry.example.com/api/v1/auth/sso/oidc/callback
+OIDC_SCOPES=openid email profile
 ```
 
 ### Authorization Code Flow
@@ -237,7 +279,7 @@ Map OIDC claims to user attributes:
 ```bash
 OIDC_USERNAME_CLAIM=preferred_username
 OIDC_EMAIL_CLAIM=email
-OIDC_NAME_CLAIM=name
+OIDC_DISPLAY_NAME_CLAIM=name  # Since 1.13.0
 OIDC_GROUPS_CLAIM=groups
 ```
 
@@ -279,17 +321,7 @@ curl -X POST https://registry.example.com/api/v1/admin/sso/saml \
   }'
 ```
 
-Or configure via environment variables:
-
-```bash
-SAML_IDP_SSO_URL=https://yourcompany.okta.com/app/artifact-keeper/sso/saml
-SAML_IDP_ISSUER=https://www.okta.com/exk1234567890
-SAML_IDP_CERTIFICATE="-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----"
-SAML_SP_ENTITY_ID=artifact-keeper
-SAML_ACS_URL=https://registry.example.com/auth/saml/acs
-SAML_SIGN_REQUESTS=false
-SAML_REQUIRE_SIGNED_ASSERTIONS=true
-```
+SAML cannot be configured through environment variables: `SAML_*` variables have no effect.
 
 ### SAML Login Flow
 
@@ -302,27 +334,22 @@ SAML_REQUIRE_SIGNED_ASSERTIONS=true
 
 ### Attribute Mapping
 
-Map SAML assertion attributes to user fields:
+The provider's `attribute_mapping` maps SAML assertion attributes to user fields. These are the defaults:
 
-```bash
-SAML_USERNAME_ATTR=NameID          # Or a custom attribute name
-SAML_EMAIL_ATTR=email
-SAML_DISPLAY_NAME_ATTR=displayName
-SAML_GROUPS_ATTR=groups
-```
+| Key | Default attribute |
+|-----|-------------------|
+| `username` | `NameID` |
+| `email` | `email` |
+| `display_name` | `displayName` |
+| `groups` | `groups` |
 
-### Group-to-Role Mapping
+### Admin Group
 
-Map IdP groups to Artifact Keeper roles:
-
-```bash
-SAML_ADMIN_GROUP=ArtifactKeeper-Admins    # Members get admin role
-SAML_GROUP_ROLE_MAP="Developers:developer;QA:viewer"
-```
+Set `admin_group` on the provider to the IdP group whose members get the admin role, for example `"admin_group": "ArtifactKeeper-Admins"`. There is no mapping from other IdP groups to roles.
 
 ### Group-to-Group Membership Mapping
 
-Separately from the role mapping above, a SAML provider can reflect its assertion `groups` attribute values as membership in local Artifact Keeper groups, rather than (or in addition to) mapping them to a role. This is opt-in per provider via `map_groups_to_groups` on the SAML provider config (`POST`/`PUT /api/v1/admin/sso/saml`), and defaults to `false` so existing providers keep their pre-existing behavior (groups only feed `SAML_ADMIN_GROUP`/`SAML_GROUP_ROLE_MAP`) on upgrade.
+Separately from the admin group above, a SAML provider can reflect its assertion `groups` attribute values as membership in local Artifact Keeper groups, rather than (or in addition to) granting the admin role. This is opt-in per provider via `map_groups_to_groups` on the SAML provider config (`POST`/`PUT /api/v1/admin/sso/saml`), and defaults to `false` so existing providers keep their pre-existing behavior (groups are only compared with `admin_group`) on upgrade.
 
 When enabled, groups named by the assertion are auto-created (tagged with `external_source = "saml"` and the provider id) and membership rows are kept in sync on every login: memberships are upserted for groups the assertion lists and pruned for groups it no longer lists, scoped to that provider so SAML-managed, OIDC-managed, and operator-managed groups never interfere with each other.
 
@@ -446,16 +473,17 @@ JWT_SECRET=your-generated-secret
 Configure appropriate token lifetimes:
 
 ```bash
-JWT_ACCESS_TOKEN_EXPIRY=900      # 15 minutes
-JWT_REFRESH_TOKEN_EXPIRY=604800  # 7 days
+JWT_ACCESS_TOKEN_EXPIRY_MINUTES=15  # Default: 30
+JWT_REFRESH_TOKEN_EXPIRY_DAYS=7     # Default: 7
 ```
 
 ### HTTPS Only
 
-Always use HTTPS in production:
+Always use HTTPS in production. Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy); the backend does not refuse plain HTTP. Mark auth cookies as `Secure` even when the proxy connects to the backend over HTTP. This needs `ENVIRONMENT=production`: the Docker Compose file and the Helm chart default to `development`, where `AK_ENFORCE_HTTPS` has no effect.
 
 ```bash
-REQUIRE_HTTPS=true
+ENVIRONMENT=production
+AK_ENFORCE_HTTPS=true
 ```
 
 ### Rate Limiting
@@ -463,17 +491,16 @@ REQUIRE_HTTPS=true
 Protect against brute force attacks:
 
 ```bash
-RATE_LIMIT_LOGIN=5       # Max 5 login attempts
-RATE_LIMIT_WINDOW=300    # Per 5 minutes
+RATE_LIMIT_LOGIN_PER_WINDOW=5      # Max 5 login attempts (default: 10)
+RATE_LIMIT_LOGIN_WINDOW_SECS=300   # Per 5 minutes (default: 900)
 ```
 
 ### Audit Logging
 
-Enable comprehensive audit logs:
+Audit events are always recorded in the database. To also write each one to stdout as a JSON line, for example for a SIEM:
 
 ```bash
-AUDIT_LOG_ENABLED=true
-AUDIT_LOG_PATH=/var/log/artifact-keeper/audit.log
+AUDIT_STREAM=stdout
 ```
 
 ## Troubleshooting

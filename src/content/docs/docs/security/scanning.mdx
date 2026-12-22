@@ -35,19 +35,9 @@ The default scanner (Trivy) pulls vulnerability data from [osv.dev](https://osv.
 
 When new CVEs are disclosed, Artifact Keeper can re-scan existing artifacts:
 
-1. **Scheduled rescans**: Configure periodic rescans in `SCAN_RESCAN_INTERVAL` (e.g., `24h`)
-2. **On-demand rescans**: Trigger via API or UI when a new critical CVE is announced
+1. **On-demand rescans**: Trigger via API or UI when a new critical CVE is announced
+2. **Rescans after a vulnerability database update** (since 1.12.0): Off by default. Set `SCAN_QUEUE_ENABLED=true` and `SCAN_RESCAN_MAX_PER_DAY` to the most distinct files to rescan per day
 3. **CVE timeline tracking**: The scan results show when the CVE was first published vs. when the artifact was uploaded
-
-```yaml
-# Enable scheduled rescans
-scanning:
-  rescan:
-    enabled: true
-    interval: "24h"        # Rescan all artifacts daily
-    max_artifact_age: "90d" # Only rescan artifacts from last 90 days
-    priority: "low"        # Background priority
-```
 
 ### Checking CVE Freshness
 
@@ -125,14 +115,15 @@ TRIVY_ADAPTER_URL=http://trivy:8090
 # Legacy Trivy server URL. Only consulted when TRIVY_ADAPTER_URL is unset;
 # makes the filesystem/incus scanners spawn a bundled local trivy CLI.
 TRIVY_URL=http://trivy:8080
+```
 
-# Optional: Trivy authentication
-TRIVY_TOKEN=your-trivy-token
+Scan on upload is set per repository, not by an environment variable:
 
-# Optional: Scanner configuration
-SCAN_ON_UPLOAD=true
-SCAN_TIMEOUT=300
-SCAN_CACHE_TTL=3600
+```bash
+curl -X PUT https://registry.example.com/api/v1/repositories/my-repo/security \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"scan_enabled": true, "scan_on_upload": true}'
 ```
 
 #### Scanner-adapter routing (hardened image)
@@ -561,8 +552,7 @@ GET /api/v1/security/scans/{scan_id}/logs
 Enable debug logging:
 
 ```bash
-SCAN_LOG_LEVEL=debug
-SCAN_TRACE=true
+RUST_LOG=info,artifact_keeper_backend=debug
 ```
 
 Monitor scanner resources:
