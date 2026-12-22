@@ -3,6 +3,8 @@ title: "Quickstart Installer"
 description: "One-command setup for Artifact Keeper using the automated installer script"
 ---
 
+import { formats } from '../../../../data/formats';
+
 The quickstart installer detects your container runtime, generates secure credentials, downloads the compose file, and starts the full stack with a single command.
 
 ## Usage
@@ -45,7 +47,7 @@ The installer brings up the full stack:
 
 | Service | Description |
 |---------|-------------|
-| **Backend** | Rust API server with 39 native format handlers |
+| **Backend** | Rust API server that supports {formats.length} package formats |
 | **Web UI** | Next.js frontend |
 | **Caddy** | Reverse proxy (HTTP, and HTTPS with a certificate from its own local CA, which browsers do not trust) |
 | **PostgreSQL 18** | Metadata storage |

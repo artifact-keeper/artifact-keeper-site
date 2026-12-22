@@ -1,11 +1,13 @@
 ---
 title: "Package Formats"
-description: "All 40 built-in package formats, and 19 aliases, supported by Artifact Keeper"
+description: "Every built-in package format and alias that Artifact Keeper supports"
 ---
+
+import { formats, clientFormats, clientAliases } from '../../../data/formats';
 
 # Package Formats
 
-Artifact Keeper supports **40 package formats, plus 19 aliases,** out of the box. Every format is included at no extra cost — no feature gates, no tier restrictions. 33 of them work with the usual client for that format. Incus / LXC and Chef have their own endpoints, but their usual clients cannot use them as a remote, so you use `curl`. The other five (Vagrant, OPKG, P2, ML Model and Generic) store files that you upload and download over HTTP.
+Artifact Keeper supports **{formats.length} package formats, plus {clientAliases} aliases,** out of the box. Every format is included at no extra cost — no feature gates, no tier restrictions. {clientFormats.length} of them work with the usual client for that format. Incus / LXC and Chef have their own endpoints, but their usual clients cannot use them as a remote, so you use `curl`. The other five (Vagrant, OPKG, P2, ML Model and Generic) store files that you upload and download over HTTP.
 
 This page is a quick reference index. Click through to the detailed guide pages for configuration examples, native client setup, and best practices.
 
@@ -13,7 +15,7 @@ This page is a quick reference index. Click through to the detailed guide pages 
 
 ## Complete Format Reference
 
-**40 formats**, plus **19 aliases** for other clients and labels that share a format's handler. The key is the value of `format` when you create a repository. Custom formats can be added at any time via [WASM plugins](/docs/advanced/plugins/).
+**{formats.length} formats**, plus **{clientAliases} aliases** for other clients and labels that share a format's handler. The key is the value of `format` when you create a repository. Custom formats can be added at any time via [WASM plugins](/docs/advanced/plugins/).
 
 | # | Format | Key | Category | Native Clients |
 |---|--------|-----|----------|----------------|
