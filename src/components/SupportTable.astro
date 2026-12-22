@@ -1,0 +1,33 @@
+---
+// Supported release lines, derived from `supportedLines` (src/data/support.ts) and the release
+// list in src/data/upgrade-snapshot.json (refreshed at build time by scripts/build-upgrade-data.mjs).
+// Used by the support policy page and /should-i-upgrade/.
+import snapshot from '../data/upgrade-snapshot.json';
+import { helmChart, supportedLines, webUi } from '../data/support';
+import { supportRows, type Snapshot } from '../lib/upgrade-advice';
+
+interface Props {
+  /** "docs" renders a plain table for Starlight; "landing" uses the landing-page table style. */
+  variant?: 'docs' | 'landing';
+  /** Include the `main` (development) row. */
+  main?: boolean;
+}
+const { variant = 'docs', main = variant === 'docs' } = Astro.props;
+const { rows, unsupported } = supportRows(snapshot as Snapshot, { supportedLines, webUi, helmChart });
+---
+<table class:list={[{ 'cmp-tbl up-tbl': variant === 'landing' }]}>
+  <thead>
+    <tr><th scope="col">Version</th><th scope="col">Latest patch</th><th scope="col">Supported</th></tr>
+  </thead>
+  <tbody>
+    {main && <tr><th scope="row"><code>main</code> (development)</th><td data-col="Latest patch">-</td><td data-col="Supported">Yes</td></tr>}
+    {rows.map((r) => (
+      <tr>
+        <th scope="row">{r.line}{r.newest && ' (latest release)'}</th>
+        <td data-col="Latest patch">{r.latest}</td>
+        <td data-col="Supported">{r.support}</td>
+      </tr>
+    ))}
+    {unsupported && <tr><th scope="row">{unsupported}</th><td data-col="Latest patch">-</td><td data-col="Supported">No</td></tr>}
+  </tbody>
+</table>

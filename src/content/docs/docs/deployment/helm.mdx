@@ -26,27 +26,59 @@ Deploy Artifact Keeper on Kubernetes using the official Helm chart. The chart in
 ### 1. Add the chart
 
 ```bash
-git clone https://github.com/artifact-keeper/artifact-keeper-iac.git
-cd artifact-keeper-iac
+helm repo add artifact-keeper https://artifact-keeper.github.io/artifact-keeper-iac/
+helm repo update
 ```
 
 ### 2. Install with default values (dev)
 
 ```bash
-helm install ak helm/ \
+helm install ak artifact-keeper/artifact-keeper \
   --namespace artifact-keeper \
   --create-namespace
 ```
 
+The chart generates the JWT secret and the PostgreSQL password and keeps them across upgrades.
+
+:::note[Chart version]
+This needs chart 1.9.53 or later, the first release with [artifact-keeper-iac#417](https://github.com/artifact-keeper/artifact-keeper-iac/pull/417). Older charts fail with `secrets.jwtSecret is required` until you add `--set secrets.jwtSecret=$(openssl rand -base64 48) --set postgres.auth.password=$(openssl rand -hex 16)`.
+:::
+
+:::note[Chart version and application version]
+Chart 1.9.54, the current chart, still deploys backend 1.11.10, web UI 1.11.2 and scanner adapter 1.5.2 by default (`appVersion` 1.11.10); a chart release for 1.13.0 is in progress. To run the current release with it, set `--set backend.image.tag=1.13.0 --set web.image.tag=1.12.1 --set scannerAdapter.image.tag=1.7.3`. Backend 1.12 and later need web UI 1.12.0 or later, so change the tags together. Read the [1.13.0 upgrade notes](/docs/release-notes/v1-13-0/) first, and coming from 1.11.x the [1.12.x upgrade notes](/docs/release-notes/v1-12-0/) too.
+:::
+
+:::caution[Argo CD and helm template]
+These tools render without access to the cluster, so each render generates new values, and a new PostgreSQL password stops matching the existing database. Set `secrets.jwtSecret` and `postgres.auth.password`, or use `secrets.existingSecret`. See [Generated credentials](https://github.com/artifact-keeper/artifact-keeper-iac/tree/main/charts/artifact-keeper#generated-credentials) in the chart README.
+:::
+
 ### 3. Install with production values
 
+The overlay files live in the chart's repository. `values-production.yaml` takes its secrets from the [External Secrets Operator](https://external-secrets.io/) and its `DATABASE_URL` from an existing Secret, so before you install, set up a `ClusterSecretStore` named `aws-secrets-manager` with the entries listed under `externalSecrets.secrets` in that file, and create the `artifact-keeper-rds` Secret. Flags such as `secrets.jwtSecret` are ignored with this setup.
+
 ```bash
-helm install ak helm/ \
-  -f helm/values-production.yaml \
+git clone https://github.com/artifact-keeper/artifact-keeper-iac.git
+cd artifact-keeper-iac
+
+helm install ak charts/artifact-keeper/ \
+  -f charts/artifact-keeper/values-production.yaml \
   --namespace artifact-keeper \
   --create-namespace \
   --set ingress.host=registry.example.com \
-  --set secrets.jwtSecret=$(openssl rand -base64 64) \
+  --set externalDatabase.host=your-rds-endpoint.amazonaws.com
+```
+
+To pass the secrets directly instead, turn both off:
+
+```bash
+helm install ak charts/artifact-keeper/ \
+  -f charts/artifact-keeper/values-production.yaml \
+  --namespace artifact-keeper \
+  --create-namespace \
+  --set ingress.host=registry.example.com \
+  --set externalSecrets.enabled=false \
+  --set externalDatabase.existingSecret= \
+  --set secrets.jwtSecret=$(openssl rand -base64 48) \
   --set externalDatabase.host=your-rds-endpoint.amazonaws.com \
   --set externalDatabase.password=your-db-password
 ```
@@ -139,8 +171,6 @@ Search is handled by a top-level `opensearch:` values block. The chart ships an 
 | `opensearch.auth.username` | Admin username | `admin` |
 | `opensearch.auth.existingSecret` | Use existing K8s secret for the admin password | `""` |
 
-The chart change that introduces this top-level block is landing in a companion PR to `artifact-keeper-iac`. Until that chart version is released, stick with the previous values schema.
-
 ### Ingress
 
 | Parameter | Description | Default |
@@ -175,21 +205,24 @@ Artifact Keeper 1.2 replaces Meilisearch with OpenSearch as the search backend. 
 
 ## Using Docker Hub Instead of ghcr.io
 
-To pull images from Docker Hub instead of the default ghcr.io:
+To pull the backend and web images from Docker Hub instead of the default ghcr.io:
 
 ```bash
-helm install artifact-keeper ./helm \
-  --set global.imageRegistry=docker.io/artifactkeeper \
+helm install artifact-keeper artifact-keeper/artifact-keeper \
+  --set backend.image.registry=docker.io \
   --set backend.image.repository=artifactkeeper/backend \
+  --set web.image.registry=docker.io \
   --set web.image.repository=artifactkeeper/web
 ```
+
+The scanner adapter and Trivy images are published only on ghcr.io, so they stay there. Don't use `global.imageRegistry` for this: it would point them at Docker Hub paths that don't exist.
 
 ## Upgrading
 
 ```bash
 # Upgrade with new values
-helm upgrade ak helm/ \
-  -f helm/values-production.yaml \
+helm upgrade ak charts/artifact-keeper/ \
+  -f charts/artifact-keeper/values-production.yaml \
   --namespace artifact-keeper
 
 # Check rollout status
