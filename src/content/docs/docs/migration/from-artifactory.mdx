@@ -284,7 +284,9 @@ The dates set the window. `"job_type": "incremental"` without them migrates ever
 | 1 | `2026-11-01T00:00:00Z` | `2026-11-08T00:00:00Z` |
 | 2 | `2026-11-07T23:00:00Z` | `2026-11-15T00:00:00Z` |
 
-With `conflict_resolution` set to `skip` (the default), an artifact in the overlap that already exists with a matching checksum is counted as skipped and not downloaded again.
+Start each run after its `date_to` has passed. Before you move on to the next window, check the backend log for `Failed to process repository`: the job can still end as `completed` when a repository could not be listed.
+
+With `conflict_resolution` set to `skip` (the default), an artifact in the overlap that already exists with a matching checksum is counted as skipped and not downloaded again. If the checksum differs, the existing artifact is replaced with the source copy.
 
 ### Resume Failed Migrations
 

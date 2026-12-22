@@ -205,15 +205,15 @@ A resumed job lists the source again and skips the artifacts it already migrated
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `include_repos` | all hosted | List of repository names to migrate |
+| `include_repos` | all repositories | List of repository names to migrate. Without it, proxy and group repositories are included too |
 | `conflict_resolution` | `skip` | What to do when an artifact already exists: `skip` or `overwrite`. See below |
 | `concurrent_transfers` | 4 | Accepted but has no effect: a job migrates one artifact at a time |
-| `throttle_delay_ms` | 100 | Delay between requests to avoid overloading Nexus |
+| `throttle_delay_ms` | 100 | Pause between artifacts, in milliseconds |
 | `verify_checksums` | true | Verify SHA-256 and SHA-1 after transfer, when Nexus reports them |
 | `date_from` | none | Migrate only artifacts modified after this time (exclusive). See [Migrate a Date Window](#migrate-a-date-window) |
 | `date_to` | none | Migrate only artifacts modified before this time (exclusive) |
 
-`skip` leaves an existing artifact alone when its checksum matches the source, and migrates it again when it differs. `overwrite` always migrates it again. The API also accepts `rename`, but it behaves like `overwrite` and does not keep both copies. Any other value, including `fail`, is treated as `skip` without an error.
+`skip` leaves an existing artifact alone when its checksum matches the source, or when the source reports no checksum. When the checksum differs, `skip` replaces the existing artifact with the source copy. `overwrite` always replaces it. The API also accepts `rename`, but it behaves like `overwrite` and does not keep both copies. Any other value, including `fail`, is treated as `skip` without an error.
 
 For large Nexus instances, you may want to decrease `throttle_delay_ms`, but be mindful of Nexus server load.
 
@@ -268,7 +268,9 @@ The dates set the window. `"job_type": "incremental"` without them migrates ever
 | 1 | `2026-11-01T00:00:00Z` | `2026-11-08T00:00:00Z` |
 | 2 | `2026-11-07T23:00:00Z` | `2026-11-15T00:00:00Z` |
 
-With `conflict_resolution` set to `skip` (the default), an artifact in the overlap that already exists with a matching checksum is counted as skipped and not downloaded again.
+Start each run after its `date_to` has passed. Before you move on to the next window, check the backend log for `Failed to process repository`: the job can still end as `completed` when a repository could not be listed.
+
+With `conflict_resolution` set to `skip` (the default), an artifact in the overlap that already exists with a matching checksum is counted as skipped and not downloaded again. If the checksum differs, the existing artifact is replaced with the source copy.
 
 An artifact for which Nexus reports no last-modified time is always included.
 
