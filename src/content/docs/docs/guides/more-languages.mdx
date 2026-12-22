@@ -242,7 +242,7 @@ Configure your `Podfile` to use Artifact Keeper as a source:
 
 ```ruby
 source 'https://artifact-keeper.example.com/cocoapods/my-repo'
-source 'https://cdn.cocoapods.org/'  # Fallback to public CocoaPods
+source 'https://cdn.cocoapods.org/'  # Public pods. Keep this after your own source.
 
 platform :ios, '14.0'
 
@@ -316,6 +316,10 @@ options(repos = c(
 ))
 ```
 
+:::caution[Repository order is not a priority]
+R installs the highest version that any listed repository has. If CRAN has a package with the name of your internal one, R can install the CRAN package. Install internal packages with `repos` set to your repository only, after their CRAN dependencies are installed.
+:::
+
 For a private repository, put credentials in the URL, or in a netrc file that the `netrc` option names:
 
 ```r
@@ -342,10 +346,6 @@ curl --fail-with-body -X PUT \
 Install packages from your repository:
 
 ```r
-# Install from configured repository
-install.packages("mypackage")
-
-# Install from specific repository
 install.packages("mypackage", repos = "https://artifact-keeper.example.com/cran/my-repo")
 ```
 
@@ -375,13 +375,18 @@ resolvers ++= Seq(
   Resolver.url(
     "Artifact Keeper",
     url("https://artifact-keeper.example.com/ivy/my-repo")
-  )(Resolver.ivyStylePatterns),
-  Resolver.defaultLocal
+  )(Resolver.ivyStylePatterns)
 )
 
 libraryDependencies ++= Seq(
   "com.example" %% "my-library" % "1.0.0"
 )
+```
+
+sbt also searches Maven Central, after these resolvers. To turn it off, add:
+
+```scala
+externalResolvers := Resolver.combineDefaultResolvers(resolvers.value.toVector, mavenCentral = false)
 ```
 
 For a private repository, and to publish, configure credentials in `~/.sbt/1.0/credentials.sbt`:
@@ -449,10 +454,10 @@ Configure Conda channels in `.condarc` or via command line:
 channels:
   - https://artifact-keeper.example.com/conda/my-repo
   - conda-forge
-  - defaults
-
-channel_alias: https://artifact-keeper.example.com/conda
+channel_priority: strict
 ```
+
+Keep your repository first and the priority `strict`. With the default, `flexible`, conda can take a package from a lower channel when yours has no version that fits.
 
 Or configure per-environment:
 
@@ -518,6 +523,10 @@ Pub, Swift, CRAN, SBT, and Conda support remote and virtual repositories. Two fo
 
 - **Hex**: remote repositories work as a mirror. `mix` cannot use a virtual Hex repository.
 - **CocoaPods**: use hosted repositories only. A remote or virtual repository answers `404` to the CDN requests that `pod install` makes.
+
+:::caution[CRAN: keep private packages away from a public upstream]
+A virtual CRAN repository lists the versions of a package from every member, and R installs the highest. If a member proxies CRAN, a public package with the name of a private one and a higher version can be installed instead of yours. Keep private packages in a hosted repository that is not a member of that virtual repository, and install them with `repos` set to it.
+:::
 
 ### Common Upstream URLs
 

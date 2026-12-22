@@ -186,6 +186,8 @@ password = your-password
 twine upload --repository artifact-keeper dist/*
 ```
 
+**Always name the repository.** Without `--repository` or `--repository-url`, twine uploads to PyPI.
+
 Or specify repository URL directly:
 
 ```bash
@@ -271,6 +273,17 @@ poetry config http-basic.artifact-keeper username password
 
 The first command sets the upload URL. The credentials are used for uploads and for a [source](#pyprojecttoml-configuration) with the same name.
 
+### pyproject.toml Configuration
+
+```toml
+[[tool.poetry.source]]
+name = "artifact-keeper"
+url = "http://localhost:8080/pypi/python/simple/"
+priority = "primary"
+```
+
+A primary source turns off PyPI as an implicit source. `python` is a [virtual repository](#virtual-repository) with your packages and a PyPI cache. Do not add `pypi` as a `supplemental` source: Poetry then takes an internal package from PyPI when your repository has no matching version.
+
 ### Install with Poetry
 
 ```bash
@@ -281,19 +294,6 @@ poetry add my-package --source artifact-keeper
 
 ```bash
 poetry publish --repository artifact-keeper
-```
-
-### pyproject.toml Configuration
-
-```toml
-[[tool.poetry.source]]
-name = "artifact-keeper"
-url = "http://localhost:8080/pypi/my-repo/simple/"
-priority = "primary"
-
-[[tool.poetry.source]]
-name = "pypi"
-priority = "supplemental"
 ```
 
 ## PDM Support
@@ -459,7 +459,7 @@ Upload both for maximum compatibility:
 python -m build
 
 # Upload both
-twine upload dist/*
+twine upload --repository artifact-keeper dist/*
 ```
 
 ### Platform-Specific Wheels
@@ -510,7 +510,7 @@ twine check dist/*
 Enable verbose output:
 
 ```bash
-twine upload --verbose dist/*
+twine upload --repository artifact-keeper --verbose dist/*
 ```
 
 ### Installation Issues

@@ -415,7 +415,7 @@ Use Artifact Keeper for private packages while keeping Packagist for public pack
 }
 ```
 
-Packagist stays enabled unless you disable it. Composer looks in your repository first, and a package found there is not looked up on Packagist.
+Packagist stays enabled unless you disable it. Composer looks in your repository first, and a package found there is not looked up on Packagist. A package that your repository does not have, for example because of a typing error or because it is not published yet, is looked up on Packagist. To prevent that, use a [virtual repository](#virtual-repository) and set `"packagist.org": false`.
 
 ## CI/CD Examples
 
@@ -805,6 +805,9 @@ Configure Composer to use the cache in `composer.json`:
     {
       "type": "composer",
       "url": "http://localhost:8080/composer/composer-remote/"
+    },
+    {
+      "packagist.org": false
     }
   ]
 }

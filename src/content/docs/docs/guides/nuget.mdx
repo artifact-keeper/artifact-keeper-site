@@ -43,10 +43,23 @@ Create or edit `nuget.config` in your project root or globally:
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>
   <packageSources>
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
     <add key="ArtifactKeeper" value="http://localhost:8080/nuget/default/v3/index.json" allowInsecureConnections="true" />
   </packageSources>
+  <packageSourceMapping>
+    <clear />
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+    <packageSource key="ArtifactKeeper">
+      <package pattern="MyCompany.*" />
+    </packageSource>
+  </packageSourceMapping>
 </configuration>
 ```
+
+Replace `MyCompany.*` with the ID prefix of your internal packages, and keep the mapping. NuGet has no source priority: without a mapping it can take `MyCompany.*` packages from nuget.org if someone publishes that name there. `<clear />` drops what is inherited from your user-level file.
 
 **User-level** (`%AppData%\NuGet\NuGet.Config` on Windows, `~/.nuget/NuGet/NuGet.Config` on Linux/macOS):
 
@@ -57,6 +70,14 @@ Create or edit `nuget.config` in your project root or globally:
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" protocolVersion="3" />
     <add key="ArtifactKeeper" value="http://localhost:8080/nuget/default/v3/index.json" allowInsecureConnections="true" />
   </packageSources>
+  <packageSourceMapping>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+    <packageSource key="ArtifactKeeper">
+      <package pattern="MyCompany.*" />
+    </packageSource>
+  </packageSourceMapping>
 </configuration>
 ```
 
@@ -74,6 +95,8 @@ For production:
 ```bash
 dotnet nuget add source https://registry.example.com/nuget/default/v3/index.json --name ArtifactKeeper
 ```
+
+This keeps nuget.org as a second source. Add a [package source mapping](#package-source-mapping) for your internal package names.
 
 List configured sources:
 
@@ -101,21 +124,15 @@ New repositories are private, so the source needs a username and password to res
 
 ### Credentials in nuget.config
 
-Add an API token, or your account password, to `nuget.config`. With a token, the username can be any non-empty value:
+Add an API token, or your account password, to `nuget.config`. With a token, the username can be any non-empty value. Add this block to the `nuget.config` shown above:
 
 ```xml
-<?xml version="1.0" encoding="utf-8"?>
-<configuration>
-  <packageSources>
-    <add key="ArtifactKeeper" value="http://localhost:8080/nuget/default/v3/index.json" allowInsecureConnections="true" />
-  </packageSources>
-  <packageSourceCredentials>
-    <ArtifactKeeper>
-      <add key="Username" value="your-username" />
-      <add key="ClearTextPassword" value="your-api-token" />
-    </ArtifactKeeper>
-  </packageSourceCredentials>
-</configuration>
+<packageSourceCredentials>
+  <ArtifactKeeper>
+    <add key="Username" value="your-username" />
+    <add key="ClearTextPassword" value="your-api-token" />
+  </ArtifactKeeper>
+</packageSourceCredentials>
 ```
 
 ### Credentials with the dotnet CLI
@@ -349,7 +366,7 @@ dotnet package search MyPackage --source ArtifactKeeper
 
 ## Symbol Packages
 
-Artifact Keeper has no symbol server. `dotnet nuget push` of a `.snupkg` file exits successfully but uploads nothing. To ship symbols, embed them in the package's assemblies:
+Artifact Keeper has no symbol server. With current .NET SDKs, `dotnet nuget push` of a `.snupkg` file exits successfully but uploads nothing. To ship symbols, embed them in the package's assemblies:
 
 ```xml
 <PropertyGroup>
@@ -360,6 +377,8 @@ Artifact Keeper has no symbol server. `dotnet nuget push` of a `.snupkg` file ex
 ## CI/CD Integration
 
 These examples expect a username in `NUGET_USERNAME` and an API token in `NUGET_TOKEN`. They add the source with credentials first, because a private repository refuses a push that has only an API key.
+
+If the project depends on internal packages, commit a `nuget.config` with a [package source mapping](#package-source-mapping), and add the source before `dotnet restore`.
 
 ### GitHub Actions
 
@@ -578,6 +597,17 @@ Configure multiple NuGet sources:
       <add key="ClearTextPassword" value="key2" />
     </ArtifactKeeper-Internal>
   </packageSourceCredentials>
+  <packageSourceMapping>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+    <packageSource key="ArtifactKeeper">
+      <package pattern="MyCompany.*" />
+    </packageSource>
+    <packageSource key="ArtifactKeeper-Internal">
+      <package pattern="Internal.*" />
+    </packageSource>
+  </packageSourceMapping>
 </configuration>
 ```
 
@@ -592,10 +622,13 @@ Route specific packages to specific sources (NuGet 6.0+):
   </packageSource>
   <packageSource key="ArtifactKeeper">
     <package pattern="MyCompany.*" />
-    <package pattern="Internal.*" />
   </packageSource>
 </packageSourceMapping>
 ```
+
+The most specific pattern wins, so `MyCompany.*` packages come only from `ArtifactKeeper`. Every package, including indirect dependencies, must match a pattern. NuGet does not apply the mapping to packages that are already in the global packages folder.
+
+As a second safeguard, [reserve your ID prefix](https://learn.microsoft.com/nuget/nuget-org/id-prefix-reservation) on nuget.org. nuget.org then rejects new packages with that prefix from other owners. Packages that already exist there are not affected.
 
 ### Fallback Folders
 
@@ -805,7 +838,7 @@ Use package lock files for reproducible builds:
 
 ## Remote & Virtual Repositories
 
-Use Artifact Keeper as a pull-through cache for nuget.org or aggregate multiple NuGet feeds behind a single source.
+Use Artifact Keeper as a pull-through cache for nuget.org, or aggregate multiple NuGet feeds behind a single source.
 
 ### Pull-Through Cache
 
@@ -834,7 +867,7 @@ dotnet nuget add source http://localhost:8080/nuget/nuget-remote/v3/index.json \
 
 ### Virtual Repository
 
-Combine internal packages with a nuget.org cache:
+Combine several hosted repositories behind one URL. This example adds the hosted repositories `nuget-team-a` and `nuget-team-b`:
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/repositories \
@@ -845,13 +878,19 @@ curl -X POST http://localhost:8080/api/v1/repositories \
 curl -X POST http://localhost:8080/api/v1/repositories/nuget-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"member_key":"nuget-local","priority":1}'
+  -d '{"member_key":"nuget-team-a","priority":1}'
 
 curl -X POST http://localhost:8080/api/v1/repositories/nuget-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"member_key":"nuget-remote","priority":2}'
+  -d '{"member_key":"nuget-team-b","priority":2}'
 ```
+
+:::caution[Keep private packages away from a public upstream]
+A virtual NuGet repository lists the versions of a package from every member. Member priority decides who serves a version that several members have, not which versions are listed. If a member proxies nuget.org, a public package with the name of a private one and a higher version can be installed instead of yours.
+
+Do not put a repository with private packages in the same virtual repository as `nuget-remote`. Configure them as two sources with a [package source mapping](#package-source-mapping): your private repository for your ID prefix, and `nuget-remote` for `*`.
+:::
 
 For full details on cache TTL, priority ordering, and monitoring, see the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide.
 

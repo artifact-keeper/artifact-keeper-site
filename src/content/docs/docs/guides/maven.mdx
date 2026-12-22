@@ -387,7 +387,7 @@ Both examples deploy with a settings file that reads the credentials from the en
 </settings>
 ```
 
-The `<id>` must match the one in `distributionManagement`.
+The `<id>` must match the one in `distributionManagement`. This file has no mirror, so the build downloads its dependencies from Maven Central. To use Artifact Keeper for them too, add the `<mirrors>` block from [settings.xml](#settingsxml).
 
 ### GitHub Actions
 
@@ -519,19 +519,24 @@ curl -X POST http://localhost:8080/api/v1/repositories \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"key":"maven-virtual","name":"Maven Virtual","format":"maven","repo_type":"virtual"}'
 
-# Add local repo first, remote as fallback
+# Add the hosted repositories first, remote as fallback
 curl -X POST http://localhost:8080/api/v1/repositories/maven-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"member_key":"maven-local","priority":1}'
+  -d '{"member_key":"releases","priority":1}'
 
 curl -X POST http://localhost:8080/api/v1/repositories/maven-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"member_key":"maven-remote","priority":2}'
+  -d '{"member_key":"snapshots","priority":2}'
+
+curl -X POST http://localhost:8080/api/v1/repositories/maven-virtual/members \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"member_key":"maven-remote","priority":3}'
 ```
 
-Use the virtual repository as a single source:
+Add the virtual repository. Maven still uses Maven Central as well, unless you also set the [mirror](#settingsxml):
 
 ```xml
 <repository>

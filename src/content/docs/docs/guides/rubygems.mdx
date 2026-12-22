@@ -31,7 +31,7 @@ List configured sources:
 gem sources --list
 ```
 
-Remove default RubyGems.org (optional):
+Remove RubyGems.org. If you keep it, gem searches both and can install a public gem with the name of an internal one:
 
 ```bash
 gem sources --remove https://rubygems.org/
@@ -159,6 +159,9 @@ Gem::Specification.new do |spec|
   spec.homepage      = "https://github.com/username/my_gem"
   spec.license       = "MIT"
 
+  # Refuse to push this gem to any other server
+  spec.metadata["allowed_push_host"] = "http://localhost:8080/gems/my-repo"
+
   spec.required_ruby_version = ">= 2.7.0"
 
   spec.files         = Dir["lib/**/*", "README.md", "LICENSE.txt"]
@@ -190,7 +193,7 @@ Push with the key from `~/.gem/credentials`:
 gem push my_gem-1.0.0.gem --key artifact_keeper --host http://localhost:8080/gems/my-repo
 ```
 
-- **Always pass `--host`.** The key does not select a server, and without `--host` the gem is pushed to RubyGems.org. To make this mistake impossible, set `spec.metadata["allowed_push_host"]` in the gemspec.
+- **Always pass `--host`.** The key does not select a server, and without `--host` the gem is pushed to RubyGems.org. `allowed_push_host` in the gemspec prevents this. Set it to the server you push to: gem compares the scheme and host name, and refuses any other.
 - **Leave out the trailing slash.** With it, the push fails with `404`.
 
 Pushing a version that already exists returns `409`.
@@ -201,8 +204,6 @@ Automate building and pushing with Rake:
 
 ```ruby
 # Rakefile
-require 'bundler/gem_tasks'
-
 desc 'Build and push gem to Artifact Keeper'
 task :publish do
   system('gem build my_gem.gemspec') || exit(1)
@@ -222,22 +223,24 @@ rake publish
 
 These commands need credentials in the source URL if the repository is private.
 
+`--source` adds to the configured sources. Without `--clear-sources`, gem also searches RubyGems.org and can install a public gem with the same name. If your gem depends on public gems, use the URL of a [virtual repository](#virtual-repository).
+
 Install latest version:
 
 ```bash
-gem install my_gem --source http://localhost:8080/gems/my-repo/
+gem install my_gem --clear-sources --source http://localhost:8080/gems/my-repo/
 ```
 
 Install specific version:
 
 ```bash
-gem install my_gem -v 1.0.0 --source http://localhost:8080/gems/my-repo/
+gem install my_gem -v 1.0.0 --clear-sources --source http://localhost:8080/gems/my-repo/
 ```
 
 Install pre-release version:
 
 ```bash
-gem install my_gem --pre --source http://localhost:8080/gems/my-repo/
+gem install my_gem --pre --clear-sources --source http://localhost:8080/gems/my-repo/
 ```
 
 ### Install with Bundler
@@ -743,6 +746,7 @@ Gem::Specification.new do |spec|
   spec.license       = "MIT"
 
   spec.metadata = {
+    "allowed_push_host" => "http://localhost:8080/gems/my-repo",
     "homepage_uri"      => spec.homepage,
     "source_code_uri"   => "https://github.com/username/my_gem",
     "changelog_uri"     => "https://github.com/username/my_gem/blob/main/CHANGELOG.md",
