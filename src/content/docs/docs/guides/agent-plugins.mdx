@@ -214,13 +214,13 @@ Claude Code reads the repository's `claude-marketplace.json` directly. Add it on
 claude plugin marketplace add https://ak.example.com/agentplugins/plugins/claude-marketplace.json
 ```
 
-Claude Code names the marketplace from the document's `name`, which is the repository key (characters Claude Code does not allow become `-`). Browse it with `/plugin` inside a session, or install from the shell with `<plugin>@<marketplace>`:
+Claude Code names the marketplace from the document's `name`, which is the repository key (characters Claude Code does not allow become `-`, and names it reserves, such as `npm`, get `-ak` at the end). Browse it with `/plugin` inside a session, or install from the shell with `<plugin>@<marketplace>`:
 
 ```bash
 claude plugin install deploy-tools@plugins
 ```
 
-Each entry is an `archive` source with the zip's `sha256`, so Claude Code verifies every download. Background auto-update is off by default for third-party marketplaces. Turn it on under **Marketplaces** in `/plugin`, or have an administrator set `"autoUpdate": true` in managed settings. Without it, run `claude plugin marketplace update plugins` or `claude plugin update deploy-tools@plugins` to pick up a new version.
+Each entry is an `archive` source with the zip's `sha256`, so Claude Code verifies every download. Background auto-update is off by default for third-party marketplaces. Turn it on under **Marketplaces** in `/plugin`, or have an administrator set `"autoUpdate": true` in managed settings. Without it, run `claude plugin marketplace update plugins` to refresh the listing, then `claude plugin update deploy-tools@plugins` to install the new version.
 
 :::caution[Claude Code needs HTTPS]
 Claude Code refuses `archive` URLs that are not `https://`, and refuses loopback hosts. The URLs in the generated documents are built from `AK_EXTERNAL_URL` when it is set, otherwise from `X-Forwarded-Proto` and `Host`. Behind a TLS-terminating reverse proxy, set `AK_EXTERNAL_URL=https://ak.example.com` so the archive URLs are not emitted as `http://`. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy/) and [Environment Variables](/docs/reference/environment/).

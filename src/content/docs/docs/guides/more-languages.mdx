@@ -539,8 +539,9 @@ conda create -n myenv \
 
 ## Remote & Virtual Repositories
 
-Pub, Swift, CRAN, SBT, and Conda support remote and virtual repositories. Two formats have limits:
+Pub, CRAN, SBT, and Conda support remote and virtual repositories. Three formats have limits:
 
+- **Swift**: a remote repository serves source archives of an exact version only, and a virtual repository lists versions from its hosted members only.
 - **Hex**: remote repositories work as a mirror. `mix` cannot use a virtual Hex repository.
 - **CocoaPods**: use hosted repositories only. A remote or virtual repository answers `404` to the CDN requests that `pod install` makes.
 

@@ -89,12 +89,14 @@ modules:
 
 ### 3. Push
 
-`BUF_TOKEN` is an Artifact Keeper API token with the `write:artifacts` scope.
+`BUF_TOKEN` holds an Artifact Keeper API token with the `write:artifacts` scope. Add `@` and the host name: `buf` sends a token without a host name to every registry it talks to, `buf.build` included.
 
 ```bash
-export BUF_TOKEN="your-api-token"
-buf push --create --create-visibility public
+export BUF_TOKEN="your-api-token@protos.example.com"
+buf push --create --create-visibility private
 ```
+
+`buf push` goes to the host in `name`, so check `buf.yaml` first. If the name still starts with `buf.build/`, the module goes to the public registry. Artifact Keeper ignores `--create-visibility`: who can read a module depends on the repository.
 
 ### 4. Use the module from another one
 
@@ -272,24 +274,28 @@ Stores modules directly. Supports both reads and writes.
 {"repo_type": "local"}
 ```
 
-### Remote (Proxy)
+### Remote
 
-Proxies requests to an upstream BSR instance. Read-only — uploads are rejected with `405`.
+A remote protobuf repository cannot proxy `buf.build`. Artifact Keeper asks the upstream for files on paths that `buf.build` does not serve, and the metadata calls (`GetModules`, `ListCommits`, `GetGraph` and the others) do not ask the upstream at all. For modules on `buf.build`, let `buf` use that registry directly.
 
-```json
-{
-  "repo_type": "remote",
-  "upstream_url": "https://buf.build"
-}
-```
+Uploads to a remote repository are rejected with `405`.
 
 ### Virtual
 
-Routes requests to member repositories in priority order. Supports both local and remote backends.
+A virtual repository answers one call: a JSON `Download` that names a commit digest in `id`. It looks for that commit in its members, in priority order.
 
-```json
-{"repo_type": "virtual"}
+```bash
+curl -X POST \
+  "http://localhost:8080/proto/protobuf-virtual/buf.registry.module.v1beta1.DownloadService/Download" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "values": [{
+      "resourceRef": {"owner": "acme", "module": "payments", "id": "<commit digest>"}
+    }]
+  }'
 ```
+
+Labels and the metadata calls do not reach the members, so ask the local repository for those. Uploads to a virtual repository are rejected with `400`.
 
 ## Connect RPC API Reference
 
@@ -368,46 +374,13 @@ publish-protos:
 
 ## Migration from Buf Schema Registry
 
-To migrate modules from the public BSR to a self-hosted Artifact Keeper instance:
+To move your own modules from the public BSR to Artifact Keeper with the `buf` CLI:
 
-1. **Create a remote repository** pointing at `buf.build`:
-   ```bash
-   curl -X POST http://localhost:8080/api/v1/repositories \
-     -H "Authorization: Bearer $TOKEN" \
-     -H "Content-Type: application/json" \
-     -d '{
-       "key": "buf-remote",
-       "format": "protobuf",
-       "repo_type": "remote",
-       "upstream_url": "https://buf.build"
-     }'
-   ```
+1. [Create a local repository](#create-a-protobuf-repository) and [give it a host name](#1-give-the-repository-a-host-name).
+2. In the source of each module, change `name` in `buf.yaml` to your host name, for example `protos.example.com/acme/payments`. Change the `deps` entries of modules you also move.
+3. Check that no `name` still starts with `buf.build/`. Then run `buf dep update` and `buf push --create --create-visibility private`. Start with the modules that others depend on.
 
-2. **Create a local repository** for your own modules:
-   ```bash
-   curl -X POST http://localhost:8080/api/v1/repositories \
-     -H "Authorization: Bearer $TOKEN" \
-     -H "Content-Type: application/json" \
-     -d '{
-       "key": "protobuf-local",
-       "format": "protobuf",
-       "repo_type": "local"
-     }'
-   ```
-
-3. **Create a virtual repository** that combines both:
-   ```bash
-   curl -X POST http://localhost:8080/api/v1/repositories \
-     -H "Authorization: Bearer $TOKEN" \
-     -H "Content-Type: application/json" \
-     -d '{
-       "key": "protobuf",
-       "format": "protobuf",
-       "repo_type": "virtual"
-     }'
-   ```
-
-4. **Point clients at the right repository.** The virtual repository serves JSON calls only. For the `buf` CLI, use the local repository through [its own host name](#using-the-buf-cli).
+This publishes the current sources. Commits and labels on the BSR are not copied.
 
 ## Troubleshooting
 
@@ -415,12 +388,12 @@ To migrate modules from the public BSR to a self-hosted Artifact Keeper instance
 
 `415 Unsupported Media Type` means the server is older than 1.12.0. `501` with the code `unimplemented` means the host name points at a remote or virtual repository; point it at a local one.
 
-### Upload Rejected (405)
+### Upload Rejected (405 or 400)
 
-Write operations are only allowed on `local` repositories. Verify your repository type:
+Remote repositories answer `405` to an upload and virtual ones `400`. Check your repository type:
 
 ```bash
-curl http://localhost:8080/api/v1/repositories/protobuf-local
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/repositories/protobuf-local
 ```
 
 ### Module Not Found
@@ -445,50 +418,6 @@ curl -H "Authorization: Bearer $TOKEN" ...
 # Using Basic auth
 curl -u "admin:password" ...
 ```
-
-## Remote & Virtual Repositories
-
-Use Artifact Keeper as a pull-through cache for a protobuf/BSR registry or aggregate multiple module sources.
-
-### Pull-Through Cache
-
-Create a remote repository to cache modules from a BSR-compatible registry:
-
-```bash
-curl -X POST http://localhost:8080/api/v1/repositories \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{
-    "key": "proto-remote",
-    "name": "Protobuf Remote",
-    "format": "protobuf",
-    "repo_type": "remote",
-    "upstream_url": "https://buf.build"
-  }'
-```
-
-### Virtual Repository
-
-Combine internal modules with a remote cache:
-
-```bash
-curl -X POST http://localhost:8080/api/v1/repositories \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"key":"proto-virtual","name":"Protobuf Virtual","format":"protobuf","repo_type":"virtual"}'
-
-curl -X POST http://localhost:8080/api/v1/repositories/proto-virtual/members \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"member_key":"proto-local","priority":1}'
-
-curl -X POST http://localhost:8080/api/v1/repositories/proto-virtual/members \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"member_key":"proto-remote","priority":2}'
-```
-
-For full details on cache TTL, priority ordering, and monitoring, see the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide.
 
 ## See Also
 
