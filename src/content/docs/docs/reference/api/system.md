@@ -31,6 +31,8 @@ The security-related fields are returned to admins only.
 GET /api/v1/system/quota
 ```
 
+*Added in 1.11.14.*
+
 **Access:** Any signed-in user or API token.
 
 | Status | Description | Body |

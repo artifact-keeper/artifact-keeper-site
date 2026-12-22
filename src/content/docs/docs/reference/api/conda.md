@@ -17,6 +17,8 @@ Conda cache warming. This page is for version 1.13.3. See the [REST API overview
 GET /api/v1/conda/{key}/warm
 ```
 
+*Added in 1.13.0.*
+
 **Access:** Write permission on the repository.
 
 | Parameter | In | Type | Required | Description |
@@ -36,6 +38,8 @@ GET /api/v1/conda/{key}/warm
 ```http
 POST /api/v1/conda/{key}/warm
 ```
+
+*Added in 1.13.0.*
 
 **Access:** Write permission on the repository.
 
@@ -61,6 +65,8 @@ POST /api/v1/conda/{key}/warm
 GET /api/v1/conda/{key}/warm/{id}
 ```
 
+*Added in 1.13.0.*
+
 **Access:** Write permission on the repository.
 
 | Parameter | In | Type | Required | Description |
@@ -80,6 +86,8 @@ GET /api/v1/conda/{key}/warm/{id}
 ```http
 DELETE /api/v1/conda/{key}/warm/{id}
 ```
+
+*Added in 1.13.0.*
 
 Items that are already cached stay cached.
 

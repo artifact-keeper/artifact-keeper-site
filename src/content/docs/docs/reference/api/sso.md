@@ -256,6 +256,8 @@ PATCH /api/v1/admin/sso/oidc/{id}/toggle
 POST /api/v1/admin/sso/oidc/{provider_id}/groups
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
@@ -402,6 +404,8 @@ PATCH /api/v1/admin/sso/saml/{id}/toggle
 ```http
 GET /api/v1/auth/sso/complete
 ```
+
+*Added in 1.12.0.*
 
 Browsers are redirected here. You don't call it yourself.
 

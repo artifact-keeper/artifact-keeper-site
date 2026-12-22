@@ -168,6 +168,8 @@ Creates a new key of the same type. An old OpenPGP key keeps signing Debian and 
 GET /api/v1/signing/keys/{key_id}/trust-attestation
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Any signed-in user or API token.
 
 | Parameter | In | Type | Required | Description |
@@ -186,6 +188,8 @@ GET /api/v1/signing/keys/{key_id}/trust-attestation
 GET /api/v1/signing/keys/{key_id}/trust-attestation/challenge
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Any signed-in user or API token.
 
 | Parameter | In | Type | Required | Description |
@@ -203,6 +207,8 @@ GET /api/v1/signing/keys/{key_id}/trust-attestation/challenge
 ```http
 POST /api/v1/signing/keys/{key_id}/trust-attestation/verify
 ```
+
+*Added in 1.12.0.*
 
 Success means that the signature is valid, not that its issuer is trusted.
 

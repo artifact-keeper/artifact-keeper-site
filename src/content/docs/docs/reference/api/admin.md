@@ -442,6 +442,8 @@ POST /api/v1/admin/cleanup
 GET /api/v1/admin/config/export
 ```
 
+*Added in 1.12.0.*
+
 Holds the repositories and their settings. Credentials are never included: each one appears as a `{"secret_ref": ...}` placeholder that an import must be given.
 
 **Access:** Instance admin.
@@ -462,6 +464,8 @@ Holds the repositories and their settings. Credentials are never included: each 
 ```http
 POST /api/v1/admin/config/import
 ```
+
+*Added in 1.12.0.*
 
 `mode=plan` shows the differences and writes nothing. `mode=apply` creates missing repositories and updates changed settings. It never deletes. Values for `secret_ref` placeholders go in `secrets`.
 
@@ -669,6 +673,8 @@ POST /api/v1/admin/reindex
 POST /api/v1/admin/repositories/{key}/backfill-debian
 ```
 
+*Added in 1.12.0.*
+
 Reads the control data of `.deb` files that have none recorded and adds it to the catalog. A package outside `pool/<component>/` moves under `pool/main/`. Safe to run more than once.
 
 **Access:** Instance admin.
@@ -799,6 +805,8 @@ GET /api/v1/admin/security/artifact/{artifact_id}/blast-radius
 GET /api/v1/admin/security/conda-alias-map
 ```
 
+*Added in 1.13.0.*
+
 **Access:** Instance admin.
 
 | Status | Description | Body |
@@ -812,6 +820,8 @@ GET /api/v1/admin/security/conda-alias-map
 ```http
 POST /api/v1/admin/security/conda-alias-map/reload
 ```
+
+*Added in 1.13.0.*
 
 Reads `AK_CONDA_PYPI_ALIAS_MAP_URL` if it is set, otherwise `AK_CONDA_PYPI_ALIAS_MAP`. If the reload fails, the last good mapping stays in use.
 
@@ -877,6 +887,8 @@ GET /api/v1/admin/security/cve/{cve_id}/blast-radius
 GET /api/v1/admin/security/findings
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
@@ -901,6 +913,8 @@ GET /api/v1/admin/security/findings
 GET /api/v1/admin/security/scan-queue
 ```
 
+*Added in 1.12.0.*
+
 Shows pending, running and failed scans.
 
 **Access:** Instance admin.
@@ -924,6 +938,8 @@ Shows pending, running and failed scans.
 ```http
 GET /api/v1/admin/security/vuln-db
 ```
+
+*Added in 1.13.0.*
 
 A stale database never changes a scan verdict. The report is reused for 60 seconds.
 
@@ -1235,6 +1251,8 @@ Most recently deleted first. Each entry says when garbage collection can remove 
 DELETE /api/v1/admin/trash/{id}
 ```
 
+*Added in 1.12.0.*
+
 Frees the path for a new upload without waiting for garbage collection. The stored object is kept while something else uses it. OCI manifests and blobs answer 409.
 
 **Access:** Instance admin.
@@ -1381,6 +1399,8 @@ PUT /api/v1/instances/{id}/proxy/{path}
 ```http
 PATCH /api/v1/instances/{id}/proxy/{path}
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Any signed-in user or API token. Works on the caller's own remote instances.
 

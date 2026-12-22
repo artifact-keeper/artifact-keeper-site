@@ -4,7 +4,8 @@
 //   src/data/openapi.json          a cleaned copy of the backend's OpenAPI spec
 //   src/data/api-corrections.json  what the spec leaves out or gets wrong: the
 //                                  access each operation needs, plain titles and
-//                                  notes, and fixed parameters and status codes
+//                                  notes, fixed parameters and status codes, and
+//                                  the release that added it, if after 1.11.0
 //
 // Usage:
 //   node scripts/build-api-reference.mjs                  write the pages
@@ -197,6 +198,7 @@ function renderBody(content, used) {
 function renderOperation(op, used) {
   const out = [`## ${escapeText(op.title)}`, `\`\`\`http\n${op.method} ${op.path}\n\`\`\``];
   if (op.deprecated) out.push('**Deprecated.**');
+  if (op.since) out.push(`*Added in ${op.since}.*`);
   if (op.text) out.push(escapeText(sentence(op.text)));
   const { kind, scope, note } = op.access;
   const access = ACCESS[kind] ? [ACCESS[kind]] : [];
@@ -254,7 +256,7 @@ function renderPage(tag, description, version, ops, schemas) {
 // ----------------------------------------------------------------------- main
 
 function loadOperations(spec, corrections) {
-  const { access, text, statuses, parameters, extra } = corrections;
+  const { access, text, statuses, parameters, since, extra } = corrections;
   const known = new Set();
   const problems = [];
   const ops = [];
@@ -287,6 +289,7 @@ function loadOperations(spec, corrections) {
         key, path, tag: raw.tags[0], method: method.toUpperCase(), deprecated: raw.deprecated,
         title: (title ?? raw.summary ?? '').replace(/\s*\((?:GET|POST|PUT|PATCH|DELETE) \/[^)]*\)/, '').replace(/[ .]*\(?admin[- ]only\)?/i, '').replace(/\.$/, ''),
         text: title ? body : raw.description,
+        since: since[key],
         access: { kind, scope, note },
         parameters: [...own, ...added],
         requestBody: raw.requestBody,
@@ -295,7 +298,7 @@ function loadOperations(spec, corrections) {
     }
   }
   for (const op of ops) if (!op.title || /^(GET|POST|PUT|PATCH|DELETE) \//.test(op.title)) problems.push(`no title for ${op.key}`);
-  for (const [name, section] of Object.entries({ access, text, statuses, parameters }))
+  for (const [name, section] of Object.entries({ access, text, statuses, parameters, since }))
     for (const key of Object.keys(section)) if (!known.has(key)) problems.push(`${name}: ${key} is not in the spec`);
   if (problems.length) throw new Error(`Fix src/data/api-corrections.json:\n  ${problems.join('\n  ')}`);
   return ops;

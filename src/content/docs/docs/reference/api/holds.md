@@ -17,6 +17,8 @@ Downloads that are blocked by quarantine or scan policies. This page is for vers
 GET /api/v1/admin/holds/policy-blocks
 ```
 
+*Added in 1.12.0.*
+
 Covers hosted artifacts and proxied paths, across every repository.
 
 **Access:** Instance admin.

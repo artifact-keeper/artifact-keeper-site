@@ -36,6 +36,8 @@ An admin must first add the CI platform with `POST /api/v1/admin/ci-oidc`. The b
 POST /api/v1/auth/device/approve
 ```
 
+*Added in 1.12.0.*
+
 The device gets the requested scopes that the approving user may grant. If there are none, the answer is 403.
 
 **Access:** A user who is signed in. API tokens are refused.
@@ -58,6 +60,8 @@ The device gets the requested scopes that the approving user may grant. If there
 POST /api/v1/auth/device/code
 ```
 
+*Added in 1.12.0.*
+
 **Access:** None. No credentials are needed.
 
 **Request body:** `application/x-www-form-urlencoded`: [DeviceCodeRequest](#devicecoderequest)
@@ -75,6 +79,8 @@ POST /api/v1/auth/device/code
 ```http
 POST /api/v1/auth/device/deny
 ```
+
+*Added in 1.12.0.*
 
 The device's next poll gets `access_denied`.
 
@@ -97,6 +103,8 @@ The device's next poll gets `access_denied`.
 POST /api/v1/auth/device/token
 ```
 
+*Added in 1.12.0.*
+
 Answers `authorization_pending`, `slow_down`, `access_denied`, `expired_token` or `invalid_grant` until the user approves. The first poll after approval gets the tokens and uses up the code.
 
 **Access:** None. No credentials are needed.
@@ -115,6 +123,8 @@ Answers `authorization_pending`, `slow_down`, `access_denied`, `expired_token` o
 ```http
 POST /api/v1/auth/device/verify
 ```
+
+*Added in 1.12.0.*
 
 Returns the scopes the device would get if this user approved it. Wrong codes count as failed attempts.
 

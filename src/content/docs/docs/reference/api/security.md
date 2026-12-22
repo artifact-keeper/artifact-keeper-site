@@ -238,6 +238,8 @@ PUT /api/v1/repositories/{key}/security
 GET /api/v1/repositories/{key}/security/coverage/artifacts
 ```
 
+*Added in 1.12.0.*
+
 **Access:** A signed-in user or API token. You only get data from repositories you can read.
 
 | Parameter | In | Type | Required | Description |
@@ -261,6 +263,8 @@ GET /api/v1/repositories/{key}/security/coverage/artifacts
 GET /api/v1/repositories/{key}/security/os-release
 ```
 
+*Added in 1.12.9 and 1.13.3.*
+
 **Access:** A signed-in user or API token. You only get data from repositories you can read.
 
 | Parameter | In | Type | Required | Description |
@@ -280,6 +284,8 @@ GET /api/v1/repositories/{key}/security/os-release
 ```http
 PUT /api/v1/repositories/{key}/security/os-release
 ```
+
+*Added in 1.12.9 and 1.13.3.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
@@ -375,7 +381,9 @@ GET /api/v1/repositories/{key}/security/scans
 PUT /api/v1/repositories/{key}/security/uncataloged-policy
 ```
 
-**Access:** Instance admin. API tokens need the `write:repositories` scope.
+*Added in 1.12.0.*
+
+**Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -396,6 +404,8 @@ PUT /api/v1/repositories/{key}/security/uncataloged-policy
 ```http
 GET /api/v1/security/acknowledgements
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Instance admin.
 
@@ -419,6 +429,8 @@ GET /api/v1/security/acknowledgements
 ```http
 DELETE /api/v1/security/acknowledgements/{id}
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Instance admin.
 
@@ -491,7 +503,7 @@ POST /api/v1/security/findings/external
 
 Each submission adds a new completed scan. The newest one counts, so you can safely submit again.
 
-**Access:** Instance admin. API tokens need the `write:findings` scope.
+**Access:** Instance admin.
 
 **Request body:** [IngestExternalFindingsRequest](#ingestexternalfindingsrequest)
 
@@ -643,6 +655,8 @@ DELETE /api/v1/security/policies/{id}
 ```http
 GET /api/v1/security/proxy-blocked
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Instance admin.
 
