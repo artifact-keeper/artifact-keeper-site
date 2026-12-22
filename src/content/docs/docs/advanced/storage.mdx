@@ -141,7 +141,7 @@ Path-style addressing (`https://endpoint/bucket/key`) is the default for every e
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `S3_VIRTUAL_HOSTED_STYLE` | `true` for `aliyuncs.com` endpoints, otherwise `false` | Put the bucket in the hostname (1.13.0 and later). Except for a regional OSS endpoint, `S3_ENDPOINT` must then already include the bucket name |
+| `S3_VIRTUAL_HOSTED_STYLE` | `true` for `aliyuncs.com` endpoints, otherwise `false` | Put the bucket in the hostname (1.13.0 and later). Except for a regional OSS endpoint, `S3_ENDPOINT`, if set, must then already include the bucket name |
 | `S3_PROVIDER` | detected from the endpoint | `oss` turns on the OSS copy and listing behaviour for an OSS-compatible gateway on another hostname. `generic` turns it off |
 | `S3_DISABLE_MULTI_DELETE` | `false` | Delete objects one at a time, for a provider that rejects the S3 multi-object delete request |
 | `S3_MAX_SINGLE_COPY_BYTES` | `5368709120` | Largest object copied in one request, for a provider with a lower limit than AWS |
