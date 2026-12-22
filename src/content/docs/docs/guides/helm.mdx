@@ -7,11 +7,13 @@ Artifact Keeper provides a Helm chart repository for hosting and distributing Ku
 
 ## Endpoint
 
-Helm operations use the `/helm` endpoint:
+Helm operations use the `/helm/{repo}` endpoint. The examples use a repository with the key `helm-local`:
 
 ```
-http://localhost:8080/helm
+http://localhost:30080/helm/helm-local
 ```
+
+Port 30080 is the HTTP port of the stock Docker Compose stack. New repositories are private, so add the repository with credentials. An API token works as the password, and needs the `write:artifacts` scope to publish.
 
 ## Configuration
 
@@ -20,13 +22,13 @@ http://localhost:8080/helm
 Add Artifact Keeper as a Helm chart repository:
 
 ```bash
-helm repo add artifact-keeper http://localhost:8080/helm
+helm repo add artifact-keeper http://localhost:30080/helm/helm-local
 ```
 
 With authentication:
 
 ```bash
-helm repo add artifact-keeper http://localhost:8080/helm \
+helm repo add artifact-keeper http://localhost:30080/helm/helm-local \
   --username your-username \
   --password your-password
 ```
@@ -113,7 +115,7 @@ This creates `my-chart-0.1.0.tgz`.
 
 ### Publish Chart
 
-Push the chart to Artifact Keeper using the Helm OCI or HTTP protocol:
+Push the chart to Artifact Keeper over HTTP or OCI. Publishing a version that already exists returns `409`:
 
 #### Option 1: Using helm-push Plugin
 
@@ -139,18 +141,24 @@ helm cm-push my-chart/ artifact-keeper
 
 ```bash
 curl -u username:password \
-  --data-binary "@my-chart-0.1.0.tgz" \
-  http://localhost:8080/helm/api/charts
+  -F "chart=@my-chart-0.1.0.tgz" \
+  http://localhost:30080/helm/helm-local/api/charts
 ```
 
-#### Option 3: OCI Registry (if supported)
+#### Option 3: OCI Registry
+
+A `helm` repository does not accept OCI pushes. Create a separate repository with the format `helm_oci`, here with the key `helm-oci-local`:
 
 ```bash
-# Login to OCI registry
-helm registry login localhost:8080 -u username
+helm registry login registry.example.com -u username
 
-# Package and push
-helm push my-chart-0.1.0.tgz oci://localhost:8080/helm
+helm push my-chart-0.1.0.tgz oci://registry.example.com/helm-oci-local
+```
+
+Charts pushed this way are installed from the `oci://` address, not through `helm repo add`:
+
+```bash
+helm install my-release oci://registry.example.com/helm-oci-local/my-chart --version 0.1.0
 ```
 
 ## Installing Charts
@@ -263,11 +271,11 @@ In chart dependencies:
 dependencies:
   - name: redis
     version: "~6.2.0"  # >= 6.2.0, < 6.3.0
-    repository: http://localhost:8080/helm
+    repository: http://localhost:30080/helm/helm-local
 
   - name: postgresql
     version: "^12.0.0"  # >= 12.0.0, < 13.0.0
-    repository: http://localhost:8080/helm
+    repository: http://localhost:30080/helm/helm-local
 ```
 
 ### App Version
@@ -289,12 +297,12 @@ In `Chart.yaml`:
 dependencies:
   - name: redis
     version: "17.0.0"
-    repository: http://localhost:8080/helm
+    repository: http://localhost:30080/helm/helm-local
     condition: redis.enabled
 
   - name: postgresql
     version: "12.1.0"
-    repository: http://localhost:8080/helm
+    repository: http://localhost:30080/helm/helm-local
     condition: postgresql.enabled
     tags:
       - database
@@ -316,12 +324,12 @@ helm dependency list my-chart
 
 ## Chart Repository Index
 
-The repository index is automatically maintained at `/helm/index.yaml`.
+The repository index is automatically maintained at `/helm/{repo}/index.yaml`.
 
 ### View Index
 
 ```bash
-curl http://localhost:8080/helm/index.yaml
+curl -u username:password http://localhost:30080/helm/helm-local/index.yaml
 ```
 
 Example index.yaml:
@@ -334,16 +342,16 @@ entries:
       version: 0.1.0
       description: A Helm chart for Kubernetes
       created: "2024-01-15T10:00:00Z"
-      digest: sha256:abc123...
+      digest: abc123...
       urls:
-        - http://localhost:8080/helm/charts/my-chart-0.1.0.tgz
+        - charts/my-chart-0.1.0.tgz
     - name: my-chart
       version: 0.2.0
       description: A Helm chart for Kubernetes
       created: "2024-01-20T10:00:00Z"
-      digest: sha256:def456...
+      digest: def456...
       urls:
-        - http://localhost:8080/helm/charts/my-chart-0.2.0.tgz
+        - charts/my-chart-0.2.0.tgz
 ```
 
 ## Integration with CI/CD
@@ -378,7 +386,7 @@ jobs:
 
       - name: Add Helm repository
         run: |
-          helm repo add artifact-keeper http://registry.example.com/helm \
+          helm repo add artifact-keeper https://registry.example.com/helm/helm-local \
             --username ${{ secrets.HELM_USER }} \
             --password ${{ secrets.HELM_PASSWORD }}
 
@@ -529,7 +537,7 @@ Use in other charts:
 dependencies:
   - name: common
     version: "1.0.0"
-    repository: http://localhost:8080/helm
+    repository: http://localhost:30080/helm/helm-local
 ```
 
 ## Troubleshooting
@@ -554,7 +562,7 @@ Re-add repository with credentials:
 
 ```bash
 helm repo remove artifact-keeper
-helm repo add artifact-keeper http://localhost:8080/helm \
+helm repo add artifact-keeper http://localhost:30080/helm/helm-local \
   --username your-username \
   --password your-password
 ```
@@ -675,7 +683,7 @@ Use Artifact Keeper as a pull-through cache for public Helm chart repositories o
 Create a remote repository to cache charts from a public repository:
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/repositories \
+curl -X POST http://localhost:30080/api/v1/repositories \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{
@@ -690,7 +698,9 @@ curl -X POST http://localhost:8080/api/v1/repositories \
 Add the remote repository to Helm:
 
 ```bash
-helm repo add ak-cache http://localhost:8080/helm/helm-remote/
+helm repo add ak-cache http://localhost:30080/helm/helm-remote \
+  --username your-username \
+  --password your-password
 helm repo update
 ```
 
@@ -699,17 +709,17 @@ helm repo update
 Combine internal charts with a public chart cache:
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/repositories \
+curl -X POST http://localhost:30080/api/v1/repositories \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"key":"helm-virtual","name":"Helm Virtual","format":"helm","repo_type":"virtual"}'
 
-curl -X POST http://localhost:8080/api/v1/repositories/helm-virtual/members \
+curl -X POST http://localhost:30080/api/v1/repositories/helm-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"member_key":"helm-local","priority":1}'
 
-curl -X POST http://localhost:8080/api/v1/repositories/helm-virtual/members \
+curl -X POST http://localhost:30080/api/v1/repositories/helm-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"member_key":"helm-remote","priority":2}'
@@ -719,6 +729,5 @@ For full details on cache TTL, priority ordering, and monitoring, see the [Remot
 
 ## See Also
 
-- [Security Scanning](/docs/security/scanning) - Automatic vulnerability scanning for container images in Helm charts
-- [Security Policies](/docs/security/policies) - Configure policies to block vulnerable charts
+- [Security Scanning](/docs/security/scanning) - Charts themselves are not scanned; the container images they use are scanned where you store them
 - [Docker Guide](/docs/guides/docker) - Container image management for Helm chart dependencies

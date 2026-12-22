@@ -1,52 +1,33 @@
 ---
 title: "Container Hardening"
-description: "STIG-approved Red Hat UBI base images, non-root execution, and minimal attack surface"
+description: "Red Hat UBI base images, non-root execution, and minimal attack surface"
 ---
 
-All Artifact Keeper container images are built on [Red Hat Universal Base Images (UBI) 9.5](https://catalog.redhat.com/software/base-images), which meet [DISA STIG](https://www.cyber.mil/stigs/) requirements for deployment in regulated and high-security environments.
+The default backend image and the OpenSCAP sidecar are built on [Red Hat Universal Base Images (UBI) 9.9](https://catalog.redhat.com/software/base-images). They run as a non-root user and leave out the package manager and build tools.
 
 ## Base Images
 
-Every production image uses official Red Hat UBI 9.5 variants from `registry.access.redhat.com`:
+| Image | Runtime base | Purpose |
+|-------|--------------|---------|
+| **Backend** (artifact-keeper-backend) | `ubi9/ubi-micro:9.9` | API server runtime |
+| **OpenSCAP** (artifact-keeper-openscap) | `ubi9/ubi-micro:9.9` | Compliance scanning sidecar |
 
-| Image | Base | Purpose |
-|-------|------|---------|
-| **Backend** (artifact-keeper-backend) | `ubi9/ubi-micro:9.5` | API server runtime |
-| **OpenSCAP** (artifact-keeper-openscap) | `ubi9/ubi-micro:9.5` | Compliance scanning sidecar |
+Build stages use `ubi9/ubi:9.9`. The backend image tags ending in `-alpine` and the scanner adapter image are built on Alpine Linux, so the UBI statements on this page do not apply to them.
 
-Build stages use `ubi9/ubi:9.5` (full) and `ubi9/ubi-minimal:9.5` for compilation and tooling, but the final runtime images use **ubi-micro** — the smallest UBI variant with no package manager, shell, or unnecessary utilities.
+## What the Backend Image Contains
 
-## Why UBI 9
-
-Red Hat UBI images are:
-
-- **STIG-approved** — Meet [DISA Security Technical Implementation Guide](https://www.cyber.mil/stigs/) requirements, approved for use in DoD and federal environments
-- **RHEL-based** — Same packages, same security patches, same lifecycle as Red Hat Enterprise Linux 9
-- **CVE-patched** — Red Hat publishes security errata with SLA-backed response times
-- **FIPS-capable** — UBI 9 supports FIPS 140-2/140-3 validated cryptographic modules when running on a FIPS-enabled RHEL host
-- **Freely redistributable** — No subscription required to pull or redistribute UBI images
-
-## Multi-Stage Build
-
-Both the backend and OpenSCAP images use multi-stage Docker builds to minimize the final image:
-
-```text
-Stage 1: ubi9/ubi:9.5          — Compile Rust backend (build tools, dev headers)
-Stage 2: ubi9/ubi:9.5          — Assemble minimal rootfs (runtime libs only)
-Stage 3: ubi9/ubi-minimal:9.5  — Install scanner CLIs (Trivy, Grype)
-Stage 4: ubi9/ubi-micro:9.5    — Final image (copy binary + rootfs + scanners)
-```
-
-The final runtime image contains only:
-
-- The compiled binary
-- Minimal runtime libraries (glibc, openssl-libs, zlib, ca-certificates)
-- Scanner CLIs (Trivy, Grype) — backend image only
+- The compiled backend binary
+- Runtime libraries and small tools: glibc, openssl-libs, zlib, xz, tar, gzip, zstd, ca-certificates and coreutils
+- The Grype scanner with a vulnerability database, `buildctl`, `unsquashfs` and `curl`
 - No shell, no package manager, no build tools
+
+Trivy is not in the image. The backend reaches it over the network as a separate service.
+
+The OpenSCAP image does keep a shell and Python, which its HTTP wrapper needs.
 
 ## Non-Root Execution
 
-All containers run as non-root users:
+Both images run as non-root users by default:
 
 | Container | User | UID:GID |
 |-----------|------|---------|
@@ -55,47 +36,46 @@ All containers run as non-root users:
 
 GID 0 (root group) is used following the [OpenShift best practice](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/images/creating-images#images-create-guide-openshift_create-images) for arbitrary UID support, while the process itself has no root privileges.
 
+On Docker, OpenSCAP scans may need the sidecar to run as root. See [OpenSCAP Compliance](/docs/security/openscap/).
+
 ## Security Properties
 
-| Property | Status |
-|----------|--------|
-| Non-root process | Yes (UID 1001) |
-| No package manager in runtime | Yes (ubi-micro) |
-| No shell in runtime | Yes (ubi-micro) |
-| Read-only rootfs compatible | Yes |
-| Signed base images | Yes (Red Hat signing key) |
-| CVE scanning by vendor | Yes (Red Hat Security Errata) |
-| STIG baseline | RHEL 9 STIG (via UBI 9) |
-| FIPS 140-2/140-3 capable | Yes (on FIPS-enabled host) |
+| Property | Backend | OpenSCAP |
+|----------|---------|----------|
+| Non-root process by default | Yes (UID 1001) | Yes (UID 1001) |
+| Package manager in runtime | No | No |
+| Shell in runtime | No | Yes |
+| Setuid and setgid bits on files | Removed | Removed |
+
+### STIG and FIPS
+
+The images apply a subset of the RHEL 9 STIG settings that make sense in a container, such as disabled core dumps, a limit on concurrent logins and no empty-password logins. This is not a STIG certification. Evaluate the image against your own baseline before you rely on it.
+
+The backend image does not turn on FIPS mode. OpenSSL in the image follows the FIPS mode of the host.
 
 ## Kubernetes Security Context
 
-When deploying on Kubernetes, apply a restrictive security context:
+When you write your own Kubernetes manifests, apply a restrictive security context to the backend container:
 
 ```yaml
-# Helm values.yaml
-backend:
-  securityContext:
-    runAsNonRoot: true
-    runAsUser: 1001
-    readOnlyRootFilesystem: true
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop: [ALL]
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
 ```
+
+If you also set `readOnlyRootFilesystem: true`, mount writable volumes for the paths the backend writes to, including `/data`, `/scan-workspace` and `/tmp`, and test uploads and scans before you use it in production.
 
 ## Verifying the Base Image
 
-To confirm the image lineage:
+To check the OS release inside the container:
 
 ```bash
-# Inspect the backend image
-docker inspect ghcr.io/artifact-keeper/artifact-keeper-backend:latest \
-  --format '{{index .Config.Labels "io.openshift.base-image"}}'
-
-# Check the OS release inside the container
 docker run --rm --entrypoint="" \
   ghcr.io/artifact-keeper/artifact-keeper-backend:latest \
   cat /etc/redhat-release
-# → Red Hat Enterprise Linux release 9.5 (Plow)
 ```
+
+The output names Red Hat Enterprise Linux release 9.9.

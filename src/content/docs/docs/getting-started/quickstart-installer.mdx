@@ -3,6 +3,8 @@ title: "Quickstart Installer"
 description: "One-command setup for Artifact Keeper using the automated installer script"
 ---
 
+import { formats } from '../../../../data/formats';
+
 The quickstart installer detects your container runtime, generates secure credentials, downloads the compose file, and starts the full stack with a single command.
 
 ## Usage
@@ -25,11 +27,11 @@ Set installer options on the `bash` side of the pipe: `curl -fsSL <url> | AK_HTT
 
 1. **Detects your container runtime**: Docker with Compose V2, Docker with docker-compose, Podman with podman-compose, or Podman with Compose. A `docker` command that cannot reach a Docker daemon is skipped in favour of Podman when Podman is installed. The installer will exit with an error if no supported runtime is found.
 
-2. **Checks port availability**: Verifies that ports 30080 and 30443 (or your configured ports) are not already in use. These are the compose file's own defaults; rootless Podman cannot publish ports below 1024.
+2. **Checks port availability**: Warns if ports 30080 and 30443 (or your configured ports) are already in use, but carries on. Fix the conflict before the stack starts, or the proxy container fails to start. These are the compose file's own defaults; rootless Podman cannot publish ports below 1024.
 
 3. **Generates secure credentials**: Creates random values for `JWT_SECRET`, `AK_WEBHOOK_SECRET_KEY` (32 bytes, base64) and, if not provided, the admin password. Credentials are generated using `openssl rand` when available, falling back to `/dev/urandom`.
 
-4. **Creates a project directory**: Defaults to `./artifact-keeper` in the current directory. The installer will not overwrite an existing installation.
+4. **Creates a project directory**: Defaults to `./artifact-keeper` in the current directory. The installer stops if that directory already contains a `docker-compose.yml`.
 
 5. **Downloads configuration files**: Pulls the `docker-compose.yml`, Caddyfile, database init script, and supporting files from the main branch of the repository.
 
@@ -37,7 +39,7 @@ Set installer options on the `bash` side of the pipe: `curl -fsSL <url> | AK_HTT
 
 7. **Pulls images and starts services**: Runs `docker compose pull` followed by `docker compose up -d`.
 
-8. **Waits for readiness**: Polls the health endpoint for up to 2 minutes. Once the backend responds, opens the web UI in your browser (on systems that support it).
+8. **Waits for readiness**: Polls the health endpoint for up to 2 minutes. Once the backend responds, opens the web UI in your browser (on systems that support it). If the time runs out it prints a warning, and still prints the "is running" banner; check `docker compose ps` in that case.
 
 ## Services Started
 
@@ -45,17 +47,17 @@ The installer brings up the full stack:
 
 | Service | Description |
 |---------|-------------|
-| **Backend** | Rust API server with 39 native format handlers |
+| **Backend** | Rust API server that supports {formats.length} package formats |
 | **Web UI** | Next.js frontend |
-| **Caddy** | Reverse proxy (HTTP + HTTPS with automatic TLS) |
+| **Caddy** | Reverse proxy (HTTP, and HTTPS with a certificate from its own local CA, which browsers do not trust) |
 | **PostgreSQL 18** | Metadata storage |
 | **OpenSearch** | Full-text search |
 | **Trivy** | Vulnerability scanning |
-| **OpenSCAP** | Compliance scanning |
+| **OpenSCAP** | Compliance scanning. On Docker it needs extra setup, described in the comments above the `openscap` service in `docker-compose.yml`; until then every OpenSCAP scan is recorded as `not_applicable` |
 
 **Dependency-Track** (SBOM analysis and vulnerability management) is a heavy Java service and is not started by default. Install with `AK_DTRACK=1` to enable it: the installer then sets `DEPENDENCY_TRACK_ENABLED=true` together with `COMPOSE_PROFILES=dtrack`, so the backend integration and the service are switched on together.
 
-In minimal mode (`AK_MINIMAL=1`), only the core images (PostgreSQL, OpenSearch, backend, web, Caddy) are pre-pulled.
+In minimal mode (`AK_MINIMAL=1`), only the core images (PostgreSQL, OpenSearch, backend, web, Caddy) are pre-pulled. This does not turn the scanners off: `docker compose up -d` still downloads and starts Trivy and OpenSCAP. `AK_DTRACK` is ignored in this mode.
 
 ## Configuration Options
 
@@ -64,12 +66,12 @@ All options are set as environment variables before running the installer.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `INSTALL_DIR` | `./artifact-keeper` | Directory where the project files are created |
-| `AK_VERSION` | `latest` | Version to install (omit the `v` prefix) |
+| `AK_VERSION` | `latest` | Backend version to install (omit the `v` prefix). The compose file always comes from the `main` branch, and the web image follows `ARTIFACT_KEEPER_WEB_VERSION` in `.env` |
 | `AK_HTTP_PORT` | `30080` | HTTP port |
 | `AK_HTTPS_PORT` | `30443` | HTTPS port |
 | `AK_ADMIN_PASSWORD` | auto-generated | Admin password. When omitted, a random password is generated and saved to `.env` as `ADMIN_PASSWORD`. Used on the first start only, when the admin account is created. |
 | `AK_SKIP_START` | `0` | Set to `1` to generate files without starting the stack |
-| `AK_MINIMAL` | `0` | Set to `1` to pre-pull only the core images |
+| `AK_MINIMAL` | `0` | Set to `1` to pre-pull only the core images. The scanners still start |
 | `AK_DTRACK` | `0` | Set to `1` to also run Dependency-Track |
 
 ### Examples
@@ -83,13 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/mai
 Install a specific version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/scripts/install.sh | AK_VERSION=1.13.0 bash
-```
-
-Install in minimal mode (no scanners):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/scripts/install.sh | AK_MINIMAL=1 bash
+curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/scripts/install.sh | AK_VERSION=1.13.3 bash
 ```
 
 Generate files without starting:
@@ -130,7 +126,7 @@ Once the installer completes, it prints the connection details:
 
 ### Your admin password
 
-The password is printed once at the end of the install and saved as `ADMIN_PASSWORD` in the `.env` file in the install directory:
+The installer prints the password at the end of the install. This includes a password you set with `AK_ADMIN_PASSWORD`, which appears in the example `curl` command. It is saved as `ADMIN_PASSWORD` in the `.env` file in the install directory:
 
 ```bash
 grep ADMIN_PASSWORD artifact-keeper/.env
@@ -138,7 +134,9 @@ grep ADMIN_PASSWORD artifact-keeper/.env
 
 Because the installer always sets `ADMIN_PASSWORD`, no `admin.password` file is written inside the container; the `.env` file is where to look.
 
-`ADMIN_PASSWORD` is applied **only on the first start**, when the `admin` account is created. Editing it in `.env` afterwards does not change the password (a restart never resets it), and the backend logs a warning that the value is being ignored. Change the password in the web UI (**My Profile**) instead. If the stack is a fresh evaluation and the password is lost, remove the volumes and start again, which creates the account with the current `ADMIN_PASSWORD`:
+`ADMIN_PASSWORD` is applied **only on the first start**, when the `admin` account is created. Editing it in `.env` afterwards does not change the password (a restart never resets it), and the backend logs a warning that the value is being ignored. Change the password in the web UI (**My Profile**) instead.
+
+If the stack is a fresh evaluation and the password is lost, you can remove the volumes and start again. **This permanently deletes every artifact, the database and the backups stored in the stack.** It creates the account with the current `ADMIN_PASSWORD`:
 
 ```bash
 cd artifact-keeper
@@ -162,7 +160,7 @@ To upgrade to a newer version, update `ARTIFACT_KEEPER_VERSION` in the `.env` fi
 
 ```bash
 cd artifact-keeper
-# Edit .env: set ARTIFACT_KEEPER_VERSION=1.13.0
+# Edit .env: set ARTIFACT_KEEPER_VERSION=1.13.3
 docker compose pull
 docker compose up -d
 ```
@@ -170,6 +168,8 @@ docker compose up -d
 Backend 1.12 and later need web UI 1.12.0 or later. The web image follows `latest` unless you pinned `ARTIFACT_KEEPER_WEB_VERSION` in `.env`; if you did, set it to `1.12.1` or later in the same edit. Read the [release notes](/docs/release-notes/v1-13-0/) for the upgrade notes first.
 
 ### Uninstalling
+
+This permanently deletes all artifacts, the database, backups stored in the stack, and the credentials in `.env`.
 
 ```bash
 cd artifact-keeper

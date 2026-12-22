@@ -74,7 +74,7 @@ async function getAll(path) {
 
 // ---------- tagging ----------
 
-/** Format keyword patterns, read from src/data/formats.ts so the 39 formats stay in one place. */
+/** Format keyword patterns, read from src/data/formats.ts so the formats stay in one place. */
 async function formatPatterns() {
   const src = await readFile(FORMATS_TS, 'utf8');
   const re = /\{\s*name:\s*'([^']+)',\s*key:\s*'([^']+)',\s*category:\s*'[^']+',\s*clients:\s*\[([^\]]*)\]/g;
