@@ -376,7 +376,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### AssessmentResult
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `blockers` | array of string | Yes |  |
 | `estimated_duration_seconds` | integer (int64) | Yes |  |
@@ -393,7 +393,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### ConnectionCredentials
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `password` | string or null | No |  |
 | `token` | string or null | No |  |
@@ -401,7 +401,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### ConnectionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `auth_type` | string | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -413,7 +413,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### ConnectionTestResult
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifactory_version` | string or null | No |  |
 | `license_type` | string or null | No |  |
@@ -422,7 +422,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### CreateConnectionRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `auth_type` | string | Yes |  |
 | `credentials` | [ConnectionCredentials](#connectioncredentials) | Yes |  |
@@ -432,7 +432,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### CreateMigrationRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `config` | object | Yes |  |
 | `job_type` | string or null | No |  |
@@ -440,7 +440,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### MigrationItemResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_source` | string or null | No |  |
 | `checksum_target` | string or null | No |  |
@@ -458,7 +458,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### MigrationJobResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `completed_items` | integer (int32) | Yes |  |
 | `config` | object | Yes |  |
@@ -480,7 +480,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### MigrationReportResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `errors` | object | Yes |  |
 | `generated_at` | string (date-time) | Yes |  |
@@ -492,7 +492,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### RepositoryAssessment
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_count` | integer (int64) | Yes | Exact only when `artifact_count_exact`; otherwise a lower bound. |
 | `artifact_count_exact` | boolean | Yes | Whether `artifact_count` is the repository's real size. |
@@ -505,7 +505,7 @@ GET /api/v1/migrations/{id}/stream
 
 ### SourceRepository
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `description` | string or null | No |  |
 | `key` | string | Yes |  |

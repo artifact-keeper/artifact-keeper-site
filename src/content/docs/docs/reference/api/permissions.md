@@ -116,7 +116,7 @@ DELETE /api/v1/permissions/{id}
 
 ### CreatePermissionRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `actions` | array of string | Yes |  |
 | `conditions` | null or [PermissionConditions](#permissionconditions) | No |  |
@@ -129,7 +129,7 @@ DELETE /api/v1/permissions/{id}
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -140,7 +140,7 @@ Pagination metadata for list responses.
 
 Optional conditions narrowing when a permission rule applies.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allowed_cidrs` | array of string or null | No | CIDR ranges (IPv4 or IPv6) the request's client IP must fall inside for the rule to apply. |
 | `mcp_namespace_issuer` | string or null | No | The CI OIDC issuer (`iss`) whose session claims `mcp_namespaces` patterns may interpolate. Required when a pattern names a `{claim}`; only valid together with `mcp_namespaces`. |
@@ -148,14 +148,14 @@ Optional conditions narrowing when a permission rule applies.
 
 ### PermissionListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [PermissionResponse](#permissionresponse) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
 
 ### PermissionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `actions` | array of string | Yes |  |
 | `conditions` | any | Yes | Optional rule conditions; `{}` when the rule is unconditional. |

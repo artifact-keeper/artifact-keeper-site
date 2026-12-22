@@ -174,7 +174,7 @@ DELETE /api/v1/projects/{id}/members
 
 ### AddProjectMemberRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `actions` | array of string | Yes | Actions granted on every repository in the project (e.g. ["read"], ["read", "write"]). |
 | `principal_id` | string (uuid) | Yes |  |
@@ -182,7 +182,7 @@ DELETE /api/v1/projects/{id}/members
 
 ### CreateProjectRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `description` | string or null | No |  |
 | `key` | string | Yes |  |
@@ -193,7 +193,7 @@ DELETE /api/v1/projects/{id}/members
 
 Project entity.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `description` | string or null | No |  |
@@ -205,19 +205,19 @@ Project entity.
 
 ### ProjectListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [Project](#project) | Yes |  |
 
 ### ProjectMemberListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ProjectMemberRow](#projectmemberrow) | Yes |  |
 
 ### ProjectMemberRow
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `actions` | array of string | Yes |  |
 | `principal_id` | string (uuid) | Yes |  |
@@ -225,14 +225,14 @@ Project entity.
 
 ### RemoveProjectMemberRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `principal_id` | string (uuid) | Yes |  |
 | `principal_type` | string | Yes |  |
 
 ### UpdateProjectRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `description` | string or null | No |  |
 | `name` | string or null | No |  |

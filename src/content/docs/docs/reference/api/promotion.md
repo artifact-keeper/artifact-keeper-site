@@ -271,7 +271,7 @@ One of: `rated`, `incomplete`, `any`.
 
 ### ArtifactEvalEntry
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `passed` | boolean | Yes |  |
@@ -279,7 +279,7 @@ One of: `rated`, `incomplete`, `any`.
 
 ### BulkEvaluationResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `failed` | integer | Yes |  |
 | `passed` | integer | Yes |  |
@@ -290,7 +290,7 @@ One of: `rated`, `incomplete`, `any`.
 
 ### BulkPromoteRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_ids` | array of string (uuid) | Yes |  |
 | `notes` | string or null | No |  |
@@ -299,7 +299,7 @@ One of: `rated`, `incomplete`, `any`.
 
 ### BulkPromotionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `failed` | integer | Yes |  |
 | `promoted` | integer | Yes |  |
@@ -308,7 +308,7 @@ One of: `rated`, `incomplete`, `any`.
 
 ### CreateRuleRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `accepted_grade_status` | [AcceptedGradeStatus](#acceptedgradestatus) | No | Default: `"rated"`. |
 | `allowed_licenses` | array of string or null | No |  |
@@ -327,7 +327,7 @@ One of: `rated`, `incomplete`, `any`.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
@@ -336,7 +336,7 @@ Standard error response body returned by all endpoints on failure.
 
 The outcome of one promotion gate rule.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `passed` | boolean | Yes |  |
 | `reason` | string | Yes | Why it passed, or the violation message(s) when it did not. |
@@ -346,7 +346,7 @@ The outcome of one promotion gate rule.
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -355,7 +355,7 @@ Pagination metadata for list responses.
 
 ### PolicyViolation
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `message` | string | Yes |  |
 | `rule` | string | Yes |  |
@@ -363,7 +363,7 @@ Pagination metadata for list responses.
 
 ### PromoteArtifactRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `notes` | string or null | No |  |
 | `skip_policy_check` | boolean | No |  |
@@ -371,7 +371,7 @@ Pagination metadata for list responses.
 
 ### PromotionHistoryEntry
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `artifact_path` | string | Yes |  |
@@ -388,14 +388,14 @@ Pagination metadata for list responses.
 
 ### PromotionHistoryResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [PromotionHistoryEntry](#promotionhistoryentry) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
 
 ### PromotionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `gate_results` | array of [GateResult](#gateresult) | Yes | Every gate rule the promotion was evaluated against, passed or not, with the reason: `[{"rule","passed","reason"}]`. Empty when the policy check was skipped or never reached. |
 | `message` | string or null | No |  |
@@ -408,14 +408,14 @@ Pagination metadata for list responses.
 
 ### PromotionRuleListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [PromotionRuleResponse](#promotionruleresponse) | Yes |  |
 | `total` | integer | Yes |  |
 
 ### PromotionRuleResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `accepted_grade_status` | [AcceptedGradeStatus](#acceptedgradestatus) | Yes | The weakest grade status of the source repository `min_health_score` accepts: `rated` (default: a repository whose scans failed, cataloged nothing or assessed only in part fails the rule whatever the score), `incomplete` (only a repository with nothing assessed fails) or `any` (the score alone decides, the behaviour before 1.12). Not checked when `min_health_score` is unset. |
 | `allowed_licenses` | array of string or null | No |  |
@@ -437,7 +437,7 @@ Pagination metadata for list responses.
 
 What a promotion carried into the target.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `acknowledgements_carried` | integer | Yes |  |
 | `acknowledgements_left_behind` | integer | Yes | Decisions the promoter could not carry: the finding is open in the target. |
@@ -446,14 +446,14 @@ What a promotion carried into the target.
 
 ### RejectArtifactRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `notes` | string or null | No |  |
 | `reason` | string | Yes |  |
 
 ### RejectionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `reason` | string | Yes |  |
@@ -463,7 +463,7 @@ What a promotion carried into the target.
 
 ### ReleaseTargetResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `linked` | boolean | Yes | Whether this staging repository has a linked release target. |
 | `release_repository_id` | string (uuid) or null | No | The release repository ID, if linked and readable by the caller. |
@@ -471,13 +471,13 @@ What a promotion carried into the target.
 
 ### SetReleaseTargetRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `release_repository_key` | string or null | No | Repository key of the release (local) repository to link. Pass `null` or omit to remove the link. |
 
 ### UpdateRuleRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `accepted_grade_status` | null or [AcceptedGradeStatus](#acceptedgradestatus) | No |  |
 | `allowed_licenses` | array of string or null | No |  |

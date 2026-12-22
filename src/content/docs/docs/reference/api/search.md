@@ -130,7 +130,7 @@ GET /api/v1/search/trending
 
 ### AdvancedSearchResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `facets` | [FacetsResponse](#facetsresponse) | Yes |  |
 | `items` | array of [SearchResultItem](#searchresultitem) | Yes |  |
@@ -138,7 +138,7 @@ GET /api/v1/search/trending
 
 ### ChecksumArtifact
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `content_type` | string | Yes |  |
@@ -153,13 +153,13 @@ GET /api/v1/search/trending
 
 ### ChecksumSearchResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts` | array of [ChecksumArtifact](#checksumartifact) | Yes |  |
 
 ### FacetsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `content_types` | array of [FacetValue](#facetvalue) | Yes |  |
 | `formats` | array of [FacetValue](#facetvalue) | Yes |  |
@@ -167,14 +167,14 @@ GET /api/v1/search/trending
 
 ### FacetValue
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `count` | integer (int64) | Yes |  |
 | `value` | string | Yes |  |
 
 ### PaginationInfo
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes |  |
 | `per_page` | integer (int32) | Yes |  |
@@ -183,13 +183,13 @@ GET /api/v1/search/trending
 
 ### QuickSearchResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `results` | array of [SearchResultItem](#searchresultitem) | Yes |  |
 
 ### SearchResultItem
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `format` | string or null | No |  |
@@ -206,6 +206,6 @@ GET /api/v1/search/trending
 
 ### SuggestResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `suggestions` | array of string | Yes |  |

@@ -340,14 +340,14 @@ GET /api/v1/curation/stats
 
 ### BulkStatusRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `ids` | array of string (uuid) | Yes |  |
 | `reason` | string | Yes |  |
 
 ### CurationCreateRuleRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | string | Yes |  |
 | `architecture` | string | No |  |
@@ -362,7 +362,7 @@ GET /api/v1/curation/stats
 
 ### CurationPackageResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `architecture` | string or null | No |  |
 | `attestation_error` | string or null | No |  |
@@ -390,7 +390,7 @@ GET /api/v1/curation/stats
 
 ### CurationUpdateRuleRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | string | Yes |  |
 | `architecture` | string | No |  |
@@ -404,14 +404,14 @@ GET /api/v1/curation/stats
 
 ### ReEvaluateRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `default_action` | string | Yes |  |
 | `staging_repo_id` | string (uuid) | Yes |  |
 
 ### RuleResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | string | Yes |  |
 | `architecture` | string | Yes |  |
@@ -432,21 +432,21 @@ GET /api/v1/curation/stats
 
 ### StatsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `counts` | array of [StatusCount](#statuscount) | Yes |  |
 | `staging_repo_id` | string (uuid) | Yes |  |
 
 ### StatusCount
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `count` | integer (int64) | Yes |  |
 | `status` | string | Yes |  |
 
 ### SyncTriggerResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `repository` | string | Yes | The repository key the sync was triggered for. |
 | `status_url` | string or null | No | Remote MCP registry only: where to poll the background pass (`GET /api/v1/repositories/{key}/mcp/sync`). |
@@ -455,7 +455,7 @@ GET /api/v1/curation/stats
 
 ### VersionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `package_count` | integer (int64) | Yes | The number of approved packages frozen into the snapshot. |
 | `published` | boolean | Yes | Whether this version's signed repodata has been published yet. |

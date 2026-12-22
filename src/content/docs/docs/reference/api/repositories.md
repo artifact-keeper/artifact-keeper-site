@@ -1254,7 +1254,7 @@ GET /api/v1/tree/content
 
 ### AddVirtualMemberRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `member_key` | string | Yes |  |
 | `priority` | integer (int32) or null | No |  |
@@ -1263,7 +1263,7 @@ GET /api/v1/tree/content
 
 One allowlist entry, as stored and as exchanged over the API.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | Yes | Exact conda package name, or a glob (`*`, `?`). Case-insensitive. |
 | `subdirs` | array of string | No | Optional subdirs the entry applies to (`noarch`, `linux-64`, ...). Omitted or empty: every subdir. |
@@ -1275,7 +1275,7 @@ One of: `all_members`, `remote_only`.
 
 ### ArtifactListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `components` | array of [MavenComponentResponse](#mavencomponentresponse) or null | No | Maven component grouping. Only present when `group_by=maven_component`. |
 | `docker_tags` | array of [DockerTagResponse](#dockertagresponse) or null | No | Docker tag grouping. Only present when `group_by=docker_tag`. |
@@ -1289,7 +1289,7 @@ One of: `all_members`, `remote_only`.
 
 The immutable origin record stamped on every artifact at ingest.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `kind` | string | Yes | How the artifact entered the registry: `hosted`, `proxy`, `virtual` or `migration`. |
 | `repository_key` | string | Yes | Key of the repository the artifact was uploaded to, fetched through, or imported into. |
@@ -1300,14 +1300,14 @@ The immutable origin record stamped on every artifact at ingest.
 
 One artifact the client holds locally.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | Yes | Repository path the client would upload to (e.g. `com/acme/lib/1.0/lib-1.0.jar`). |
 | `sha256` | string | Yes | Lowercase or uppercase hex SHA-256 of the local file. |
 
 ### ArtifactResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `analyzable` | boolean | Yes | Whether this artifact can have an SBOM generated or a security scan run against it. `true` for hosted artifacts, which carry a real DB id. |
 | `cache_cached_at` | string (date-time) or null | No | When the proxy cache entry for this artifact was last written. Only populated for Remote (proxy) repositories whose proxy service is configured AND that have a cache-metadata blob for this path. |
@@ -1336,7 +1336,7 @@ One artifact the client holds locally.
 
 Version history for one artifact coordinate, newest first.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ArtifactVersionResponse](#artifactversionresponse) | Yes |  |
 | `path` | string | Yes |  |
@@ -1346,7 +1346,7 @@ Version history for one artifact coordinate, newest first.
 
 One immutable stored revision of a versioned artifact.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `content_type` | string | Yes |  |
@@ -1360,7 +1360,7 @@ One immutable stored revision of a versioned artifact.
 
 Non-secret provider settings for an `aws_ecr` / `aws_codeartifact` upstream.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `domain` | string or null | No | CodeArtifact only: domain name. Required for `aws_codeartifact`. |
 | `domain_owner` | string or null | No | CodeArtifact only: account id owning the domain. Defaults to the caller's account. |
@@ -1372,7 +1372,7 @@ Non-secret provider settings for an `aws_ecr` / `aws_codeartifact` upstream.
 
 `202` answer of a seed request.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `concurrency` | integer (int32) | Yes |  |
 | `duplicates_ignored` | integer (int64) | Yes |  |
@@ -1386,7 +1386,7 @@ Non-secret provider settings for an `aws_ecr` / `aws_codeartifact` upstream.
 
 ### CacheSeedItem
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string or null | No |  |
 | `path` | string | Yes |  |
@@ -1400,7 +1400,7 @@ Non-secret provider settings for an `aws_ecr` / `aws_codeartifact` upstream.
 
 A seed job and its inventory, in input order.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `concurrency` | integer (int32) | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -1420,7 +1420,7 @@ A seed job and its inventory, in input order.
 
 Seed options. Unknown fields are ignored.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `concurrency` | integer (int32) or null | No | Items fetched at once (1 to 16, default 4). |
 | `max_total_bytes` | integer (int64) or null | No | Stop fetching once this many bytes were fetched by the job; the remaining items are reported `refused`. Unbounded when absent. |
@@ -1429,7 +1429,7 @@ Seed options. Unknown fields are ignored.
 
 Body of `POST /api/v1/repositories/{key}/cache/seed`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `content` | object | Yes | For `paths`: repository-relative paths, either as a JSON array of strings or as newline-separated text. Blank lines and `#` comment lines of the text form are skipped, a leading `/` is dropped and a repeated path is seeded once. |
 | `kind` | string | Yes | Manifest kind. Only `paths` is implemented; `pypi-requirements`, `npm-lockfile`, `oci-images` and `hf-models` are planned and answer 400 for now. |
@@ -1439,7 +1439,7 @@ Body of `POST /api/v1/repositories/{key}/cache/seed`.
 
 Item counts of a seed job.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `already_cached` | integer (int64) | Yes |  |
 | `cached` | integer (int64) | Yes |  |
@@ -1450,7 +1450,7 @@ Item counts of a seed job.
 
 ### CacheTtlResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cache_ttl_seconds` | integer (int64) | Yes |  |
 | `repository_key` | string | Yes |  |
@@ -1459,7 +1459,7 @@ Item counts of a seed job.
 
 Current proxy-cache usage of one repository.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bytes` | integer (int64) | Yes | Bytes held by the repository's cached objects. |
 | `entries` | integer (int64) | Yes | Cached objects (catalogue rows with a body). |
@@ -1468,7 +1468,7 @@ Current proxy-cache usage of one repository.
 
 The allowlist of a virtual conda repository, as stored and as accepted by `PUT /api/v1/repositories/{key}/allowlist`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes | Whether the list is enforced. Required: an enabled empty list admits nothing from the members it applies to. |
 | `entries` | array of [AllowlistEntry](#allowlistentry) | No | The admitted packages. |
@@ -1476,7 +1476,7 @@ The allowlist of a virtual conda repository, as stored and as accepted by `PUT /
 
 ### CondaAllowlistResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes | Whether the list is enforced. `false` when none is configured. |
 | `entries` | array of [AllowlistEntry](#allowlistentry) | Yes | The admitted packages. |
@@ -1487,7 +1487,7 @@ The allowlist of a virtual conda repository, as stored and as accepted by `PUT /
 
 ### CreateRepositoryRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_anonymous_access` | boolean or null | No | Alias for `is_public`. When set to true, anonymous users can download artifacts from this repository without authentication. |
 | `allow_public_with_upstream_credentials` | boolean or null | No | Accept a public repository that carries upstream credentials. |
@@ -1544,7 +1544,7 @@ The allowlist of a virtual conda repository, as stored and as accepted by `PUT /
 
 ### CreateVirtualMemberInput
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `priority` | integer (int32) | No |  |
 | `repo_key` | string | Yes |  |
@@ -1553,7 +1553,7 @@ The allowlist of a virtual conda repository, as stored and as accepted by `PUT /
 
 Fields left absent are preserved; provided fields (including an explicit empty list) replace the stored value. Applied on top of the currently stored config, or on top of the default when none exists yet.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_encoded_separators` | boolean or null | No |  |
 | `architectures` | array of string or null | No |  |
@@ -1583,7 +1583,7 @@ One of: `upstream_passthrough`, `eager`.
 
 P2 Debian remote proxy filter config (dist/component/arch allowlists).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_encoded_separators` | boolean | No | Defense-in-depth: when `false` (the default) a proxy request whose path carries a percent-encoded path separator (`%2f` = `/`, `%5c` = `\`, at any decode layer) is rejected with 400 before any upstream fetch. APT never percent-encodes path separators, so this only ever blocks path-confusion/traversal probes; set it `true` to opt out for a nonstandard upstream that genuinely requires encoded separators. |
 | `architectures` | array of string | No | Architectures (e.g. `amd64`, `arm64`) to proxy. Empty/`["*"]` = all. |
@@ -1601,7 +1601,7 @@ P2 Debian remote proxy filter config (dist/component/arch allowlists).
 
 A Docker/OCI tag grouped by (image, tag).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | string (uuid) | Yes | Representative manifest artifact ID. |
 | `image` | string | Yes | Image name (no registry host, no tag). Maps to the OCI v2 `<name>` path segment, which may include slashes (e.g. `library/postgres`). |
@@ -1619,7 +1619,7 @@ A Docker/OCI tag grouped by (image, tag).
 
 Per-repository egress proxy settings.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `mode` | string | Yes | `inherit` (follow the process `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` environment - the default), `direct` (never proxy this repository, even when the environment sets one), or `explicit` (use `proxy_url`, ignoring the environment entirely). |
 | `no_proxy` | string or null | No | Comma-separated hosts / domain suffixes / CIDRs that bypass the proxy for this repository. Only meaningful when `mode` is `explicit`. |
@@ -1629,7 +1629,7 @@ Per-repository egress proxy settings.
 
 Read-back of a repository's egress-proxy settings. Carries no secret.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `mode` | string | Yes | `inherit`, `direct` or `explicit`. |
 | `no_proxy` | string or null | No | The configured bypass list, if any. |
@@ -1640,14 +1640,14 @@ Read-back of a repository's egress-proxy settings. Carries no secret.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### InvalidateCacheResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `invalidated` | boolean | Yes |  |
 | `path` | string | Yes |  |
@@ -1657,7 +1657,7 @@ Standard error response body returned by all endpoints on failure.
 
 The most recent successful promotion of an artifact out of its repository. Lets a client badge a staging artifact as "promoted -> target" without cross-referencing the promotion-history view.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `promoted_at` | string (date-time) | Yes | When the promotion was recorded. |
 | `status` | string | Yes | Always `promoted`; rejected and pending attempts are never reported here. |
@@ -1667,7 +1667,7 @@ The most recent successful promotion of an artifact out of its repository. Lets 
 
 A Maven component grouped by GAV (groupId, artifactId, version).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_files` | array of string | Yes | Individual filenames belonging to this component. |
 | `artifact_id` | string | Yes | Maven artifactId (e.g. `junit-jupiter-api`). |
@@ -1683,7 +1683,7 @@ A Maven component grouped by GAV (groupId, artifactId, version).
 
 ### MissingArtifact
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | Yes |  |
 | `reason` | [MissingReason](#missingreason) | Yes |  |
@@ -1691,13 +1691,13 @@ A Maven component grouped by GAV (groupId, artifactId, version).
 
 ### MissingArtifactsRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ArtifactPresenceItem](#artifactpresenceitem) | Yes | Items to check, at most 1000 per request. |
 
 ### MissingArtifactsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checked` | integer | Yes | Number of items checked (the request's item count). |
 | `missing` | array of [MissingArtifact](#missingartifact) | Yes | Items the repository does not hold with the given content, in request order. |
@@ -1710,7 +1710,7 @@ One of: `not_found`, `checksum_mismatch`.
 
 ### NpmScopePolicyResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `active` | boolean | Yes | Whether the stored policy actually restricts anything. `false` means virtual resolution treats this repository as unrestricted. |
 | `allow_unscoped` | boolean | Yes |  |
@@ -1725,7 +1725,7 @@ One of: `keep`, `delete`.
 
 ### OnUpstreamNotFoundResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `on_upstream_not_found` | [OnUpstreamNotFound](#onupstreamnotfound) | Yes |  |
 | `repository_key` | string | Yes |  |
@@ -1734,7 +1734,7 @@ One of: `keep`, `delete`.
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -1745,7 +1745,7 @@ Pagination metadata for list responses.
 
 A Remote repository's proxy-cache cap and current usage.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `at_cap` | string | Yes | What happens when a fill takes the cache over the cap: `evict_lru` (least recently used entries are evicted until usage is back under the cap; new fills are refused only while eviction cannot get there). |
 | `cap_bytes` | integer (int64) or null | No | The cap in bytes, or `null` when the cache is uncapped. |
@@ -1757,7 +1757,7 @@ A Remote repository's proxy-cache cap and current usage.
 
 Body for declaring that a locally-owned PyPI project tracks an upstream one.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `tracks_url` | string | Yes | Upstream Simple index project URL this local project tracks, e.g. `https://pypi.org/simple/acme-sdk/`. Recorded and emitted as the PEP 708 `tracks` value. |
 
@@ -1765,7 +1765,7 @@ Body for declaring that a locally-owned PyPI project tracks an upstream one.
 
 A single PEP 708 `tracks` declaration.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `normalized_name` | string | Yes | PEP 503 normalized project name. |
 | `repository_key` | string | Yes |  |
@@ -1775,7 +1775,7 @@ A single PEP 708 `tracks` declaration.
 
 All `tracks` declarations on a repository.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [PypiTrackResponse](#pypitrackresponse) | Yes |  |
 
@@ -1783,7 +1783,7 @@ All `tracks` declarations on a repository.
 
 Result of a repodata rebuild request.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `packages` | integer (int64) | No | Packages the revision lists, when `status` is `built`. |
 | `revision` | integer (int64) | No | The revision now served, when `status` is `built`. |
@@ -1804,7 +1804,7 @@ One of: `precomputed`, `on_request`.
 
 ### RepositoryCapabilities
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `rpm_repodata_depth` | [RpmRepodataDepthCapability](#rpmrepodatadepthcapability) | Yes |  |
 | `rpm_repodata_mode` | [RpmRepodataModeCapability](#rpmrepodatamodecapability) | Yes |  |
@@ -1813,7 +1813,7 @@ One of: `precomputed`, `on_request`.
 
 A repository delete job, in the shape of a migration job (`GET /api/v1/migrations/{id}`).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `completed_items` | integer (int32) | Yes | Artifact rows deleted so far. |
 | `created_at` | string (date-time) | Yes |  |
@@ -1836,14 +1836,14 @@ A repository delete job, in the shape of a migration job (`GET /api/v1/migration
 
 ### RepositoryListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [RepositoryResponse](#repositoryresponse) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
 
 ### RepositoryResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_anonymous_access` | boolean | Yes | Whether anonymous (unauthenticated) downloads are allowed. This is always equal to `is_public` and provided as a convenience alias so the semantics are clear for remote (pull-through cache) repositories. |
 | `allow_public_with_upstream_credentials` | boolean | Yes | Whether an administrator accepted that state by sending `allow_public_with_upstream_credentials: true`. A repository that was already public with credentials before the guardrail existed reports `public_with_upstream_credentials: true` with this `false`. |
@@ -1904,7 +1904,7 @@ A repository delete job, in the shape of a migration job (`GET /api/v1/migration
 
 Deduplicated storage-accounting response for a single repository.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `blob_count` | integer (int64) | Yes | Distinct physical objects (dedup keys) this repository references. |
 | `computed_at` | string (date-time) or null | No | When these figures were last recomputed. `null` before the first refresh. |
@@ -1922,7 +1922,7 @@ Deduplicated storage-accounting response for a single repository.
 
 Per-prefix (folder tree) storage rollup response.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `children` | array of [StorageTreeNode](#storagetreenode) | Yes | Descendant folder nodes, up to `depth` levels below `node`, largest `logical_bytes` first. |
 | `computed_at` | string (date-time) or null | No | When the rollup was last recomputed. `null` before the first refresh. |
@@ -1942,21 +1942,21 @@ One of: `public`, `internal`, `private`.
 
 A single routing rule that maps an incoming path to a rewritten path.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `path_pattern` | string | Yes | Regex pattern matched against the full request path. Use capture groups to extract portions for the rewrite template. |
 | `rewrite_to` | string | Yes | Rewrite template. Use `$1`, `$2`, etc. to reference captured groups from `path_pattern`. |
 
 ### RoutingRulesResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `repository_key` | string | Yes |  |
 | `rules` | array of [RoutingRule](#routingrule) | Yes |  |
 
 ### RpmRepodataDepthCapability
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `default` | integer (int32) | Yes |  |
 | `max` | integer (int32) | Yes |  |
@@ -1967,27 +1967,27 @@ A single routing rule that maps an incoming path to a rewritten path.
 
 Precomputed RPM repodata: `repodata_mode` and `POST /api/v1/repositories/{key}/rpm/repodata/rebuild`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `default` | [RepodataMode](#repodatamode) | Yes |  |
 | `supported` | boolean | Yes |  |
 
 ### SetCacheTtlRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cache_ttl_seconds` | integer (int64) | Yes | Freshness lifetime, in seconds, for this remote's mutable paths (indexes, packuments, tag manifests, GitHub release lookups); immutable artifacts are cached forever regardless. 1 to 315360000 (~10 years); the maximum means mutable paths are never revalidated. Lowering it also applies to entries already cached, measured from when each was cached or last revalidated; raising it applies from each entry's next revalidation. |
 
 ### SetNpmScopePolicyRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_unscoped` | boolean | No | Whether unscoped package names may be resolved through this repository. Defaults to `false` when an allow-list is submitted. |
 | `allowed_scopes` | array of string | Yes | npm scopes (each starting with `@`) that may be resolved through this repository. An empty list places no scope restriction. |
 
 ### SetOnUpstreamNotFoundRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `on_upstream_not_found` | [OnUpstreamNotFound](#onupstreamnotfound) | Yes | What this remote (proxy) repository does when upstream answers 404/410 for a path that has a cached positive body. `keep` serves the cached copy and leaves it in place with no negative marker - for deployments that use the proxy cache as a continuity copy of an external registry whose content may disappear upstream. |
 
@@ -1995,19 +1995,19 @@ Precomputed RPM repodata: `repodata_mode` and `POST /api/v1/repositories/{key}/r
 
 Body of `PUT .../proxy-cache-cap`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cap_bytes` | integer (int64) | Yes | The most bytes the repository's proxy cache may hold. Must be positive; remove the cap with `DELETE`. |
 
 ### SetRoutingRulesRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `rules` | array of [RoutingRule](#routingrule) | Yes | Ordered list of routing rules. Each rule specifies a regex pattern and a rewrite template. |
 
 ### SetStaleIfErrorGraceRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `stale_if_error_grace_seconds` | integer (int64) | Yes | RFC 5861 `stale-if-error` grace window, in seconds, for this remote: how long a cached body past its freshness TTL may still be served when the upstream is unreachable (5xx / timeout / transport). `0`..=2592000 (30 days). |
 
@@ -2015,20 +2015,20 @@ Body of `PUT .../proxy-cache-cap`.
 
 The upstream limits of a remote (proxy) repository. A `PUT` replaces both limits: a field that is omitted, `null` or `0` clears that limit, so send both to change one.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bytes_per_day` | integer (int64) or null | No | Bytes this remote (proxy) repository may read from its upstream per UTC day, counted as they come off the upstream connection (detached cache fills included). Once they are spent, a request that would contact the upstream gets `429 UPSTREAM_BUDGET_EXCEEDED` with `Retry-After` until the next UTC midnight; cached content keeps serving. |
 | `max_object_bytes` | integer (int64) or null | No | Largest object this remote (proxy) repository reads from its upstream, in bytes, metadata documents included. An upstream response that advertises a larger `Content-Length` is refused before its body is read with `502 UPSTREAM_OBJECT_TOO_LARGE`. |
 
 ### SetUpstreamModeRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `upstream_mode` | [UpstreamMode](#upstreammode) | Yes | Whether this remote (proxy) repository may contact its upstream. `online` (the default) proxies as usual. |
 
 ### StaleIfErrorGraceResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `last_stale_served_at` | string (date-time) or null | No | When this replica last served a stale-if-error response for the repository within the past 24 hours, or `null`. A non-null value means the upstream was recently unreachable. |
 | `override_seconds` | integer (int64) or null | No | The per-repository override, or `null` when none is stored (the instance default then applies). |
@@ -2039,7 +2039,7 @@ The upstream limits of a remote (proxy) repository. A `PUT` replaces both limits
 
 Request body for storage GC.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `dry_run` | boolean | Yes | When true, report what would be deleted without actually deleting. Required: an absent field is a rejected request, never a live delete. |
 
@@ -2047,7 +2047,7 @@ Request body for storage GC.
 
 Result of a storage GC run.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_removed` | integer (int64) | Yes |  |
 | `budget_exhausted` | string or null | No | Which per-run budget ended this pass early: `keys`, `bytes` or `time` (`STORAGE_GC_MAX_KEYS_PER_RUN`, `STORAGE_GC_MAX_BYTES_PER_RUN`, `STORAGE_GC_MAX_RUN_SECS`). `null` when the pass saw every eligible candidate. |
@@ -2061,7 +2061,7 @@ Result of a storage GC run.
 
 One folder node in the per-prefix storage rollup.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `blob_count` | integer (int64) | Yes | Distinct physical objects under this prefix. |
 | `depth` | integer (int32) | Yes | Number of path segments in `prefix` (0 = root). |
@@ -2072,7 +2072,7 @@ One folder node in the per-prefix storage rollup.
 
 ### TreeNodeResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `children_count` | integer (int64) or null | No |  |
 | `created_at` | string or null | No |  |
@@ -2086,13 +2086,13 @@ One folder node in the per-prefix storage rollup.
 
 ### TreeResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `nodes` | array of [TreeNodeResponse](#treenoderesponse) | Yes |  |
 
 ### UpdateRepositoryRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_anonymous_access` | boolean or null | No | Alias for `is_public`. When set to true, anonymous users can download artifacts without authentication. |
 | `allow_public_with_upstream_credentials` | boolean or null | No | Accept a public repository that carries upstream credentials. |
@@ -2141,13 +2141,13 @@ One folder node in the per-prefix storage rollup.
 
 This body is the COMPLETE desired member list, not a partial patch. Any current member whose key is absent from `members` is removed; keys present are inserted or have their priority updated.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `members` | array of [VirtualMemberPriority](#virtualmemberpriority) | Yes | The complete desired member set. Members not listed here are removed. |
 
 ### UpstreamAuthRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_public_with_upstream_credentials` | boolean or null | No | Accept upstream credentials on a public repository; see `allow_public_with_upstream_credentials` on the repository update request. Without it, configuring credentials on a public repository is refused with 400 `PUBLIC_REMOTE_UPSTREAM_CREDENTIALS`. |
 | `auth_type` | string | Yes | Auth type: "basic", "bearer", "aws_ecr", "aws_codeartifact", or "none" to remove. |
@@ -2159,14 +2159,14 @@ This body is the COMPLETE desired member list, not a partial patch. Any current 
 
 Upstream filter of a Remote repository, as stored and as exchanged over the API.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `exclude_patterns` | array of string | No | A path matching any of these regexes is never fetched from upstream. Exclusion wins over inclusion. |
 | `include_patterns` | array of string | No | If non-empty, a path is fetched from upstream only when it matches at least one of these regexes (search semantics; anchor with `^`/`$`). |
 
 ### UpstreamFilterResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `active` | boolean | Yes | Whether a filter is enforced (`false` when none is configured). A stored filter that can no longer be read is enforced as refuse-all, so it reports `true` with `error` set and both lists empty. |
 | `error` | string or null | No | Set when the stored filter is unusable (only possible after a direct database edit): every upstream fetch for this repository is refused until a valid filter is saved or the filter is deleted. |
@@ -2176,7 +2176,7 @@ Upstream filter of a Remote repository, as stored and as exchanged over the API.
 
 ### UpstreamLimitsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bytes_per_day` | integer (int64) or null | No | Daily upstream byte budget, or `null` for none. |
 | `bytes_today` | integer (int64) | Yes | Bytes recorded against the budget today (UTC). Counted only while a budget is set; reads still in flight are added within seconds. |
@@ -2192,7 +2192,7 @@ One of: `online`, `cache_only`.
 
 ### UpstreamModeResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `effective_upstream_mode` | [UpstreamMode](#upstreammode) | Yes | The mode the proxy enforces: `cache_only` whenever the instance-wide `PROXY_UPSTREAM_MODE=cache_only` override is set, else `upstream_mode`. |
 | `repository_key` | string | Yes |  |
@@ -2206,14 +2206,14 @@ One of: `available`, `strict`.
 
 ### VirtualMemberPriority
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `member_key` | string | Yes | Key of the member repository. Inserted if it is not already a member. |
 | `priority` | integer (int32) | Yes | Resolution priority. Lower values are searched first. |
 
 ### VirtualMemberResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -2225,6 +2225,6 @@ One of: `available`, `strict`.
 
 ### VirtualMembersListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `members` | array of [VirtualMemberResponse](#virtualmemberresponse) | Yes |  |

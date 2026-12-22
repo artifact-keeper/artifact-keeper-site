@@ -130,7 +130,7 @@ POST /api/v1/admin/telemetry/settings
 
 ### CrashListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [CrashReport](#crashreport) | Yes |  |
 | `total` | integer (int64) | Yes |  |
@@ -139,7 +139,7 @@ POST /api/v1/admin/telemetry/settings
 
 A stored crash report.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `app_version` | string | Yes |  |
 | `component` | string | Yes |  |
@@ -162,13 +162,13 @@ A stored crash report.
 
 ### SubmitCrashesRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `ids` | array of string (uuid) | Yes |  |
 
 ### SubmitResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `marked_submitted` | integer (int64) | Yes |  |
 
@@ -176,7 +176,7 @@ A stored crash report.
 
 Telemetry configuration.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 | `include_logs` | boolean | Yes |  |

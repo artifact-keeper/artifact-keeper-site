@@ -175,7 +175,7 @@ DELETE /api/v1/groups/{id}/members
 
 ### CreateGroupRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `description` | string or null | No |  |
 | `name` | string | Yes |  |
@@ -184,28 +184,28 @@ DELETE /api/v1/groups/{id}/members
 
 Has every field of [GroupResponse](#groupresponse), and these.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `members` | array of [GroupMemberResponse](#groupmemberresponse) | Yes | Paginated list of group members. |
 | `members_total` | integer (int64) | Yes | Total number of members in the group. Clients can compare this against the length of `members` to determine whether additional pages exist. |
 
 ### GroupListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [GroupResponse](#groupresponse) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
 
 ### GroupMemberListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `members` | array of [GroupMemberResponse](#groupmemberresponse) | Yes | Paginated list of group members. |
 | `members_total` | integer (int64) | Yes | Total number of members in the group. Clients can compare this against the length of `members` to determine whether additional pages exist. |
 
 ### GroupMemberResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `display_name` | string or null | No |  |
 | `joined_at` | string (date-time) | Yes |  |
@@ -214,7 +214,7 @@ Has every field of [GroupResponse](#groupresponse), and these.
 
 ### GroupResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `description` | string or null | No |  |
@@ -226,7 +226,7 @@ Has every field of [GroupResponse](#groupresponse), and these.
 
 ### MembersRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `user_ids` | array of string (uuid) | Yes |  |
 
@@ -234,7 +234,7 @@ Has every field of [GroupResponse](#groupresponse), and these.
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |

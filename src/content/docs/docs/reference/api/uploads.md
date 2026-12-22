@@ -125,7 +125,7 @@ PUT /api/v1/uploads/{session_id}/complete
 
 Returned by `POST /api/v1/uploads` (status 200, no session opened) when `skip_if_present` is set and the artifact is already stored.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `already_present` | boolean | Yes | Always `true`; lets a client tell this body from a session body. |
 | `artifact_id` | string (uuid) | Yes |  |
@@ -135,7 +135,7 @@ Returned by `POST /api/v1/uploads` (status 200, no session opened) when `skip_if
 
 ### ChunkResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bytes_received` | integer (int64) | Yes |  |
 | `chunk_index` | integer (int32) | Yes |  |
@@ -144,7 +144,7 @@ Returned by `POST /api/v1/uploads` (status 200, no session opened) when `skip_if
 
 ### CompleteResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `checksum_sha256` | string | Yes |  |
@@ -153,7 +153,7 @@ Returned by `POST /api/v1/uploads` (status 200, no session opened) when `skip_if
 
 ### CreateSessionRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_metadata` | any | No | Source artifact metadata for peer replication. |
 | `artifact_metadata_format` | string or null | No | Source artifact metadata format for peer replication. |
@@ -173,7 +173,7 @@ Returned by `POST /api/v1/uploads` (status 200, no session opened) when `skip_if
 
 ### CreateSessionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `chunk_count` | integer (int32) | Yes |  |
 | `chunk_size` | integer (int32) | Yes |  |
@@ -184,14 +184,14 @@ Returned by `POST /api/v1/uploads` (status 200, no session opened) when `skip_if
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### SessionStatusResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) or null | No | The committed artifact, once `status` is `completed`. |
 | `artifact_path` | string | Yes |  |

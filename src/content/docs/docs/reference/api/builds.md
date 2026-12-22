@@ -175,19 +175,19 @@ POST /api/v1/builds/{id}/artifacts
 
 ### AddBuildArtifactsRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts` | array of [BuildArtifactInputPayload](#buildartifactinputpayload) | Yes |  |
 
 ### AddBuildArtifactsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts` | array of [BuildArtifactResponse](#buildartifactresponse) | Yes |  |
 
 ### BuildArtifact
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `name` | string | Yes |  |
@@ -196,7 +196,7 @@ POST /api/v1/builds/{id}/artifacts
 
 ### BuildArtifactDiff
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | Yes |  |
 | `new_checksum` | string | Yes |  |
@@ -207,7 +207,7 @@ POST /api/v1/builds/{id}/artifacts
 
 ### BuildArtifactInputPayload
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `module_name` | string or null | No |  |
@@ -217,7 +217,7 @@ POST /api/v1/builds/{id}/artifacts
 
 ### BuildArtifactResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `build_id` | string (uuid) | Yes |  |
 | `checksum_sha256` | string | Yes |  |
@@ -230,7 +230,7 @@ POST /api/v1/builds/{id}/artifacts
 
 ### BuildDiffResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `added` | array of [BuildArtifact](#buildartifact) | Yes |  |
 | `build_a` | string (uuid) | Yes |  |
@@ -240,14 +240,14 @@ POST /api/v1/builds/{id}/artifacts
 
 ### BuildListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [BuildResponse](#buildresponse) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
 
 ### BuildModule
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts` | array of [BuildArtifact](#buildartifact) | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -255,7 +255,7 @@ POST /api/v1/builds/{id}/artifacts
 
 ### BuildResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `agent` | string or null | No |  |
 | `artifact_count` | integer (int32) or null | No |  |
@@ -277,7 +277,7 @@ POST /api/v1/builds/{id}/artifacts
 
 ### CreateBuildRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `agent` | string or null | No |  |
 | `build_number` | integer (int32) | Yes |  |
@@ -291,20 +291,20 @@ POST /api/v1/builds/{id}/artifacts
 
 ### DeleteBuildFailure
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | string (uuid) | Yes |  |
 | `reason` | string | Yes | `not_found` or `forbidden` |
 
 ### DeleteBuildsRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `ids` | array of string (uuid) | Yes | Build ids, 1 to 100 distinct ids. Duplicates are dropped before the count, so repeating one id never fails the size check. |
 
 ### DeleteBuildsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `deleted` | array of string (uuid) | Yes |  |
 | `failed` | array of [DeleteBuildFailure](#deletebuildfailure) | Yes |  |
@@ -313,7 +313,7 @@ POST /api/v1/builds/{id}/artifacts
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -322,7 +322,7 @@ Pagination metadata for list responses.
 
 ### UpdateBuildRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `finished_at` | string (date-time) or null | No |  |
 | `status` | string | Yes |  |

@@ -291,7 +291,7 @@ GET /api/v1/signing/repositories/{repo_id}/public-key
 
 ### CreateKeyPayload
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `algorithm` | string or null | No | `rsa2048`, `rsa4096`, or `ed25519` (with `key_type=gpg` only). Default: `rsa4096`, or the `key_type` alias when that names a size. |
 | `key_type` | string or null | No | Key family: `gpg` (OpenPGP; required for Debian/RPM metadata signing) or `rsa` (X.509 keypair for raw-RSA formats such as Alpine and Conda). `rsa2048`/`rsa4096` are accepted as aliases for `rsa`. |
@@ -304,14 +304,14 @@ GET /api/v1/signing/repositories/{repo_id}/public-key
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### KeyListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `keys` | array of [SigningKeyPublic](#signingkeypublic) | Yes |  |
 | `total` | integer | Yes |  |
@@ -320,7 +320,7 @@ Standard error response body returned by all endpoints on failure.
 
 Repository signing configuration.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -335,7 +335,7 @@ Repository signing configuration.
 
 Response from a deliberate per-artifact signing action.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `algorithm` | string | Yes |  |
 | `artifact_id` | string (uuid) | Yes |  |
@@ -344,7 +344,7 @@ Response from a deliberate per-artifact signing action.
 
 ### SigningConfigResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `key` | null or [SigningKeyPublic](#signingkeypublic) | No |  |
 | `repository_id` | string (uuid) | Yes |  |
@@ -357,7 +357,7 @@ Response from a deliberate per-artifact signing action.
 
 Public view of a signing key (no private material).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `algorithm` | string | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -378,7 +378,7 @@ Public view of a signing key (no private material).
 
 A cryptographic attestation that links a repository signing key to an external issuer key (for example a root key kept on a hardware token).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `created_by` | string (uuid) or null | No |  |
@@ -395,7 +395,7 @@ A cryptographic attestation that links a repository signing key to an external i
 
 ### TrustAttestationChallengeResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `algorithm` | string | Yes |  |
 | `key_fingerprint` | string or null | No |  |
@@ -406,7 +406,7 @@ A cryptographic attestation that links a repository signing key to an external i
 
 ### UpdateSigningConfigPayload
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `require_signatures` | boolean or null | No |  |
 | `sign_metadata` | boolean or null | No |  |
@@ -415,7 +415,7 @@ A cryptographic attestation that links a repository signing key to an external i
 
 ### VerifyTrustAttestationPayload
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `issuer_name` | string or null | No |  |
 | `issuer_public_key_armored` | string | Yes |  |

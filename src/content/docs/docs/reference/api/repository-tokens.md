@@ -102,7 +102,7 @@ The token stops working at once.
 
 Request to create an access token scoped to a repository.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `description` | string or null | No | Optional human-readable description. |
 | `expires_in_days` | integer (int64) or null | No | Number of days until the token expires (1-365). Omit for no expiration. |
@@ -113,7 +113,7 @@ Request to create an access token scoped to a repository.
 
 Response returned when a repository token is created. The `token` field contains the plaintext value and is only shown once.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expires_at` | string (date-time) or null | No | Authoritative from the mint, including any expiration the instance policy applied. |
 | `id` | string (uuid) | Yes |  |
@@ -126,7 +126,7 @@ Response returned when a repository token is created. The `token` field contains
 
 List of tokens configured on a repository.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [RepoTokenResponse](#repotokenresponse) | Yes |  |
 
@@ -134,7 +134,7 @@ List of tokens configured on a repository.
 
 Summary of a repository-scoped token.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `created_by` | string or null | No |  |

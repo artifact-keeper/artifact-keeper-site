@@ -513,7 +513,7 @@ POST /api/v1/repositories/{key}/mcp/sync
 
 Body of a request for approval.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `note` | string or null | No | Why the server is needed (at most 500 characters kept). |
 
@@ -527,7 +527,7 @@ One of: `approve`, `block`.
 
 Body of a full-name-glob bulk approval.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `dryRun` | boolean | No | Change nothing; answer what would be approved (default `false`). |
 | `includeReview` | boolean | No | Also approve flagged (`review`) names that match (default `false`). |
@@ -538,7 +538,7 @@ Body of a full-name-glob bulk approval.
 
 Body of a full-name-glob bulk block.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `dryRun` | boolean | No | Change nothing; answer what would be blocked (default `false`). |
 | `pattern` | string | Yes | Glob over the full server name, as for a bulk approval. |
@@ -548,7 +548,7 @@ Body of a full-name-glob bulk block.
 
 Body of a bulk decision by id.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | [BulkAction](#bulkaction) | Yes |  |
 | `ids` | array of string (uuid) | Yes |  |
@@ -558,7 +558,7 @@ Body of a bulk decision by id.
 
 The answer of a bulk decision by id.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | [BulkAction](#bulkaction) | Yes |  |
 | `decided` | array of string (uuid) | Yes | Rows changed to the decision's status. |
@@ -570,7 +570,7 @@ The answer of a bulk decision by id.
 
 The answer of a full-name-glob bulk approval or block.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `approved` | integer | Yes | Names approved (with `dryRun`: names that would be). |
 | `blocked` | integer | Yes | Names blocked (with `dryRun`: names that would be). |
@@ -583,7 +583,7 @@ The answer of a full-name-glob bulk approval or block.
 
 One upstream server name of the catalog.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `approvalRequests` | object | Yes | `{count}` for every caller; a repository administrator also gets `{lastRequestedAt, lastRequestedBy, lastNote, requesters}` (one entry per requester: `{at, note}`). |
 | `denied` | boolean or null | No | The name matches `mcp_server_deny`: never served, whatever `status`. |
@@ -610,7 +610,7 @@ One upstream server name of the catalog.
 
 Lint verdict of a name's latest ingested version: unacknowledged findings per action (`scan_findings` of its newest `mcp_lint` run).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `block` | integer (int64) | Yes |  |
 | `review` | integer (int64) | Yes |  |
@@ -621,7 +621,7 @@ Lint verdict of a name's latest ingested version: unacknowledged findings per ac
 
 One catalog page.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `counts` | map of string to integer (int64) | Yes | Name rows per status in the whole repository. |
 | `items` | array of [CatalogItem](#catalogitem) | Yes |  |
@@ -629,7 +629,7 @@ One catalog page.
 
 ### CatalogPin
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `contentDrift` | object or null | No | `{storedSha256, upstreamSha256, detectedAt}` when the upstream document changed under this ingested version. |
 | `evaluationReason` | string or null | No |  |
@@ -639,7 +639,7 @@ One catalog page.
 
 ### CatalogSummary
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `lint` | null or [CatalogLint](#cataloglint) | No |  |
 | `packagesCount` | integer (int64) | Yes |  |
@@ -650,7 +650,7 @@ One catalog page.
 
 ### CatalogVersion
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifactId` | string (uuid) | Yes |  |
 | `unresolved` | array of object | Yes | Packages the sync could not pin (the version is hidden until it can). |
@@ -659,7 +659,7 @@ One catalog page.
 
 ### CreateProof
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `method` | string | Yes |  |
 | `namespace` | string | Yes |  |
@@ -672,7 +672,7 @@ One of: `approve`, `block`, `reopen`.
 
 Body of a decision.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `reason` | string or null | No |  |
 
@@ -680,14 +680,14 @@ Body of a decision.
 
 The answer of a decision: the item it changed and whether the approval's ingest is deferred to the next sync.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `ingestError` | string or null | No | Set when the approval could not ingest right away (upstream unreachable); the next sync ingests it. |
 | `item` | [CatalogItem](#catalogitem) | Yes |  |
 
 ### PendingRepository
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `drifted` | integer (int64) | Yes | `name@version` rows awaiting a decision (a content drift). |
 | `key` | string | Yes |  |
@@ -698,7 +698,7 @@ The answer of a decision: the item it changed and whether the approval's ingest 
 
 The approval queue across the Remote MCP repositories the caller can read (every one for an instance administrator).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `drifted` | integer (int64) | Yes |  |
 | `pending` | integer (int64) | Yes |  |
@@ -710,7 +710,7 @@ The approval queue across the Remote MCP repositories the caller can read (every
 
 Body of a `name@version` pin.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | Yes |  |
 | `reason` | string or null | No |  |
@@ -720,7 +720,7 @@ Body of a `name@version` pin.
 
 `202` answer of a seed request.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `jobId` | string (uuid) | Yes |  |
 | `repository` | string | Yes |  |
@@ -732,7 +732,7 @@ Body of a `name@version` pin.
 
 One item of a seed job.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `catalogId` | string (uuid) or null | No | The catalog id of the name, once the name is in the catalog. |
 | `name` | string | Yes |  |
@@ -744,7 +744,7 @@ One item of a seed job.
 
 A seed job and its items, in request order.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `createdAt` | string (date-time) | Yes |  |
 | `error` | string or null | No |  |
@@ -759,7 +759,7 @@ A seed job and its items, in request order.
 
 Body of `POST .../mcp/seed`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `reason` | string or null | No | Recorded as the approval reason of every pin. |
 | `servers` | array of [SeedServer](#seedserver) | Yes | 1 to 500 server versions; a repeated one is seeded once. |
@@ -768,7 +768,7 @@ Body of `POST .../mcp/seed`.
 
 One requested server version.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | Yes | Full server name (`io.github.acme/weather`). |
 | `version` | string | Yes | A concrete version (not `latest`). |
@@ -777,7 +777,7 @@ One requested server version.
 
 `202` answer of a manual sync: the pass runs in the background.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `repository` | string | Yes |  |
 | `status` | string | Yes | Always `running`: the pass holds the repository's sync lock. |

@@ -144,14 +144,14 @@ POST /api/v1/approval/{id}/reject
 
 ### ApprovalListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ApprovalResponse](#approvalresponse) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
 
 ### ApprovalRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes | Artifact ID to promote. |
 | `notes` | string or null | No | Free-text justification. |
@@ -161,7 +161,7 @@ POST /api/v1/approval/{id}/reject
 
 ### ApprovalResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -182,7 +182,7 @@ POST /api/v1/approval/{id}/reject
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
@@ -191,7 +191,7 @@ Standard error response body returned by all endpoints on failure.
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -200,7 +200,7 @@ Pagination metadata for list responses.
 
 ### ReviewRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `notes` | string or null | No | Optional reviewer notes. |
 | `skip_policy_check` | boolean | No | Admin break-glass override: skip promotion_rules enforcement at approve time. Mirrors `skip_policy_check` on the single/bulk promote endpoints so the approval-execute path has the same documented escape hatch. |

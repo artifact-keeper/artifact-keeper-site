@@ -168,7 +168,7 @@ GET /api/v1/repositories/{key}/image-inspect
 
 What this registry knows about a base image: filled in only when the reference names an image stored here (a local repository, or a remote repository's cache), otherwise `found: false` and the console falls back to guessing from the name.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `architecture` | string or null | No |  |
 | `digest` | string or null | No |  |
@@ -182,7 +182,7 @@ What this registry knows about a base image: filled in only when the reference n
 
 ### CreateImageBuildRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `image` | string | Yes | Image path within the repository (`team/app`). |
 | `spec` | [ImageBuildSpec](#imagebuildspec) | Yes |  |
@@ -190,14 +190,14 @@ What this registry knows about a base image: filled in only when the reference n
 
 ### ImageBuildListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ImageBuildResponse](#imagebuildresponse) | Yes |  |
 | `total` | integer | Yes |  |
 
 ### ImageBuildResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `containerfile` | string | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -217,7 +217,7 @@ What this registry knows about a base image: filled in only when the reference n
 
 ### ImageBuildSettingsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_only` | boolean | Yes | Building is restricted to administrators on this instance. |
 | `allow_dockerfile` | boolean | Yes | Whole-Dockerfile specs are accepted on this instance. |
@@ -236,7 +236,7 @@ What this registry knows about a base image: filled in only when the reference n
 
 What a user asks for. Either a structured spec (`base_image` plus package groups, env, labels, user, workdir) or, when the instance allows it, a whole `dockerfile` the server only checks and stamps.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `apt` | array of string | No |  |
 | `base_image` | string | No | The image to build on (`python:3.12-slim`); must match the administrator's base allowlist when one is configured. Ignored when `dockerfile` is set (its FROM lines are checked instead). |
@@ -254,7 +254,7 @@ What a user asks for. Either a structured spec (`base_image` plus package groups
 
 ### ImageConfig
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cmd` | array of string | Yes |  |
 | `entrypoint` | array of string | Yes |  |
@@ -268,7 +268,7 @@ What a user asks for. Either a structured spec (`base_image` plus package groups
 
 This is the closest an image gets to its Dockerfile when no provenance attestation carries the real one.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `comment` | string or null | No |  |
 | `created` | string or null | No |  |
@@ -279,7 +279,7 @@ This is the closest an image gets to its Dockerfile when no provenance attestati
 
 ### ImageInspect
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `config` | [ImageConfig](#imageconfig) | Yes |  |
 | `digest` | string | Yes | Digest of the manifest the details describe (the platform manifest when `reference` resolved to an index). |
@@ -294,7 +294,7 @@ This is the closest an image gets to its Dockerfile when no provenance attestati
 
 ### ImageLayer
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `digest` | string | Yes |  |
 | `media_type` | string | Yes |  |
@@ -302,7 +302,7 @@ This is the closest an image gets to its Dockerfile when no provenance attestati
 
 ### ImagePlatform
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `architecture` | string | Yes |  |
 | `os` | string | Yes |  |
@@ -312,7 +312,7 @@ This is the closest an image gets to its Dockerfile when no provenance attestati
 
 What a BuildKit SLSA provenance attestation says about how the image was built. `dockerfile` is present only for `mode=max` attestations, which embed the source; the image builder always emits those.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `attestation_digest` | string | Yes |  |
 | `build_type` | string or null | No |  |
@@ -325,7 +325,7 @@ What a BuildKit SLSA provenance attestation says about how the image was built. 
 
 One install step: which manager, which packages, and for conda which channels. Groups render in the order given.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `channels` | array of string | No | conda channels (`conda-forge`, `bioconda`); conda groups only. |
 | `manager` | [PackageManager](#packagemanager) | Yes |  |
@@ -339,13 +339,13 @@ One of: `apt`, `dnf`, `microdnf`, `yum`, `apk`, `pip`, `conda`.
 
 ### RenderImageBuildRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `spec` | [ImageBuildSpec](#imagebuildspec) | Yes |  |
 
 ### RenderImageBuildResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `containerfile` | string | Yes |  |
 | `warnings` | array of string | Yes |  |

@@ -76,7 +76,7 @@ DELETE /api/v1/repositories/{key}/email-subscriptions/{subscription_id}
 
 ### CreateEmailSubscriptionRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | No |  |
 | `event_types` | array of string | Yes | Event-type tokens to listen for. Must be drawn from `VALID_EVENT_TYPES`. |
@@ -84,13 +84,13 @@ DELETE /api/v1/repositories/{key}/email-subscriptions/{subscription_id}
 
 ### EmailSubscriptionListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `subscriptions` | array of [EmailSubscriptionResponse](#emailsubscriptionresponse) | Yes |  |
 
 ### EmailSubscriptionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `enabled` | boolean | Yes |  |

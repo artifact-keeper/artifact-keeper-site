@@ -78,14 +78,14 @@ GET /api/v1/admin/holds/summary
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### HoldsSummaryResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `age_gate_pending` | integer (int64) | Yes |  |
 | `quarantine_active` | integer (int64) | Yes |  |
@@ -95,7 +95,7 @@ Standard error response body returned by all endpoints on failure.
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -104,7 +104,7 @@ Pagination metadata for list responses.
 
 ### PolicyBlockListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `evaluated` | integer (int64) | Yes | Hosted artifacts whose scan policy this page evaluated. |
 | `items` | array of [PolicyBlockResponse](#policyblockresponse) | Yes |  |
@@ -112,7 +112,7 @@ Pagination metadata for list responses.
 
 ### PolicyBlockResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) or null | No | Hosted items only. |
 | `checksum_sha256` | string | Yes |  |
@@ -130,14 +130,14 @@ Pagination metadata for list responses.
 
 ### QuarantineHoldListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [QuarantineHoldResponse](#quarantineholdresponse) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
 
 ### QuarantineHoldResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) or null | No | Present for hosted rows; proxy-cache holds have no `artifacts` identity. |
 | `created_at` | string (date-time) | Yes |  |

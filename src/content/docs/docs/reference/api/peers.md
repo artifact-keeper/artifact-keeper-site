@@ -770,7 +770,7 @@ POST /api/v1/sync-policies/{id}/toggle
 
 ### AnnouncePeerRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `api_key` | string | Yes |  |
 | `endpoint_url` | string | Yes |  |
@@ -779,7 +779,7 @@ POST /api/v1/sync-policies/{id}/toggle
 
 ### AssignRepoRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `replication_filter` | object | Yes | Optional JSONB filter constraining which artifacts in the repository get replicated. Shape: `{"include_patterns": ["^v\\d+\\."], "exclude_patterns": [".*-SNAPSHOT$"]}`. |
 | `replication_mode` | string or null | No | `pull` is refused with 400: it is not implemented and never created a sync task. |
@@ -789,7 +789,7 @@ POST /api/v1/sync-policies/{id}/toggle
 
 ### ChunkAvailabilityResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `available_chunks` | integer (int32) | Yes |  |
@@ -799,7 +799,7 @@ POST /api/v1/sync-policies/{id}/toggle
 
 ### ChunkEntry
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `byte_length` | integer (int32) | Yes |  |
 | `byte_offset` | integer (int64) | Yes |  |
@@ -810,21 +810,21 @@ POST /api/v1/sync-policies/{id}/toggle
 
 ### ChunkManifestResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `chunks` | array of [ChunkEntry](#chunkentry) | Yes |  |
 | `session_id` | string (uuid) | Yes |  |
 
 ### CompleteChunkBody
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum` | string | Yes |  |
 | `source_peer_id` | string (uuid) or null | No |  |
 
 ### CreateSyncPolicyPayload
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_filter` | object | No |  |
 | `description` | string | No |  |
@@ -839,7 +839,7 @@ POST /api/v1/sync-policies/{id}/toggle
 
 ### DiscoverablePeerResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `endpoint_url` | string | Yes |  |
 | `name` | string | Yes |  |
@@ -851,14 +851,14 @@ POST /api/v1/sync-policies/{id}/toggle
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### EvaluationResultResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created` | integer | Yes |  |
 | `policies_evaluated` | integer | Yes |  |
@@ -868,20 +868,20 @@ Standard error response body returned by all endpoints on failure.
 
 ### FailBody
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `error` | string | Yes |  |
 
 ### HeartbeatRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cache_used_bytes` | integer (int64) | Yes |  |
 | `status` | string or null | No |  |
 
 ### IdentityResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `endpoint_url` | string | Yes |  |
 | `name` | string | Yes |  |
@@ -889,14 +889,14 @@ Standard error response body returned by all endpoints on failure.
 
 ### InitTransferBody
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `chunk_size` | integer (int32) or null | No |  |
 
 ### MatchedPeerSchema
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | string (uuid) | Yes |  |
 | `name` | string | Yes |  |
@@ -904,7 +904,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### MatchedRepoSchema
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `format` | string | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -912,7 +912,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### NetworkProfileBody
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `concurrent_transfers_limit` | integer (int32) or null | No |  |
 | `max_bandwidth_bps` | integer (int64) or null | No |  |
@@ -922,14 +922,14 @@ Standard error response body returned by all endpoints on failure.
 
 ### PeerInstanceListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [PeerInstanceResponse](#peerinstanceresponse) | Yes |  |
 | `total` | integer (int64) | Yes |  |
 
 ### PeerInstanceResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `backoff_until` | string (date-time) or null | No | When the peer is in transfer backoff; `null` when it is not. |
 | `cache_size_bytes` | integer (int64) | Yes |  |
@@ -949,7 +949,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### PeerResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bandwidth_estimate_bps` | integer (int64) or null | No |  |
 | `bytes_transferred_total` | integer (int64) | Yes |  |
@@ -966,7 +966,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### PreviewPolicyPayload
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_filter` | object | No |  |
 | `description` | string | No |  |
@@ -980,7 +980,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### PreviewResultResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `matched_peers` | array of [MatchedPeerSchema](#matchedpeerschema) | Yes |  |
 | `matched_repositories` | array of [MatchedRepoSchema](#matchedreposchema) | Yes |  |
@@ -988,7 +988,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### ProbeBody
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bandwidth_estimate_bps` | integer (int64) or null | No |  |
 | `latency_ms` | integer (int32) | Yes |  |
@@ -996,7 +996,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### RegisterPeerRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `api_key` | string | Yes |  |
 | `cache_size_bytes` | integer (int64) or null | No |  |
@@ -1009,14 +1009,14 @@ Standard error response body returned by all endpoints on failure.
 
 Result of `POST /:id/repositories/:repo_id/sync` (run-now trigger).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `status` | string | Yes |  |
 | `tasks_queued` | integer (int64) | Yes |  |
 
 ### ScoredPeerResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `available_chunks` | integer (int32) | Yes |  |
 | `bandwidth_estimate_bps` | integer (int64) or null | No |  |
@@ -1029,7 +1029,7 @@ Result of `POST /:id/repositories/:repo_id/sync` (run-now trigger).
 
 Detailed subscription view (mode, schedule, filter) for a single (peer, repo) pair.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `effective` | string | Yes | `active` when the subscription is enabled and its mode is replicated (`push` or `mirror`); `inactive` otherwise, including a `pull` subscription stored before `pull` was refused, which never replicated anything. |
@@ -1044,14 +1044,14 @@ Detailed subscription view (mode, schedule, filter) for a single (peer, repo) pa
 
 ### SyncPolicyListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [SyncPolicyResponse](#syncpolicyresponse) | Yes |  |
 | `total` | integer | Yes |  |
 
 ### SyncPolicyResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_filter` | object | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -1069,7 +1069,7 @@ Detailed subscription view (mode, schedule, filter) for a single (peer, repo) pa
 
 ### SyncTaskResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `artifact_size` | integer (int64) | Yes |  |
@@ -1082,13 +1082,13 @@ Detailed subscription view (mode, schedule, filter) for a single (peer, repo) pa
 
 ### TogglePolicyPayload
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 
 ### TransferSessionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_checksum` | string | Yes |  |
 | `artifact_id` | string (uuid) | Yes |  |
@@ -1103,14 +1103,14 @@ Detailed subscription view (mode, schedule, filter) for a single (peer, repo) pa
 
 ### UpdateChunkAvailabilityBody
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `chunk_bitmap` | array of integer (int32) | Yes |  |
 | `total_chunks` | integer (int32) | Yes |  |
 
 ### UpdateSyncPolicyPayload
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_filter` | object | No |  |
 | `description` | string or null | No |  |

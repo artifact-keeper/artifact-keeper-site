@@ -179,7 +179,7 @@ function renderSchema(name, schema, used) {
       cell([value.description && sentence(value.description), ...limits(value)].filter(Boolean).join(' ')),
     ]),
   );
-  if (rows.length) out.push(table(['Field', 'Type', 'Always present', 'Description'], rows));
+  if (rows.length) out.push(table(['Field', 'Type', 'Required', 'Description'], rows));
   else if (schema.enum) out.push(`One of: ${schema.enum.map(code).join(', ')}.`);
   else if (!included.length) out.push(`Type: ${typeOf(schema, used)}.`);
   return out.join('\n\n');
