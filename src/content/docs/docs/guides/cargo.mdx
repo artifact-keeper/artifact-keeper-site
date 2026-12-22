@@ -312,6 +312,7 @@ jobs:
       - name: Publish to Artifact Keeper
         env:
           CARGO_REGISTRIES_ARTIFACT_KEEPER_TOKEN: ${{ secrets.CARGO_TOKEN }}
+          CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: cargo:token
         run: |
           cargo publish --registry artifact-keeper
 ```
@@ -322,6 +323,8 @@ jobs:
 publish:
   image: rust:latest
   stage: deploy
+  variables:
+    CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: "cargo:token"
   script:
     - echo "[registries.artifact-keeper]" > ~/.cargo/credentials.toml
     - echo "token = \"$CARGO_TOKEN\"" >> ~/.cargo/credentials.toml
@@ -350,6 +353,7 @@ pipeline {
                         mkdir -p ~/.cargo
                         echo "[registries.artifact-keeper]" > ~/.cargo/credentials.toml
                         echo "token = \\"${CARGO_TOKEN}\\"" >> ~/.cargo/credentials.toml
+                        export CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS="cargo:token"
                         cargo publish --registry artifact-keeper
                     '''
                 }
