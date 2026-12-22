@@ -21,6 +21,7 @@ Get-Service ArtifactKeeper | Format-List *
 
 # Stop the service, then run the binary directly to see error output
 Stop-Service ArtifactKeeper -ErrorAction SilentlyContinue
+$env:AK_ENV_FILE = "C:\ProgramData\ArtifactKeeper\config\.env"
 & "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
 ```
 
@@ -44,7 +45,7 @@ Stop-Service ArtifactKeeper -ErrorAction SilentlyContinue
 
 ## Port Conflicts
 
-**Symptoms:** The service starts but immediately exits. Running the binary in a terminal shows "address already in use" or a bind error on port 8080.
+**Symptoms:** The service starts but immediately exits. Running the binary in a terminal shows a bind error for port 8080 (`os error 10048`).
 
 **Diagnostics:**
 
@@ -160,6 +161,7 @@ For third-party antivirus software, consult your vendor's documentation on addin
 
 ```powershell
 Stop-Service ArtifactKeeper
+$env:AK_ENV_FILE = "C:\ProgramData\ArtifactKeeper\config\.env"
 & "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
 ```
 
@@ -180,6 +182,7 @@ RUST_LOG=info
 ```powershell
 # Stop the service, then run the binary directly to see the full error
 Stop-Service ArtifactKeeper -ErrorAction SilentlyContinue
+$env:AK_ENV_FILE = "C:\ProgramData\ArtifactKeeper\config\.env"
 & "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
 ```
 

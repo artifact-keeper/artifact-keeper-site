@@ -56,7 +56,7 @@ Get-Service postgresql*
 There is no MSI installer. Install the backend from the release zip as described here.
 
 :::caution[Do not use setup.ps1]
-The [artifact-keeper-windows](https://github.com/artifact-keeper/artifact-keeper-windows/releases) releases contain two PowerShell scripts, `setup.ps1` and `check.ps1`. The `setup.ps1` published for 1.13.3 does not work: it has a syntax error, it downloads a backend file that the releases do not contain, and it installs Meilisearch, which the backend no longer uses. `check.ps1` only reports on installations under `C:\ArtifactKeeper`, the directory `setup.ps1` uses.
+The [artifact-keeper-windows](https://github.com/artifact-keeper/artifact-keeper-windows/releases) releases contain two PowerShell scripts, `setup.ps1` and `check.ps1`. The `setup.ps1` published for 1.13.3 does not work: it has a syntax error, it downloads a backend file that the releases do not contain, and it installs Meilisearch, which the backend no longer uses. `check.ps1` only reports on an installation made by `setup.ps1`, by default in `C:\ArtifactKeeper`.
 :::
 
 Run these commands in PowerShell as Administrator.
@@ -154,7 +154,7 @@ Start-Service ArtifactKeeper
 On first start, the server generates a random admin password and writes it to the storage directory:
 
 ```powershell
-$Password = Get-Content "C:\ProgramData\ArtifactKeeper\artifacts\admin.password" -TotalCount 1
+$Password = [System.IO.File]::ReadAllLines("C:\ProgramData\ArtifactKeeper\artifacts\admin.password")[0]
 ```
 
 The API is locked until you change the admin password. Log in as `admin` and set a new one:
@@ -236,7 +236,7 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
    Start-Service ArtifactKeeper
    ```
 
-Database migrations run automatically on startup. If the service does not stay running after an upgrade, run `artifact-keeper.exe` from a terminal to see the error.
+Database migrations run automatically on startup. If the service does not stay running after an upgrade, see [Upgrade Fails](/docs/deployment/windows-troubleshooting#upgrade-fails).
 
 ## Uninstalling
 
