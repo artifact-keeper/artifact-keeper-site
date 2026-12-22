@@ -239,7 +239,9 @@ Repositories without versioning ignore it.
 
 ## Conda allowlist
 
-An allowlist limits which packages a virtual conda repository serves. Packages that aren't on the list are left out of the channel index, and downloading one through the virtual repository answers `404`. You need admin permission on the repository.
+An allowlist limits which packages a virtual conda repository serves. Packages that aren't on the list are left out of `repodata.json` (every encoding) and `channeldata.json`. Downloading one through the virtual repository answers `404` without contacting the upstream. Reading a member repository through its own URL is never filtered.
+
+You need admin permission on the repository. API tokens also need the `read:repositories` scope for `GET`, or `write:repositories` for `PUT` and `DELETE`.
 
 ```bash
 curl -X PUT https://registry.example.com/api/v1/repositories/conda-all/allowlist \
@@ -255,15 +257,32 @@ curl -X PUT https://registry.example.com/api/v1/repositories/conda-all/allowlist
   }'
 ```
 
-- `enabled` is required. An enabled list with no entries serves nothing. `false` keeps the entries but turns the filter off.
-- `scope` is `all_members` (the default) or `remote_only`, which leaves hosted members unfiltered. If you leave it out, the stored scope is kept. *Added in 1.11.9.* Earlier versions filter remote members only.
+- `enabled` is required. An enabled list with no entries admits nothing from the members in scope. `false` keeps the entries but turns the filter off.
+- `scope` sets which members are filtered. `all_members` (the default) covers hosted and remote members. `remote_only` leaves hosted (local and staging) members unfiltered. If you leave it out, the stored scope is kept. *Added in 1.11.9.* Earlier versions have no `scope` and filter remote members only.
 - `name` is an exact package name or a pattern with `*` and `?`. Case doesn't matter.
 - `version` is an optional conda version spec, such as `2.2.3`, `2.2.*` or `>=2,<3`.
 - `subdirs` optionally limits the entry to platforms, such as `noarch` or `linux-64`.
 
-A package is served if any entry matches it. A list can have up to 10,000 entries, with names up to 128 bytes, version specs up to 256 bytes and 32 subdirs per entry. The change applies to the next request and is recorded in the audit log as `REPOSITORY_ALLOWLIST_CHANGED`. Index responses say how many packages were left out in the `X-AK-Allowlist-Dropped` header.
+A package is served if any entry matches it. A list can have up to 10,000 entries, with names up to 128 bytes, version specs up to 256 bytes and 32 subdirs per entry. The change applies to the next request and is recorded in the audit log as `REPOSITORY_ALLOWLIST_CHANGED`. Index responses say how many records were left out in the `X-AK-Allowlist-Dropped` header.
 
-`GET` on the same path returns the list. `DELETE` removes it, so everything is served again.
+`GET`, `PUT` and `DELETE` on this path all return the list as it is now:
+
+```json
+{
+  "repository_key": "conda-all",
+  "enabled": true,
+  "scope": "all_members",
+  "entries": [
+    {"name": "numpy", "version": ">=1.26,<3"},
+    {"name": "py*", "subdirs": ["noarch"]}
+  ],
+  "entry_count": 2
+}
+```
+
+`DELETE` removes the list, so everything is served again. A `400` means that the repository isn't a virtual conda repository, an entry isn't valid (the message says which one), or a limit is exceeded.
+
+If the stored list can't be read, which can happen only after a direct database edit, the response has an `error` field and `enabled` is `true`. Nothing is admitted from the members in scope until you save a valid list or delete it.
 
 ## Docker and OCI tokens
 
