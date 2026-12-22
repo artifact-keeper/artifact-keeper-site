@@ -143,20 +143,14 @@ When configured, enables fast full-text search across all artifacts, repositorie
 ## Example Configurations
 
 :::caution[Did you copy an example secret?]
-Earlier versions of this page showed an example `JWT_SECRET` that the backend accepts. If yours is readable text copied from here, generate a new one with `openssl rand -hex 32` and restart the backend: anyone who knows the secret can sign in as any user. Then check for users and API tokens you do not recognize.
-
-Changing `JWT_SECRET` has these effects:
-
-- Everyone has to sign in again. Passwords and API tokens keep working.
-- Repository signing keys can no longer be read. [Rotate each key](/docs/security/signing/), and have clients import the new public key.
-- If `SSO_ENCRYPTION_KEY` is not set, enter these again: OIDC client secrets, LDAP bind passwords, upstream repository credentials, egress proxy URLs and the API keys of saved remote instances.
+Earlier versions of this page showed an example `JWT_SECRET` that the backend accepts. If yours is readable text copied from here, replace it: anyone who knows the secret can sign in as any user. Generate a new one with `openssl rand -hex 32`, but read [Changing `JWT_SECRET`](#changing-jwt_secret) before you restart the backend. The change makes repository signing keys unreadable, and stored credentials too unless you follow the steps there. Afterwards, check for users and API tokens you do not recognize.
 :::
 
 ### Minimal Configuration (Development)
 
 ```bash
 # .env file
-DATABASE_URL=postgresql://postgres:postgres@localhost/artifact_keeper
+DATABASE_URL=postgresql://postgres:<db-password>@localhost/artifact_keeper
 # Generate with: openssl rand -hex 32
 JWT_SECRET=change-me
 STORAGE_BACKEND=filesystem
@@ -168,7 +162,7 @@ RUST_LOG=debug
 
 ```bash
 # .env file
-DATABASE_URL=postgresql://artifact_keeper:secure_password@db.example.com/artifact_keeper
+DATABASE_URL=postgresql://artifact_keeper:<db-password>@db.example.com/artifact_keeper
 # Generate with: openssl rand -hex 32
 JWT_SECRET=change-me
 ENVIRONMENT=production
@@ -199,7 +193,7 @@ OPENSEARCH_PASSWORD=your-opensearch-password
 
 ```bash
 # .env file
-DATABASE_URL=postgresql://artifact_keeper:secure_password@postgres:5432/artifact_keeper
+DATABASE_URL=postgresql://artifact_keeper:<db-password>@postgres:5432/artifact_keeper
 # Generate with: openssl rand -hex 32
 JWT_SECRET=change-me
 ENVIRONMENT=production
@@ -248,13 +242,31 @@ S3_BUCKET not set
 
 Check the logs after starting to ensure configuration is correct.
 
+## Changing `JWT_SECRET`
+
+Changing `JWT_SECRET` has these effects:
+
+- Everyone has to sign in again. Passwords and API tokens keep working.
+- Repository signing keys can no longer be read, and there is no way to keep them. After the restart, [rotate each key](/docs/security/signing/) and have clients import the new public key. Until they do, they reject the repository's signatures. For a Hex repository, revoke the key instead: a new one is created.
+- If `SSO_ENCRYPTION_KEY` is not set, these can no longer be read either: OIDC client secrets, LDAP bind passwords, upstream repository credentials, egress proxy URLs and the API keys of saved remote instances. Enter them again, or keep them as described below.
+
+To keep those credentials, set `SSO_ENCRYPTION_KEY` to the **old** `JWT_SECRET` in the same restart that changes `JWT_SECRET`:
+
+1. Back up the database and write down the old `JWT_SECRET`.
+2. Set `SSO_ENCRYPTION_KEY` to exactly the old value, and `JWT_SECRET` to the new one, on every backend instance. Docker Compose does not pass `SSO_ENCRYPTION_KEY` on from `.env`: add `SSO_ENCRYPTION_KEY: ${SSO_ENCRYPTION_KEY:?}` to the backend's `environment` in `docker-compose.override.yml`. With the Helm chart, use `secrets.ssoEncryptionKey`.
+3. Restart all backend instances together, then test an SSO sign-in and a download through a Remote repository that uses credentials.
+
+Keep that `SSO_ENCRYPTION_KEY` from then on. If the old secret was a published example, anyone with a copy of your database can still decrypt these credentials. In that case set a new random `SSO_ENCRYPTION_KEY` instead and enter them again.
+
+If `SSO_ENCRYPTION_KEY` is already set, leave it as it is; the numbered steps do not apply.
+
 ## Security Best Practices
 
 1. **Never use default secrets in production**: Generate secure random values for `JWT_SECRET`
 2. **Use environment-specific `.env` files**: Keep production secrets separate from development
 3. **Restrict database access**: Use dedicated database users with minimal required permissions
 4. **Enable HTTPS**: Always use TLS in production (configure via reverse proxy)
-5. **Rotate secrets with care**: Changing `JWT_SECRET` signs everyone out and makes repository signing keys unreadable. Without `SSO_ENCRYPTION_KEY`, stored credentials become unreadable too. See [Encryption Keys](/docs/advanced/backup/#encryption-keys)
+5. **Rotate secrets with care**: Changing `JWT_SECRET` signs everyone out and makes repository signing keys unreadable. Without `SSO_ENCRYPTION_KEY`, stored credentials become unreadable too. See [Changing `JWT_SECRET`](#changing-jwt_secret)
 6. **Limit token expiration**: Keep `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` short (15-30 minutes)
 7. **Enable scanning**: Turn it on for each repository that needs it; it is off by default
 

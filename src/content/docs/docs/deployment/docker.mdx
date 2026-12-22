@@ -29,7 +29,7 @@ curl -fsSLo docker/init-pg-ssl.sh https://raw.githubusercontent.com/artifact-kee
 curl -fsSLo docker/init-dtrack.sh https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/docker/init-dtrack.sh
 
 # The backend does not start without a JWT secret
-cat > .env <<EOF
+[ -e .env ] || cat > .env <<EOF
 JWT_SECRET=$(openssl rand -base64 48)
 AK_WEBHOOK_SECRET_KEY=$(openssl rand -base64 32)
 EOF
@@ -225,16 +225,22 @@ docker compose exec -T postgres pg_dump -U registry artifact_registry | gzip > b
 ### Restore Database
 
 :::caution
-This deletes the current database. A dump cannot be loaded over a database that already has tables, so the commands create an empty one first. Make sure the dump is complete before you start.
+This deletes the current database. A dump cannot be loaded over a database that already has tables, so the commands create an empty one first. A dump that was cut off can load without an error, so check it before you start: the first command must print `PostgreSQL database dump complete`.
 :::
 
 ```bash
-docker compose stop backend
-docker compose exec postgres dropdb -U registry artifact_registry
-docker compose exec postgres createdb -U registry artifact_registry
-gunzip < backup.sql.gz | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U registry artifact_registry
+gunzip -c backup.sql.gz | tail -n 5
+```
+
+```bash
+docker compose stop backend &&
+docker compose exec -T postgres dropdb -U registry artifact_registry &&
+docker compose exec -T postgres createdb -U registry artifact_registry &&
+gunzip -c backup.sql.gz | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U registry artifact_registry &&
 docker compose start backend
 ```
+
+If a command fails, the backend stays stopped. Do not start it on a partly restored database: fix the cause and run the commands again. If the database is already gone, leave out the `dropdb` line.
 
 ### Backup Artifacts
 
@@ -393,7 +399,8 @@ kubectl scale deployment ak-artifact-keeper-opensearch --replicas=0 -n <namespac
 kubectl delete pvc ak-artifact-keeper-opensearch -n <namespace>
 
 # 2. Recreate the PVC and the pod from the chart
-helm upgrade ak artifact-keeper/artifact-keeper -n <namespace> -f my-values.yaml
+helm upgrade ak artifact-keeper/artifact-keeper -n <namespace> -f my-values.yaml \
+  --version <installed chart version>
 
 # 3. When OpenSearch is ready, restart the backend so it re-indexes
 kubectl rollout status deployment/ak-artifact-keeper-opensearch -n <namespace>

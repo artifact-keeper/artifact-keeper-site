@@ -32,16 +32,16 @@ For automated deployments, use a silent install:
 
 ```powershell
 .\postgresql-16-windows-x64.exe --mode unattended `
-  --superpassword "YourSuperPassword" `
+  --superpassword "<superuser-password>" `
   --serverport 5432 `
   --prefix "C:\Program Files\PostgreSQL\16"
 ```
 
-Create the database and user:
+Create the database and user. Choose a password for the `registry` user and put it in place of `<db-password>` here and in the later steps. Use letters and digits only, because it becomes part of a URL:
 
 ```powershell
 & "C:\Program Files\PostgreSQL\16\bin\psql.exe" -U postgres `
-  -c "CREATE USER registry WITH PASSWORD 'changeme';" `
+  -c "CREATE USER registry WITH PASSWORD '<db-password>';" `
   -c "CREATE DATABASE artifact_registry OWNER registry;"
 ```
 
@@ -102,7 +102,7 @@ Copy-Item .\artifact-keeper-windows-amd64.exe "C:\Program Files\ArtifactKeeper\a
 Create `C:\ProgramData\ArtifactKeeper\config\.env` with the following:
 
 ```ini
-DATABASE_URL=postgresql://registry:changeme@localhost:5432/artifact_registry
+DATABASE_URL=postgresql://registry:<db-password>@localhost:5432/artifact_registry
 JWT_SECRET=change-me
 STORAGE_PATH='C:\ProgramData\ArtifactKeeper\artifacts'
 BIND_ADDRESS=0.0.0.0:8080
@@ -120,13 +120,7 @@ $Bytes = New-Object byte[] 48
 ```
 
 :::caution[Did you copy an example secret?]
-Earlier versions of this page showed an example `JWT_SECRET` that the backend accepts. If yours is readable text copied from here, generate a new one with the commands above and restart the backend: anyone who knows the secret can sign in as any user. Then check for users and API tokens you do not recognize.
-
-Changing `JWT_SECRET` has these effects:
-
-- Everyone has to sign in again. Passwords and API tokens keep working.
-- Repository signing keys can no longer be read. [Rotate each key](/docs/security/signing/), and have clients import the new public key.
-- If `SSO_ENCRYPTION_KEY` is not set, enter these again: OIDC client secrets, LDAP bind passwords, upstream repository credentials, egress proxy URLs and the API keys of saved remote instances.
+Earlier versions of this page showed an example `JWT_SECRET` that the backend accepts. If yours is readable text copied from here, replace it: anyone who knows the secret can sign in as any user. Generate a new one with the commands above, but read [Changing `JWT_SECRET`](/docs/getting-started/configuration/#changing-jwt_secret) before you restart the backend. The change makes repository signing keys unreadable, and stored credentials too unless you follow the steps there. Afterwards, check for users and API tokens you do not recognize.
 :::
 
 ### 4. Register the Windows Service
@@ -172,8 +166,11 @@ $Password = [System.IO.File]::ReadAllLines("C:\ProgramData\ArtifactKeeper\artifa
 The API is locked until you change the admin password. Log in as `admin` and set a new one:
 
 ```powershell
-$Api = "http://localhost:8080/api/v1"
 $NewPassword = Read-Host "New admin password"
+```
+
+```powershell
+$Api = "http://localhost:8080/api/v1"
 $Login = Invoke-RestMethod -Method Post "$Api/auth/login" -ContentType "application/json" `
   -Body (@{ username = "admin"; password = $Password } | ConvertTo-Json)
 

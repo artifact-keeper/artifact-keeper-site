@@ -31,7 +31,7 @@ What does not migrate automatically:
 1. **Nexus Access**:
    - Admin or user credentials with read access to target repositories
    - For proxy and group repositories, a user that can read `/service/rest/v1/repositorySettings`. Without it, proxies fail and groups arrive without members
-   - Network connectivity from Artifact Keeper to Nexus (port 8081 by default). An address on a private network is refused by default. Add it to `AK_SSRF_ALLOW_PRIVATE_CIDRS` in the backend environment, for example `AK_SSRF_ALLOW_PRIVATE_CIDRS=10.0.0.0/8`, and restart the backend
+   - Network connectivity from Artifact Keeper to Nexus (port 8081 by default). An address on a private network is refused by default. Add it to `AK_SSRF_ALLOW_PRIVATE_CIDRS` in the backend environment, for example `AK_SSRF_ALLOW_PRIVATE_CIDRS=10.0.0.0/8`, and restart the backend. On Kubernetes, the chart's default network policy also blocks ports other than 443; see [Production Deployment](/docs/deployment/helm/#production-deployment). Docker Compose does not pass `AK_SSRF_ALLOW_PRIVATE_CIDRS` or `MIGRATION_ENCRYPTION_KEY` on from `.env`, so set them in an override file
    - Nexus REST API enabled (enabled by default on Nexus 3.x)
 
 2. **Artifact Keeper Setup**:

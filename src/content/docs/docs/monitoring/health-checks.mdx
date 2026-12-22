@@ -81,7 +81,7 @@ Checks the main dependencies:
 
 OpenSCAP and Dependency-Track are not checked.
 
-Returns `503 Service Unavailable` when the database, storage or OpenSearch is unhealthy, or when a configured storage backend was skipped at startup. An unreachable Trivy or LDAP server shows in `checks` but does not change `status` or the HTTP code, so alert on those entries separately. If OpenSearch cannot be reached when the backend starts, `/health` leaves it out and can still answer `200`; `/readyz` reports it under `dependencies`.
+Returns `503 Service Unavailable` when the database, storage or OpenSearch is unhealthy, or, from 1.12, when a configured storage backend was skipped at startup. An unreachable Trivy or LDAP server shows in `checks` but does not change `status` or the HTTP code, so alert on those entries separately. If OpenSearch cannot be reached when the backend starts, `/health` leaves it out and can still answer `200`; `/readyz` reports it under `dependencies`.
 
 :::caution
 Do not use `/health` as a Kubernetes liveness probe. If an external service like OpenSearch goes down, the `/health` endpoint returns 503, which would cause Kubernetes to restart your backend pods, even though the backend itself is functioning correctly. This creates cascading failures. Use `/livez` for liveness instead.
@@ -311,16 +311,13 @@ These metrics are useful for capacity planning and diagnosing connection exhaust
 
 ## Troubleshooting
 
-### `/readyz` returning 503 during startup
+### `/readyz` failing during startup
 
-This is expected behavior. The readiness probe returns 503 until:
-
-1. PostgreSQL is reachable
-2. The database migrations have run
+This is expected at first. The backend opens its port only after the database migrations have run, so until then the connection is refused. If a migration fails, the backend exits: check its logs.
 
 If using Kubernetes, the startup probe handles this gracefully. For Docker Compose, the `start_period` setting in the healthcheck gives the backend time to initialize before Docker considers it unhealthy.
 
-If `/readyz` continues to return 503 after startup:
+If `/readyz` returns 503 after startup:
 
 ```bash
 # Check the response body for which check is failing

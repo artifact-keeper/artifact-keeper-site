@@ -82,7 +82,19 @@ These tools render without access to the cluster, so each render generates new v
 
 The overlay files live in the chart's repository. `values-production.yaml` takes its secrets from the [External Secrets Operator](https://external-secrets.io/) and its `DATABASE_URL` from an existing Secret, so before you install, set up a `ClusterSecretStore` named `aws-secrets-manager` with the entries listed under `externalSecrets.secrets` in that file, and create the `artifact-keeper-rds` Secret. Flags such as `secrets.jwtSecret` are ignored with this setup.
 
-The file runs three backend replicas but keeps artifacts on a `ReadWriteOnce` volume, which only one node can mount. Set up S3 storage, or set `backend.persistence.accessModes` to `[ReadWriteMany]` with a storage class that supports it. See [Production Deployment](#production-deployment).
+The file runs three backend replicas, but each one mounts three `ReadWriteOnce` volumes, which only one node can mount. Use S3 storage and also set:
+
+```yaml
+backend:
+  persistence:
+    enabled: false
+  scanWorkspace:
+    enabled: false
+  sharedConfig:
+    accessModes: [ReadWriteMany]   # needs a storage class that supports it
+```
+
+See [Production Deployment](#production-deployment).
 
 ```bash
 git clone https://github.com/artifact-keeper/artifact-keeper-iac.git
@@ -108,7 +120,7 @@ helm install ak charts/artifact-keeper/ \
   --set externalDatabase.existingSecret= \
   --set secrets.jwtSecret=$(openssl rand -base64 48) \
   --set externalDatabase.host=your-rds-endpoint.amazonaws.com \
-  --set externalDatabase.password=your-db-password
+  --set externalDatabase.password='<db-password>'
 ```
 
 ## Environment Overlays
@@ -300,7 +312,7 @@ If you installed from the chart's repository, update your clone and use `charts/
 ## Uninstalling
 
 :::danger[This deletes your artifacts]
-`helm uninstall` deletes the volume claims the chart created, including `ak-artifact-keeper-storage`, which holds the artifacts when you do not use S3. Whether the data survives depends on the reclaim policy of your storage class; with `Delete`, it is gone. The in-cluster PostgreSQL claim stays until you delete it or the namespace. [Back up](/docs/advanced/backup/) both first.
+`helm uninstall` deletes the volume claims the chart created, including `ak-artifact-keeper-storage`, which holds the artifacts when you do not use S3. Whether the data survives depends on the reclaim policy of your storage class; with `Delete`, it is gone. The in-cluster PostgreSQL claim stays until you delete it or the namespace. [Back up](/docs/advanced/backup/) both first, and copy the backups out of the cluster: without S3, built-in archives are on the same claim. To keep the claim, add the annotation `helm.sh/resource-policy: keep` under `backend.persistence.annotations` and run `helm upgrade` before you uninstall.
 :::
 
 ```bash

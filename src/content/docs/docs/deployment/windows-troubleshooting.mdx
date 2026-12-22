@@ -35,7 +35,7 @@ $env:AK_ENV_FILE = "C:\ProgramData\ArtifactKeeper\config\.env"
 - **Invalid `DATABASE_URL`.** Test the connection manually:
   ```powershell
   & "C:\Program Files\PostgreSQL\16\bin\psql.exe" `
-    "postgresql://registry:changeme@localhost:5432/artifact_registry" `
+    "postgresql://registry:<db-password>@localhost:5432/artifact_registry" `
     -c "SELECT 1;"
   ```
 
@@ -108,7 +108,7 @@ Test-NetConnection -ComputerName localhost -Port 5432
 1. **`localhost` resolves to IPv6.** PostgreSQL may only listen on IPv4 by default. Use `127.0.0.1` instead of `localhost` in your `DATABASE_URL`:
 
    ```ini
-   DATABASE_URL=postgresql://registry:changeme@127.0.0.1:5432/artifact_registry
+   DATABASE_URL=postgresql://registry:<db-password>@127.0.0.1:5432/artifact_registry
    ```
 
 2. **`pg_hba.conf` rejects the connection.** Open `C:\Program Files\PostgreSQL\16\data\pg_hba.conf` and verify that a line allows the `registry` user to connect via TCP:
@@ -187,16 +187,17 @@ $env:AK_ENV_FILE = "C:\ProgramData\ArtifactKeeper\config\.env"
 
 **Fix:**
 
-1. **Restore the database** from your pre-upgrade backup. The dump needs an empty database, so these commands delete the current one. Check that `backup.sql` is complete first:
+1. **Restore the database** from your pre-upgrade backup. The dump needs an empty database, so these commands delete the current one. Check first that `Get-Content backup.sql -Tail 5` shows `PostgreSQL database dump complete`. Run the commands one at a time and stop if one fails:
 
    ```powershell
+   Stop-Service ArtifactKeeper -ErrorAction SilentlyContinue
    $PgBin = "C:\Program Files\PostgreSQL\16\bin"
    & "$PgBin\dropdb.exe" -U postgres artifact_registry
    & "$PgBin\createdb.exe" -U postgres -O registry artifact_registry
    & "$PgBin\psql.exe" -v ON_ERROR_STOP=1 -U registry -d artifact_registry -f backup.sql
    ```
 
-2. **Restore the previous binary.** Copy the old `artifact-keeper.exe` back and restart the service.
+2. **Restore the previous binary.** Copy the old `artifact-keeper.exe` back, and only then start the service.
 
 3. **Check the release notes** for the version you are upgrading to. [Should I upgrade?](/should-i-upgrade/) shows the upgrade path.
 

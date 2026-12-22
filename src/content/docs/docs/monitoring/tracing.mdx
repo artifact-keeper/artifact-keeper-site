@@ -20,7 +20,7 @@ Tracing is controlled entirely through environment variables. No code changes or
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | No | derived | Log endpoint, used verbatim. |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | No | derived | Metric endpoint, used verbatim. |
 | `OTEL_RESOURCE_ATTRIBUTES` | No | _(unset)_ | Extra resource attributes (`k=v,...`), including `service.instance.id`. |
-| `DB_QUERY_SPANS` | No | `log` | Which SQL statements become database spans: `log` (those `RUST_LOG` lets through), `all`, or `off`. See [Database Queries](#database-queries). |
+| `DB_QUERY_SPANS` | No | `log` | Since 1.12.0. Which SQL statements become database spans: `log` (those `RUST_LOG` lets through), `all`, or `off`. See [Database Queries](#database-queries). |
 | `RUST_LOG` | No | `info` in the container images | Log and trace filter directive. |
 
 :::tip
@@ -138,7 +138,7 @@ When determining the correlation ID for a request, the following priority order 
 | Priority | Source | Description |
 |----------|--------|-------------|
 | 1 (highest) | `X-Correlation-ID` header | Explicit correlation ID set by the caller |
-| 2 | `X-Request-ID` header | Used only when the request comes from a proxy listed in `RATE_LIMIT_TRUSTED_PROXY_CIDRS` |
+| 2 | `X-Request-ID` header | Since 1.11.2. Used only when the request comes from a proxy listed in `RATE_LIMIT_TRUSTED_PROXY_CIDRS` |
 | 3 | `traceparent` header | Trace ID extracted from W3C Trace Context |
 | 4 (lowest) | Auto-generated | A new UUID is generated if no header is present |
 
@@ -203,7 +203,7 @@ Once the stack is running, the Jaeger UI is available at [http://localhost:16686
 The backend in the local dev compose is already configured with `OTEL_EXPORTER_OTLP_ENDPOINT` pointing at the local Jaeger instance. Make a few requests to the API or web UI, then open Jaeger and select the **artifact-keeper** service to see traces.
 
 :::tip
-To see every database query in your traces, set `DB_QUERY_SPANS=all` on the backend.
+To see every database query in your traces, set `DB_QUERY_SPANS=all` on the backend (1.12.0 or later).
 :::
 
 ## See Also

@@ -720,7 +720,7 @@ Every server-initiated outbound request (remote/proxy upstreams, peer replicatio
 
 ```bash
 # Required
-DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
+DATABASE_URL=postgres://registry:<db-password>@localhost:5432/artifact_registry
 JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 
 # Storage
@@ -735,7 +735,7 @@ RUST_LOG=info
 
 ```bash
 # Database
-DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
+DATABASE_URL=postgres://registry:<db-password>@localhost:5432/artifact_registry
 JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 
 # S3 Storage
@@ -759,7 +759,7 @@ BACKUP_S3_BUCKET=artifact-keeper-backups
 
 ```bash
 # Database & JWT
-DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
+DATABASE_URL=postgres://registry:<db-password>@localhost:5432/artifact_registry
 JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 
 # LDAP
@@ -779,7 +779,7 @@ OIDC_REDIRECT_URI=https://registry.example.com/api/v1/auth/sso/oidc/callback
 
 ```bash
 # Database & JWT
-DATABASE_URL=postgres://registry:password@db.example.com:5432/artifact_registry?sslmode=verify-full&sslrootcert=/path/to/ca.pem
+DATABASE_URL=postgres://registry:<db-password>@db.example.com:5432/artifact_registry?sslmode=verify-full&sslrootcert=/path/to/ca.pem
 JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 JWT_ACCESS_TOKEN_EXPIRY_MINUTES=15
 
