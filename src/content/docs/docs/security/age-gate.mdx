@@ -91,7 +91,7 @@ curl -X PUT "https://artifacts.example.com/api/v1/repositories/npm-proxy/age-gat
   -d '{"enabled": true, "min_age_days": 14, "instance_locked": false}'
 ```
 
-Every change is attributable. Review decisions record who made them and at which tier; a policy change records the policy it replaced and a `relaxed` flag when it weakened the gate; and setting or releasing a lock emits its own audit event, `AGE_GATE_LOCK_SET` or `AGE_GATE_LOCK_RELEASED`. See [Audit Events](#audit-events).
+Changes are recorded in the audit log. Review decisions record who made them and at which tier; a policy change records the policy it replaced and a `relaxed` flag when it weakened the gate; and setting or releasing a lock emits its own audit event, `AGE_GATE_LOCK_SET` or `AGE_GATE_LOCK_RELEASED`. See [Audit Events](#audit-events).
 
 ## Admin Review Queue
 
@@ -190,7 +190,7 @@ That distinction matters because an automatic approval is never sticky: it's re-
 | `REPOSITORY_UPDATED` | A policy change. `details.age_gate_change` carries the replaced policy (`previous_enabled`, `previous_min_age_days`, `previous_mode`), `actor_tier`, and `relaxed: true` when the change weakened the gate. |
 | `AGE_GATE_LOCK_SET` / `AGE_GATE_LOCK_RELEASED` | An instance administrator locked or released a policy or review, with the actor, its tier, the repository and the policy or review at that moment. |
 
-Any relaxation by either tier can be identified from the log alone: a lock release, an approve or reopen, or a policy change with `relaxed: true`.
+In the audit log, a relaxation by either tier appears as a lock release, an approve or reopen, or a policy change with `relaxed: true`. Audit writes are best effort: if one fails, the change still takes effect, so a missing entry does not prove that nothing changed.
 
 ## See Also
 
