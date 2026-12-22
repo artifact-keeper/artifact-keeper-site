@@ -722,6 +722,8 @@ curl -fsS -X PUT \
 
 ## CI/CD Integration
 
+A repository has one format, so these examples use a `generic` repository (`main`) and a `huggingface` repository (`models`).
+
 ### GitHub Actions Example
 
 ```yaml
@@ -757,13 +759,13 @@ jobs:
               -H "Authorization: Bearer ${{ secrets.ARTIFACT_KEEPER_TOKEN }}" \
               -H "X-Filename: $f" \
               --data-binary "@$f" \
-              https://artifacts.example.com/huggingface/main/api/models/myorg/model/upload/${{ github.ref_name }}
+              https://artifacts.example.com/huggingface/models/api/models/myorg/model/upload/${{ github.ref_name }} || exit 1
           done
 ```
 
 ### GitLab CI Example
 
-Store the token as a masked CI/CD variable named `ARTIFACT_KEEPER_TOKEN`. If you also mark it protected, protect your `v*` tags, or tag pipelines cannot read it. A repository has one format, so this example uses a `generic` repository (`main`) and a `huggingface` repository (`models`).
+Store the token as a masked CI/CD variable named `ARTIFACT_KEEPER_TOKEN`. If you also mark it protected, protect your `v*` tags, or tag pipelines cannot read it.
 
 ```yaml
 upload:
@@ -792,7 +794,7 @@ upload:
       done
 ```
 
-Both uploads are write-once: re-running the job for the same tag fails with HTTP 409.
+Both uploads are write-once by default: re-running the job for the same tag fails with HTTP 409.
 
 ## Best Practices
 
