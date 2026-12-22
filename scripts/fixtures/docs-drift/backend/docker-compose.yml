@@ -1,0 +1,5 @@
+services:
+  web:
+    ports: ["${WEB_PORT:-80}:80"]
+    environment:
+      SYNC_DEAD_SETTING: ${SYNC_DEAD_SETTING:-true}

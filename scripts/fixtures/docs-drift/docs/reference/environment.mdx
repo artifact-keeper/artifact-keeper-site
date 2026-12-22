@@ -1,0 +1,33 @@
+---
+title: Fixture
+---
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE_URL` | - | Read through a helper |
+| `DATABASE_URL_FILE` | - | Name built at runtime |
+| `ADAPTER_TOKEN` | - | Its file variant is covered by the rule |
+| `ADAPTER_CERT` | - | Its file variant is a setting of its own |
+| `HTTP_LISTEN_PORT` | `8080` | Read through a generic helper |
+| `SYNC_TIMEOUT_SECS` | - | Name in a constant |
+| `PROXY_HOST` | - | Read in a loop |
+| `SYNC_DEAD_SETTING` | - | Only handed on by the Compose file |
+| `SYNC_OLD_MODE` | - | Only a string in the backend |
+| `SANDBOX_VAR_COLOR` | - | Matches a prefix |
+| `SCANNER_OFFLINE` | - | Read by the adapter |
+| `WEB_PORT` | - | Used by the Compose file |
+
+| Code | Meaning |
+|---|---|
+| `SYNC_FAILED` | In the first column, but not a table of settings |
+
+Secrets can come from a file: set `DATABASE_URL_FILE=/run/db` instead of `DATABASE_URL`.
+
+There is no `SYNC_GONE_LIMIT` setting. Errors such as `QUOTA_EXCEEDED` are not settings.
+
+```yaml
+environment:
+  CLIENT_ONLY_TOKEN: abc
+script: |
+  SHELL_THING=$(date)
+```
