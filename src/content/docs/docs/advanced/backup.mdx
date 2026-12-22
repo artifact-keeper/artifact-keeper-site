@@ -319,7 +319,7 @@ The remaining steps depend on the version that runs the restore:
 
 On every version, if `errors` reports failed rows for an incremental backup, restore that backup again after the full one. The failed rows can depend on rows that only the full backup has. On 1.11, look for them in the server log.
 
-Archives do not record deletions. Anything that was deleted after the full backup comes back.
+An archive records a deleted artifact only while it is still in the trash. Such an artifact stays deleted. Anything removed completely after the full backup comes back.
 
 ### Bringing Back a Deleted Repository
 
@@ -400,7 +400,7 @@ For moving content between disconnected instances, note that a restore also brin
 ## Recovering a Lost Server
 
 :::caution[Not yet rehearsed]
-This procedure is derived from the backend code. It has not been run end to end. Rehearse it in staging before you depend on it.
+This procedure is derived from the backend code. It has not been run end to end. Rehearse it in staging before you depend on it. In a rehearsal, use a copy of the bucket or directory, never the production one. The rehearsal server runs garbage collection and can delete production files.
 :::
 
 It uses a PostgreSQL dump and a copy of the artifact storage, not a built-in archive.
