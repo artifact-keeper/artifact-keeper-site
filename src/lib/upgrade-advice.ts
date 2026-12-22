@@ -68,6 +68,25 @@ export function cmpV(a: string, b: string): number {
 export const lineOf = (v: string) => v.split('.').slice(0, 2).join('.');
 const minorIndex = (v: string) => { const p = parseV(v)!; return p[0] * 1000 + p[1]; };
 
+/**
+ * Migrations that were added to several lines at once: the first patch of each line that has them.
+ * A release refuses to start (VersionMissing) on a database with a migration it does not have, so
+ * 1.12.9 cannot move to 1.13.0. Add a row when a patch to an older line ships new migrations.
+ */
+const SHARED_MIGRATIONS: Record<string, number>[] = [
+  { '1.11': 16, '1.12': 8, '1.13': 2 }, // 479, 480
+  { '1.11': 17, '1.12': 9, '1.13': 3 }, // 483 to 485
+];
+const hasShared = (v: string, first: Record<string, number>) => {
+  const patch = first[lineOf(v)];
+  return patch === undefined ? cmpV(v, '1.14.0') >= 0 : parseV(v)![2] >= patch;
+};
+
+/** False when `to` is known to refuse to start on a database that `from` has migrated. */
+export function canStartOn(from: string, to: string): boolean {
+  return SHARED_MIGRATIONS.every((m) => !hasShared(from, m) || hasShared(to, m));
+}
+
 /** Minor lines, newest first. */
 export function lines(s: Snapshot): string[] {
   const out: string[] = [];
@@ -386,6 +405,8 @@ export function upgradePath(s: Snapshot, p: Policy, i: Inputs, from: string, to:
     out.push({ text: `From 1.12.x: upgrade directly; rolling is supported.` });
     return out;
   }
+  const refusing = s.versions.filter((x) => cmpV(x.v, from) > 0 && cmpV(x.v, to) < 0 && lineOf(x.v) !== fromLine && !canStartOn(from, x.v)).map((x) => x.v).sort(cmpV);
+  if (refusing.length) out.push({ text: `Do not stop at an older release on the way: ${refusing.join(', ')} ${refusing.length === 1 ? 'refuses' : 'refuse'} to start on a database that ${from} has migrated.` });
   if (toLine !== RULES_FOR) out.push({ text: `These path rules were written for 1.13. Read the [${toLine} upgrade notes](${link.rn(toLine)}) before you plan.` });
   const p0 = parseV(from)!;
   if (p0[0] === 1 && p0[1] <= 1) {
@@ -418,6 +439,22 @@ export function upgradePath(s: Snapshot, p: Policy, i: Inputs, from: string, to:
   return out;
 }
 
+/** The Helm deploy step. A chart can trail the backend release; then its default image tags are too old. */
+function helmStep(p: Policy, from: string, to: string): string {
+  const { version, backend, web } = p.helmChart;
+  const tags: string[] = [];
+  if (backend !== to) tags.push(`\`backend.image.tag\` to \`${to}\``);
+  if (cmpV(web, p.webUi.recommended) < 0) tags.push(`\`web.image.tag\` to \`${p.webUi.recommended}\``);
+  const deploy = `Deploy with Helm: run \`helm repo update\`, then \`helm upgrade\` your release to chart ${version} or later.`;
+  const defaults = `Chart ${version} deploys backend ${backend} and web ${web} by default`;
+  const set = tags.length
+    ? `${defaults}, so set ${tags.join(' and ')} in your values file, and keep them there. Tags passed with \`--set\` are lost at the next upgrade that passes values, and Helm then deploys the chart's default images.`
+    : `${defaults}. If your values pin image tags, update both the backend and web tags.`;
+  const adapter = backend !== to ? ' The scanner adapter has its own tag, `scannerAdapter.image.tag`; set the version that belongs to the backend release.' : '';
+  const refuses = canStartOn(from, backend) ? '' : ` Do not deploy the chart's default: backend ${backend} refuses to start on a database that ${from} has migrated.`;
+  return `${deploy} ${set}${refuses}${adapter} See [Helm upgrading](${link.helm}).`;
+}
+
 export function upgradeSteps(p: Policy, i: Inputs, from: string, to: string): string[] {
   const toLine = lineOf(to);
   const steps: string[] = [];
@@ -430,7 +467,7 @@ export function upgradeSteps(p: Policy, i: Inputs, from: string, to: string): st
   if (cmpV(to, p.webUi.neededFromBackend) >= 0) steps.push(`Upgrade the web UI together with the backend: backend ${lineOf(p.webUi.neededFromBackend)} and later needs web ${p.webUi.minimum} or later; use web ${p.webUi.recommended}.`);
   switch (i.install) {
     case 'helm':
-      steps.push(`Deploy with Helm: \`helm repo update\`, then \`helm upgrade\` your release to chart ${p.helmChart.version}${p.helmChart.backend === to ? ` (it deploys backend ${p.helmChart.backend} and web ${p.helmChart.web})` : `; check that the chart's appVersion is ${to}`}. If your values pin image tags, update both the backend and web tags ([Helm upgrading](${link.helm})).`);
+      steps.push(helmStep(p, from, to));
       break;
     case 'compose':
       steps.push(`Deploy with Docker Compose: set the backend image to \`${to}\` and the web image to \`${p.webUi.recommended}\` (or later) in your compose file, then \`docker compose pull\` and \`docker compose up -d\` ([Docker Compose](${link.docker})).`);
