@@ -114,9 +114,8 @@ cargo build --release
 1. **Create PostgreSQL database**. Replace `<db-password>` here and below with the output of `openssl rand -hex 24`:
 
 ```sql
-CREATE DATABASE artifact_registry;
 CREATE USER registry WITH PASSWORD '<db-password>';
-GRANT ALL PRIVILEGES ON DATABASE artifact_registry TO registry;
+CREATE DATABASE artifact_registry OWNER registry;
 ```
 
 2. **Run the backend** (migrations run automatically on first start). Generate the JWT secret once and keep it:
