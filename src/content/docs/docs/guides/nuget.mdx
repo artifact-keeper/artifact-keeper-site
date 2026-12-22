@@ -378,7 +378,7 @@ Artifact Keeper has no symbol server. With current .NET SDKs, `dotnet nuget push
 
 These examples expect a username in `NUGET_USERNAME` and an API token in `NUGET_TOKEN`. They add the source with credentials first, because a private repository refuses a push that has only an API key.
 
-If the project depends on internal packages, commit a `nuget.config` with a [package source mapping](#package-source-mapping), and add the source before `dotnet restore`.
+If the project depends on internal packages, commit the `nuget.config` shown [above](#nugetconfig-configuration), with your server's URL. Then run `dotnet nuget update source ArtifactKeeper` with the same credential options instead of `dotnet nuget add source`, and run it before `dotnet restore`. `add source` fails when the file already has a source with that name.
 
 ### GitHub Actions
 

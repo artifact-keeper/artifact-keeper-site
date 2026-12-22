@@ -492,6 +492,26 @@ curl --fail-with-body -X PUT \
 
 `anaconda upload` does not work with Artifact Keeper.
 
+### Packages with a Future Build Time
+
+Since v1.13.0, Artifact Keeper checks the build time (`timestamp`) in each package you upload. A time in the future usually means that the clock of the build machine is wrong. Two environment variables on the backend control the check:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CONDA_FUTURE_TIMESTAMP` | `warn` | `warn` accepts the package, adds an `X-Conda-Timestamp-Warning` header to the response and logs a warning. `reject` refuses the upload with `400`. `off` disables the check. Any other value except `false` and `0`, which mean `off`, is treated as `warn`. |
+| `CONDA_FUTURE_TIMESTAMP_SKEW_SECS` | `600` | Seconds a build time may be ahead of the server clock before the check applies. `0` to `31622400` (366 days); values outside are moved to the nearest limit. |
+
+### PyPI Names for Vulnerability Scans
+
+Scans look up Conda packages by their PyPI name. Artifact Keeper has a small built-in table of names. You can supply a larger map as a file (`AK_CONDA_PYPI_ALIAS_MAP`) or from a URL (`AK_CONDA_PYPI_ALIAS_MAP_URL`). The URL and these two settings arrived in v1.13.0:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AK_CONDA_PYPI_ALIAS_MAP_FORMAT` | `canonical` | Format of the document at the URL: `canonical` (Artifact Keeper's own) or `grayskull` (the map that conda-forge publishes). Any other value is treated as `canonical`. A file is always read as `canonical`. |
+| `AK_CONDA_PYPI_ALIAS_MAX_AGE_HOURS` | unset | Whole hours after which a loaded map is reported as `stale` and a warning is logged. Scans keep using the map. Unset, `0` or an invalid value turns this off. Setting it also makes the backend reload the map in the background, once a day by default. |
+
+An administrator can read the state of the map from [`GET /api/v1/admin/security/conda-alias-map`](/docs/reference/api/admin).
+
 ### Installing Packages
 
 Install packages from your channel:

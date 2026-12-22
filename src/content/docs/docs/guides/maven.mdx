@@ -536,6 +536,8 @@ curl -X POST http://localhost:8080/api/v1/repositories/maven-virtual/members \
   -d '{"member_key":"maven-remote","priority":3}'
 ```
 
+Use exact versions for internal artifacts. A virtual repository lists versions from every member, so a range or `LATEST` can select a public one.
+
 Add the virtual repository. Maven still uses Maven Central as well, unless you also set the [mirror](#settingsxml):
 
 ```xml

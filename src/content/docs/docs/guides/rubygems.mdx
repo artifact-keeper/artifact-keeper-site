@@ -193,7 +193,7 @@ Push with the key from `~/.gem/credentials`:
 gem push my_gem-1.0.0.gem --key artifact_keeper --host http://localhost:8080/gems/my-repo
 ```
 
-- **Always pass `--host`.** The key does not select a server, and without `--host` the gem is pushed to RubyGems.org. `allowed_push_host` in the gemspec prevents this. Set it to the server you push to: gem compares the scheme and host name, and refuses any other.
+- **Always pass `--host`.** The key does not select a server, and without `--host` the gem is pushed to RubyGems.org. `allowed_push_host` in the gemspec prevents this. Set it to the server you push to: gem compares the scheme and host name, recent versions also the port, and refuses any other server.
 - **Leave out the trailing slash.** With it, the push fails with `404`.
 
 Pushing a version that already exists returns `409`.
