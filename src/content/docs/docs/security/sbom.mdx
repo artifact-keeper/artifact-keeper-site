@@ -336,35 +336,10 @@ Dependency-Track provides granular policy management:
 - **Component policies**: Block outdated or banned components
 - **Operational policies**: Enforce component age limits
 
-View policy violations:
+View the policy violations of a Dependency-Track project (administrators only). The path takes the project's UUID in Dependency-Track, not an artifact ID:
 
 ```bash
-GET /api/v1/sbom/{artifact_id}/policy-violations
-```
-
-Response:
-
-```json
-{
-  "violations": [
-    {
-      "type": "LICENSE",
-      "component": "gpl-lib",
-      "version": "1.0.0",
-      "policy": "No GPL Licenses",
-      "condition": "LICENSE IS GPL-3.0",
-      "state": "FAIL"
-    },
-    {
-      "type": "VULNERABILITY",
-      "component": "log4j",
-      "version": "2.14.0",
-      "policy": "Block Critical CVEs",
-      "condition": "SEVERITY >= CRITICAL",
-      "state": "FAIL"
-    }
-  ]
-}
+GET /api/v1/dependency-track/projects/{project_uuid}/violations
 ```
 
 ## UI Integration

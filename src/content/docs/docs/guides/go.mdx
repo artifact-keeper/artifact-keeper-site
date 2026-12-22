@@ -195,7 +195,7 @@ Use the HTTP API to publish your module:
 
 ```bash
 # Create a zip archive of your module
-git archive --format=zip --prefix=mymodule@v1.0.0/ v1.0.0 -o mymodule-v1.0.0.zip
+git archive --format=zip --prefix=github.com/yourcompany/mymodule@v1.0.0/ v1.0.0 -o mymodule-v1.0.0.zip
 
 # Upload the module zip (raw request body — the Go proxy expects
 # application/zip, not a multipart form)
@@ -479,13 +479,16 @@ jobs:
           ARTIFACT_KEEPER_TOKEN: ${{ secrets.ARTIFACT_KEEPER_TOKEN }}
         run: |
           MODULE_NAME=$(go list -m)
-          curl -X POST \
+          curl -f -X PUT \
             -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
-            -F "file=@module.zip" \
-            -F "format=go" \
-            -F "name=${MODULE_NAME}" \
-            -F "version=${{ steps.version.outputs.VERSION }}" \
-            https://registry.example.com/api/artifacts
+            -H "Content-Type: application/zip" \
+            --data-binary @module.zip \
+            "https://registry.example.com/go/your-go-repository/${MODULE_NAME}/@v/${{ steps.version.outputs.VERSION }}.zip"
+          curl -f -X PUT \
+            -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+            -H "Content-Type: text/plain" \
+            --data-binary @go.mod \
+            "https://registry.example.com/go/your-go-repository/${MODULE_NAME}/@v/${{ steps.version.outputs.VERSION }}.mod"
 ```
 
 ### GitLab CI
@@ -499,13 +502,16 @@ publish:
     - VERSION=${CI_COMMIT_TAG}
     - git archive --format=zip --prefix="${MODULE_NAME}@${VERSION}/" ${VERSION} -o module.zip
     - |
-      curl -X POST \
+      curl -f -X PUT \
         -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
-        -F "file=@module.zip" \
-        -F "format=go" \
-        -F "name=${MODULE_NAME}" \
-        -F "version=${VERSION}" \
-        https://registry.example.com/api/artifacts
+        -H "Content-Type: application/zip" \
+        --data-binary @module.zip \
+        "https://registry.example.com/go/your-go-repository/${MODULE_NAME}/@v/${VERSION}.zip"
+      curl -f -X PUT \
+        -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+        -H "Content-Type: text/plain" \
+        --data-binary @go.mod \
+        "https://registry.example.com/go/your-go-repository/${MODULE_NAME}/@v/${VERSION}.mod"
   only:
     - tags
 ```
@@ -544,13 +550,16 @@ pipeline {
                         VERSION=${TAG_NAME}
                         git archive --format=zip --prefix="${MODULE_NAME}@${VERSION}/" ${VERSION} -o module.zip
 
-                        curl -X POST \
+                        curl -f -X PUT \
                           -H "Authorization: Bearer ${TOKEN}" \
-                          -F "file=@module.zip" \
-                          -F "format=go" \
-                          -F "name=${MODULE_NAME}" \
-                          -F "version=${VERSION}" \
-                          ${REGISTRY}/api/artifacts
+                          -H "Content-Type: application/zip" \
+                          --data-binary @module.zip \
+                          "${REGISTRY}/go/your-go-repository/${MODULE_NAME}/@v/${VERSION}.zip"
+                        curl -f -X PUT \
+                          -H "Authorization: Bearer ${TOKEN}" \
+                          -H "Content-Type: text/plain" \
+                          --data-binary @go.mod \
+                          "${REGISTRY}/go/your-go-repository/${MODULE_NAME}/@v/${VERSION}.mod"
                     '''
                 }
             }
@@ -679,10 +688,11 @@ PROXY_UPSTREAM_CONNECT_TIMEOUT_SECS=30  # Default 10
 PROXY_UPSTREAM_READ_TIMEOUT_SECS=120    # Default 60
 ```
 
-Check proxy health:
+Check that the repository answers, with a module it serves:
 
 ```bash
-curl -I https://registry.example.com/go/myrepo
+curl -H "Authorization: Bearer your-auth-token" \
+  https://registry.example.com/go/myrepo/github.com/yourcompany/mymodule/@v/list
 ```
 
 ## Best Practices
