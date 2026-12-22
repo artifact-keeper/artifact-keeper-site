@@ -74,7 +74,7 @@ If both variables are set, the one without `_FILE` is used. Spaces and line brea
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `JWT_SECRET` | Yes | - | Secret key for signing JWT tokens (generate with `openssl rand -base64 64`) |
+| `JWT_SECRET` | Yes | - | Secret key for signing JWT tokens (generate with `openssl rand -base64 48`) |
 | `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` | No | `30` | Access token expiration in minutes |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | No | `7` | Refresh token expiration in days |
 | `SESSION_REVOCATION_CACHE_TTL_SECS` | No | `5` | Since 1.12.0. How long, in seconds, each replica caches a "session still signed in" verdict. A signed-out access token is refused on every replica within this bound (at once on the replica that handled the logout). Each cache miss costs one indexed lookup; `0` looks up on every request. Values above `300` are clamped. |
@@ -283,7 +283,7 @@ All storage variables are read by the **backend** process.
 |----------|----------|---------|-------------|
 | `STORAGE_BACKEND` | No | `filesystem` | Storage backend type (`filesystem`, `s3`, `gcs`, `azure`) |
 | `STORAGE_PATH` | No | `/var/lib/artifact-keeper/artifacts` | Filesystem storage path |
-| `STORAGE_PATH_FORMAT` | No | `native` | Path layout: `native`, `artifactory` (JFrog-compatible), or `migration` (reads both during migration) |
+| `STORAGE_PATH_FORMAT` | No | `native` | Leave this at `native`. `migration` makes S3, GCS and Azure look for a missing file under a second path. It does not import artifacts. `artifactory` changes nothing. |
 | `STORAGE_KEY_SCHEME` | No | `repo-scoped` | Storage key scheme for path-addressed format objects (Maven/sbt) on shared cloud backends (S3/GCS/Azure): `repo-scoped` writes `{format}/{repository_id}/{path}` so keys can never collide across repositories; `flat` keeps the legacy `{format}/{path}` layout. Reads fall back to the flat key, so existing objects stay readable either way. Filesystem storage is unaffected (already isolated per repository). |
 | `STORAGE_DISK_WARN_PERCENT` | No | `95` | Since 1.13.0. Measures the volume under `STORAGE_PATH` with filesystem storage, and the volume under `AK_UPLOAD_STAGING_DIR` when that is set (with any storage backend); the fullest one counts. When it is this full, the backend logs a rate-limited warning and sets the `ak_storage_disk_state` gauge. Nothing is refused. `0` turns the warning off. |
 | `STORAGE_DISK_BLOCK_PERCENT` | No | `0` (off) | Since 1.13.0. Measured on the same volumes as `STORAGE_DISK_WARN_PERCENT`. When the fullest is this full, writes that store new bytes are refused with `403 DISK_THRESHOLD_EXCEEDED` before the body is read. Downloads, deletes, lifecycle and garbage collection keep working. |
@@ -366,7 +366,6 @@ Two authentication modes are supported. If `GCS_PRIVATE_KEY` or `GCS_PRIVATE_KEY
 | `GCS_PRIVATE_KEY_PATH` | No | - | Path to service account PEM private key file. When set, enables Service Account Key mode. |
 | `GCS_PRIVATE_KEY` | No | - | Inline private key (alternative to path). When set, enables Service Account Key mode. |
 | `GCS_REDIRECT_DOWNLOADS` | No | `false` | Redirect downloads to signed GCS URLs instead of proxying (Service Account Key only) |
-| `GCS_SIGNED_URL_EXPIRY` | No | `3600` | Signed URL expiry in seconds (max 7 days) |
 
 ## Azure Blob Storage
 
@@ -384,7 +383,6 @@ Two authentication modes are supported. If `AZURE_STORAGE_ACCESS_KEY` is set, th
 | `AZURE_CLIENT_SECRET` | RBAC (SP) | - | Service principal client secret |
 | `AZURE_STORAGE_ENDPOINT` | No | - | Custom endpoint URL (for Azure Government, China, or emulators) |
 | `AZURE_REDIRECT_DOWNLOADS` | No | `false` | Redirect downloads to SAS URLs instead of proxying. Requires Shared Key auth. |
-| `AZURE_SAS_EXPIRY` | No | `3600` | SAS URL expiry in seconds |
 
 ## Backup
 
