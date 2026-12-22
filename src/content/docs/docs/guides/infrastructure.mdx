@@ -20,9 +20,8 @@ https://registry.example.com/terraform/{repo}
 ```
 
 - Key: `terraform`
-- Alias: `opentofu`
 
-Terraform (`terraform`) and OpenTofu (`tofu`) use the same endpoints and the same configuration.
+Terraform (`terraform`) and OpenTofu (`tofu`) use the same endpoints and the same configuration. Create the repository with the format `terraform` for both: the `/terraform` endpoints refuse a repository created with the `opentofu` alias.
 
 ### Client Configuration
 

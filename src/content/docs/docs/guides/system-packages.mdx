@@ -14,6 +14,7 @@ New repositories are private, so package managers need credentials to read them.
 
 - **apt**: add a line to `/etc/apt/auth.conf.d/artifact-keeper.conf`: `machine http://localhost:30080 login username password your-token`. Without `http://`, apt uses the entry for HTTPS only.
 - **yum and dnf**: add `username=` and `password=` lines to the repository section of the `.repo` file.
+- **zypper**: put the credentials in the repository URL: `http://username:your-token@localhost:30080/rpm/stable`.
 - **apk**: put the credentials in the repository URL: `http://username:your-token@localhost:30080/alpine/...`.
 :::
 
@@ -323,7 +324,7 @@ echo "http://localhost:30080/alpine/alpine-local/v3.18/main" | \
 sudo apk update --allow-untrusted
 ```
 
-`--allow-untrusted` skips signature checks. It is needed while the repository has no signing key.
+`--allow-untrusted` accepts indexes and packages that have no signature or an untrusted one. While the repository has no signing key, `apk add` needs it too.
 
 ### Repository Signing
 

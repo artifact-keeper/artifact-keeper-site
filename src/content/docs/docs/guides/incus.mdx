@@ -144,7 +144,7 @@ The index at `streams/v1/index.json` lists all available product catalogs:
 
 ### images.json
 
-The catalog at `streams/v1/images.json` describes every product, version, and downloadable file:
+The catalog at `streams/v1/images.json` describes the products and versions. Each version lists at most one tarball and one root file, so if you upload both `rootfs.squashfs` and `rootfs.img`, only one of them appears, although both can still be downloaded by path. For example:
 
 ```json
 {
@@ -255,7 +255,7 @@ The endpoint has no upload size limit of its own, apart from repository quotas. 
 
 - **Use consistent product names** that match your distro naming convention (e.g., `ubuntu-noble`, `debian-bookworm-cloud`)
 - **Use date-based versions** (e.g., `20240215`), which SimpleStreams clients require
-- **Upload both container and VM variants** under the same product/version for maximum flexibility
+- **Upload container and VM variants** as separate products (e.g., `debian-bookworm` and `debian-bookworm-vm`), so that both appear in the catalog
 - **Enable vulnerability scanning** to catch OS package CVEs in your container images
 - **Use split format** for large images where you want to update metadata without re-uploading the rootfs
 

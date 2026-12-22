@@ -254,11 +254,11 @@ docker pull localhost:30080/docker-local/myapp@sha256:abc123...
 
 ### Garbage Collection
 
-Deleting a tag does not free the space its layers use. Removing unreferenced layers is off by default; set `BLOB_GC_ENABLED=true` on the backend to turn it on. A layer must be unreferenced for at least 24 hours (`BLOB_GC_MIN_AGE_SECS`) before it can be removed.
+Deleting a tag does not free the space its layers use. Removing unreferenced layers is off by default; set `BLOB_GC_ENABLED=true` on the backend to turn it on. A layer can be removed once it is unreferenced and was uploaded at least 24 hours ago (`BLOB_GC_MIN_AGE_SECS`). It is first marked, and removed by a later run at least one hour after that (`BLOB_GC_SWEEP_GRACE_SECS`).
 
 ### Rate Limiting
 
-From 1.13.0, registry requests have their own limits for the whole server: 100000 per minute for each user (`RATE_LIMIT_REGISTRY_PER_MIN`) and 50000 per minute for each IP address (`RATE_LIMIT_REGISTRY_PER_IP_PER_MIN`). There is no per-repository limit. Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers:
+From 1.13.0, registry requests have their own limits: 100000 per minute for each signed-in user (`RATE_LIMIT_REGISTRY_PER_MIN`) and 50000 per minute for each IP address (`RATE_LIMIT_REGISTRY_PER_IP_PER_MIN`). The IP limit covers anonymous requests; it also covers signed-in users when `RATE_LIMIT_TRUSTED_PROXY_CIDRS` is set. Behind a reverse proxy, set that variable to the proxy's address range, or all anonymous clients share one limit. Each backend instance counts separately, and there is no per-repository limit. Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers:
 
 ```bash
 # Check rate limit headers

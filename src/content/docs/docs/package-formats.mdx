@@ -5,7 +5,7 @@ description: "All 40 built-in package formats, and 19 aliases, supported by Arti
 
 # Package Formats
 
-Artifact Keeper supports **40 package formats, plus 19 aliases,** out of the box. Every format is included at no extra cost — no feature gates, no tier restrictions. 35 of them speak the protocol that your package manager already expects. The other five (Vagrant, OPKG, P2, ML Model and Generic) store files that you upload and download over HTTP.
+Artifact Keeper supports **40 package formats, plus 19 aliases,** out of the box. Every format is included at no extra cost — no feature gates, no tier restrictions. 33 of them work with the usual client for that format. Incus / LXC and Chef have their own endpoints, but their usual clients cannot use them as a remote, so you use `curl`. The other five (Vagrant, OPKG, P2, ML Model and Generic) store files that you upload and download over HTTP.
 
 This page is a quick reference index. Click through to the detailed guide pages for configuration examples, native client setup, and best practices.
 
@@ -183,7 +183,7 @@ The **Generic** format is useful for build outputs, documentation bundles, or an
 
 ## Format Aliases
 
-Many package managers share underlying protocols. These aliases automatically resolve to their primary handlers. `github`, `mise` and `aqua` are available from 1.11.0:
+Many package managers share underlying protocols. These aliases automatically resolve to their primary handlers. `github`, `mise` and `aqua` are available from 1.11.0. For OpenTofu, use `terraform`: the registry endpoints refuse a repository whose format is `opentofu`.
 
 | Alias | Resolves To | Alias | Resolves To |
 |-------|-------------|-------|-------------|
