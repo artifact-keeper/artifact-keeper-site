@@ -116,7 +116,7 @@ Notes on the shape:
 - `downloaders` collapses events per principal; the anonymous bucket appears as a single row with `user_id: null`. `username` is `null` for anonymous or deleted users. `total_downloaders` is the pagination total (the anonymous bucket counts as one).
 - `ip_addresses` is a **bounded sample** (up to 50 distinct IPs per downloader); `distinct_ip_count` remains the exact total.
 - `affected_repos` lists **every** repository holding an affected artifact — independent of the download window, so you see exposure even before the first pull. The list stops at 200 entries, and no field tells you that it was cut.
-- `proxy_exposure` counts downloads of affected files cached from an upstream by a remote repository. `affected_digest_count` and `affected_repo_count` also include cached files that nobody downloaded, and ignore `from` and `to`. Those downloads are **only** counted here. They are not in `summary`, `affected_repos` or `downloaders`, so check this block even when the rest of the report is empty. In a report for one artifact, `coverage` is `not_applicable`.
+- `proxy_exposure` counts downloads of affected files cached from an upstream by a remote repository. Those downloads are **only** counted here. They are not in `summary`, `affected_repos` or `downloaders`, so check this block even when the rest of the report is empty. In a report for one artifact, `coverage` is `not_applicable`. `affected_digest_count` and `affected_repo_count` also include cached files that nobody downloaded, and ignore `from` and `to`.
 
 ## Exposure Classes
 
