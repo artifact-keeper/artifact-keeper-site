@@ -9,7 +9,43 @@ This page describes 1.2.x and later. The search backend changed from Meilisearch
 
 # Configuration
 
-Artifact Keeper is configured using environment variables. All configuration options are documented below.
+Settings the server needs to start, such as the database, storage and secrets, come from environment variables. Everything you manage in the web UI or through the API is stored in PostgreSQL. This page lists the most common variables. See the [environment variable reference](/docs/reference/environment/) for the rest.
+
+## Where Configuration Is Stored
+
+Artifact Keeper has no configuration file of its own. Configuration lives in two places:
+
+| Where | What | How you change it |
+|-------|------|-------------------|
+| **Environment variables** | Database URL, storage backend and credentials, `JWT_SECRET` and other encryption keys, bind address, search and scanner URLs, SMTP | Change the variable and restart the backend |
+| **PostgreSQL** | Repositories, users, groups, permissions, API tokens, SSO providers, lifecycle policies, webhooks, signing keys, plugins, peers, system settings | Web UI or REST API, no restart |
+
+The filesystem is also used for:
+
+- **An optional env file.** At startup the backend loads the file named in `AK_ENV_FILE`, or `.env` in its working directory. It only sets environment variables, and a variable that is already set wins.
+- **Mounted secrets.** Secrets such as `DATABASE_URL`, `JWT_SECRET` and `S3_SECRET_ACCESS_KEY` can be read from a file: set `JWT_SECRET_FILE=/run/secrets/jwt-secret` instead of `JWT_SECRET`.
+- **Artifacts.** With `STORAGE_BACKEND=filesystem`, artifact content is stored under `STORAGE_PATH`. That is data, not configuration.
+- **WASM plugins.** Plugin files are stored in `PLUGINS_DIR`. From 1.13.0 this is only a cache, and the database holds a copy. On 1.11 and 1.12 it is the only copy.
+
+OIDC and LDAP can be set in either place. If you set the `OIDC_*` or `LDAP_*` variables, the backend creates that provider in the database and writes the variables to it again at every start, so they win over changes made to the same settings in the web UI. If a provider with a different name already exists, the variables are ignored. If you later remove the variables, the backend disables that provider at the next start. To keep using it, enable it again in the web UI or through the API.
+
+### What to Back Up
+
+To rebuild an instance you need:
+
+1. The PostgreSQL database
+2. The artifact storage
+3. Your environment variables, above all `JWT_SECRET` and any other encryption key you set. SSO secrets in the database are encrypted with `SSO_ENCRYPTION_KEY`, or with `JWT_SECRET` if that is not set, and cannot be read without it
+4. On 1.11 and 1.12, the `PLUGINS_DIR` directory, if you installed WASM plugins
+
+### Export Repository Configuration
+
+From 1.12.0, an administrator can export repositories and their settings as JSON, to review them or apply them to another instance. Secrets are replaced by placeholders. Users, permissions, policies and system settings are not included.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  https://registry.example.com/api/v1/admin/config/export > ak-config.json
+```
 
 ## Core Configuration
 

@@ -3,7 +3,7 @@ title: "TUI Dashboard"
 description: "Interactive terminal UI for browsing instances, repositories, artifacts, and security findings"
 ---
 
-The `ak tui` command launches a full-screen interactive dashboard built with [ratatui](https://ratatui.rs). It provides a multi-panel interface for browsing instances, repositories, and artifacts without leaving the terminal.
+The `ak tui` command launches a full-screen interactive dashboard built with [ratatui](https://ratatui.rs). Use it to browse instances, repositories, and artifacts, and to check security, replication, and usage, without leaving the terminal.
 
 ## Launch
 
@@ -11,37 +11,42 @@ The `ak tui` command launches a full-screen interactive dashboard built with [ra
 ak tui
 ```
 
-The TUI connects to all configured instances and displays their status. Instances that respond to health checks show as "online (N repos)" in green.
+The TUI needs at least one configured instance. It checks all of them and displays their status.
 
 ## Layout
 
-The dashboard uses a multi-panel layout with four switchable views:
+The main view shows three panels side by side: Instances, Repositories, and Artifacts. Press `Enter` to open the selected instance or repository in the next panel.
+
+Three more panels take the whole screen:
 
 | Panel | Key | Content |
 |-------|-----|---------|
-| Repositories | `1` | Repository list for the selected instance |
-| Artifacts | `2` | Artifact list for the selected repository |
-| Details | `3` | Metadata, versions, and properties for the selected artifact |
-| Security | `4` | Security dashboard, recent scans, and findings |
+| Security | `4` | Security dashboard, scans, and findings |
+| Replication | `5` | Peers and sync policies |
+| Analytics | `6` | Storage breakdown and growth |
 
-Switch between panels using the number keys (`1` through `4`) or `Tab`.
+`Tab` cycles through all six panels.
 
 ## Keyboard Shortcuts
 
 | Key | Action |
 |-----|--------|
-| `h` `j` `k` `l` or arrow keys | Navigate within the current panel |
+| `j` `k` or up/down arrows | Move down or up in the current list |
+| `h` `l` or left/right arrows | Move to the panel on the left or right |
 | `Tab` | Switch to the next panel |
-| `1` `2` `3` `4` | Jump directly to a specific panel |
-| `/` | Search within the current panel |
+| `Enter` | Open the selected item |
+| `Esc` | Go back from findings to the scan list |
+| `4` `5` `6` | Jump to the Security, Replication, or Analytics panel |
+| `/` | Filter the artifacts in the selected repository |
 | `s` | Open global search (cross-repository) |
-| `i` | Show details for the selected item |
+| `i` | Show or hide details for the selected artifact |
+| `r` | Refresh |
 | `?` | Show the help overlay |
-| `q` | Quit the TUI |
+| `q` or `Ctrl+C` | Quit the TUI |
 
 ## Global Search
 
-Press `s` to open the global search overlay. This uses the OpenSearch-powered `advanced_search` endpoint to search across all repositories on the selected instance.
+Press `s` to open global search, type a query, and press `Enter`. This searches all repositories on the selected instance and shows up to 50 results.
 
 Search results display:
 - Artifact name
@@ -50,28 +55,28 @@ Search results display:
 - Version
 - Size
 
-A faceted sidebar shows the distribution of results by format, repository, and content type. Press `Enter` on a result to navigate directly to that artifact in the three-panel view.
+A sidebar shows how the results are spread by format, repository, and content type. Press `Enter` on a result to go to that artifact, `/` to start a new search, or `Esc` to close the search.
 
 ## Security Panel
 
 Press `4` to switch to the security panel. This view provides:
 
-- A security dashboard summarizing vulnerability counts by severity
-- A list of recent scans with timestamps and result summaries
-- Drill-down into individual findings for any scan
+- A security dashboard summarizing scans and vulnerability counts by severity
+- A list of scans with their type, status, finding counts, and time
+- The individual findings of any scan
 
-Select a scan and press `Enter` to view its detailed findings, including CVE identifiers, affected packages, and severity ratings.
+Select a scan and press `Enter` to view its findings, including CVE identifiers, affected packages, severity ratings, and fixed versions. Press `Esc` to go back to the list.
 
 ## Instance Status
 
-The instance list shows the health of each configured instance. The TUI probes each instance by fetching its repository list. A healthy instance shows:
+The instance list shows the health of each configured instance. The TUI checks each one by fetching its repository list without logging in, so the count covers public repositories only. A healthy instance shows:
 
 ```
 my-instance  online (12 repos)
 ```
 
-If an instance is unreachable, it shows as offline with the connection error.
+If an instance is unreachable, it shows as `offline`. Press `r` to check again.
 
 ## Credential Caching
 
-The TUI caches credentials in memory for each instance after the first successful authentication. This prevents repeated keychain access prompts (particularly on macOS, where Keychain Access would otherwise prompt on every API call). Credentials remain cached for the duration of the TUI session and are discarded on exit.
+The TUI caches the saved credentials of each instance in memory the first time it needs them. This prevents repeated keychain access prompts (particularly on macOS, where Keychain Access would otherwise prompt on every API call). Credentials remain cached for the duration of the TUI session and are discarded on exit.

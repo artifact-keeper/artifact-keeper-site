@@ -112,6 +112,46 @@ S3_ACCESS_KEY_ID=your-spaces-key
 S3_SECRET_ACCESS_KEY=your-spaces-secret
 ```
 
+#### Alibaba Cloud OSS
+
+:::caution[Not tested against Alibaba Cloud]
+The backend contains code written for OSS, described below. The project has not verified it against a real OSS bucket. Test uploads, downloads and deletes with your own bucket before you rely on it.
+:::
+
+```bash
+STORAGE_BACKEND=s3
+S3_BUCKET=my-oss-bucket
+S3_REGION=cn-hangzhou
+S3_ENDPOINT=https://oss-cn-hangzhou.aliyuncs.com
+S3_ACCESS_KEY_ID=your-access-key-id
+S3_SECRET_ACCESS_KEY=your-access-key-secret
+```
+
+Use the regional endpoint, without the bucket name. When the host in `S3_ENDPOINT` ends in `aliyuncs.com`, the backend changes three things:
+
+- **Addressing** (1.13.0 and later): requests go to `https://<bucket>.oss-<region>.aliyuncs.com`, because OSS rejects path-style requests.
+- **Copies**: an object is copied by reading it and uploading it again, because OSS ignores the S3 copy header. Copies therefore use bandwidth between the backend and OSS.
+- **Listings**: the backend uses its own parser for the OSS list response.
+
+Versions 1.11 and 1.12 always send path-style requests, so the regional endpoint does not work there.
+
+:::danger[Upgrading to 1.13 with the bucket name in the endpoint]
+If you run 1.11 or 1.12 with `S3_ENDPOINT=https://<bucket>.oss-<region>.aliyuncs.com`, your objects are stored under an extra `<bucket>/` prefix. From 1.13.0 the backend no longer looks there, so existing artifacts are not found. Before you upgrade, either set `S3_VIRTUAL_HOSTED_STYLE=false` to keep the old layout, or move the objects to the bucket root.
+:::
+
+#### Compatibility Settings
+
+Path-style addressing (`https://endpoint/bucket/key`) is the default for every endpoint except OSS, so MinIO needs no extra setting. Change these only if your provider needs it:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `S3_VIRTUAL_HOSTED_STYLE` | `true` for `aliyuncs.com` endpoints, otherwise `false` | Put the bucket in the hostname (1.13.0 and later). Except for a regional OSS endpoint, `S3_ENDPOINT`, if set, must then already include the bucket name |
+| `S3_PROVIDER` | detected from the endpoint | `oss` turns on the OSS copy and listing behaviour for an OSS-compatible gateway on another hostname. `generic` turns it off |
+| `S3_DISABLE_MULTI_DELETE` | `false` | Delete objects one at a time, for a provider that rejects the S3 multi-object delete request |
+| `S3_MAX_SINGLE_COPY_BYTES` | `5368709120` | Largest object copied in one request, for a provider with a lower limit than AWS |
+| `S3_MAX_PARTS` | `10000` | Most parts in one multipart upload (1.12.0 and later) |
+| `S3_CA_CERT_PATH` | none | PEM file with a custom CA certificate |
+
 #### Advantages
 
 - Unlimited scalability
