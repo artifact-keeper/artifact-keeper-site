@@ -65,6 +65,7 @@ export default defineConfig({
             { label: 'Federation Commands', slug: 'docs/cli/federation-commands' },
             { label: 'Admin Commands', slug: 'docs/cli/admin-commands' },
             { label: 'TUI Dashboard', slug: 'docs/cli/tui' },
+            { label: 'Command Reference', slug: 'docs/cli/reference' },
           ],
         },
         {
@@ -169,6 +170,11 @@ export default defineConfig({
           label: 'Reference',
           items: [
             { label: 'REST API', slug: 'docs/reference/api' },
+            {
+              label: 'REST API operations',
+              collapsed: true,
+              autogenerate: { directory: 'docs/reference/api' },
+            },
             { label: 'Package Manager Configuration', slug: 'docs/reference/cli' },
             { label: 'Environment Variables', slug: 'docs/reference/environment' },
             { label: 'CI/CD Integration', slug: 'docs/guides/ci-cd' },

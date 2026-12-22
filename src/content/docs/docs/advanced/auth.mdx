@@ -11,7 +11,7 @@ Artifact Keeper provides comprehensive authentication and authorization features
 
 Artifact Keeper uses JSON Web Tokens (JWT) for stateless authentication:
 
-- **Access tokens**: Short-lived tokens (default 15 minutes) for API requests
+- **Access tokens**: Short-lived tokens (default 30 minutes) for API requests
 - **Refresh tokens**: Long-lived tokens (default 7 days) to obtain new access tokens
 - Tokens are signed with HS256 using the `JWT_SECRET` environment variable
 
@@ -21,13 +21,13 @@ Artifact Keeper uses JSON Web Tokens (JWT) for stateless authentication:
 # Login to get tokens
 curl -X POST https://registry.example.com/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "admin"}'
+  -d '{"username": "admin", "password": "your-password"}'
 
 # Response includes access_token and refresh_token
 {
   "access_token": "eyJhbGc...",
   "refresh_token": "eyJhbGc...",
-  "expires_in": 900
+  "expires_in": 1800
 }
 
 # Use access token in subsequent requests
@@ -44,24 +44,40 @@ curl -X POST https://registry.example.com/api/v1/auth/refresh \
   -d '{"refresh_token": "eyJhbGc..."}'
 ```
 
+#### Signing Out
+
+```bash
+# End this session: its refresh token and its access token stop working
+curl -X POST https://registry.example.com/api/v1/auth/logout \
+  -H "Authorization: Bearer eyJhbGc..." \
+  -H "Content-Type: application/json" -d '{}'
+```
+
+Logout ends only the session that presents the token; the user's other logins keep working. The refresh token can also be sent in the body (`{"refresh_token": "..."}`), and the web UI's session cookies are cleared.
+
+From 1.12.0 the session's access token is refused after logout too, not only its refresh token. Refresh-token replay detection (a used refresh token presented again) ends the session's access tokens the same way. The replica that handled the logout refuses the access token at once; other replicas refuse it within `SESSION_REVOCATION_CACHE_TTL_SECS` seconds (default 5, see [Environment Variables](/docs/reference/environment#authentication)). Before 1.12.0 a signed-out access token stayed valid until it expired.
+
+A password change, an admin password reset and deactivation end every session of the user. API tokens are not sessions and are not affected by logout; revoke them explicitly.
+
 ### API Tokens
 
 API tokens provide programmatic access without username/password:
 
-- Scoped to specific repositories or operations
+- Limited to the operations in `scopes`, and to some repositories if you set `repo_selector`
 - Support expiration dates
 - Can be revoked individually
 - Ideal for CI/CD pipelines
 
 ```bash
 # Create API token
-curl -X POST https://registry.example.com/api/v1/users/me/tokens \
+curl -X POST https://registry.example.com/api/v1/auth/tokens \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "CI Pipeline Token",
-    "scopes": ["repository:read", "repository:write"],
-    "expires_at": "2027-12-31T23:59:59Z"
+    "scopes": ["read:artifacts", "write:artifacts"],
+    "expires_in_days": 90,
+    "repo_selector": {"match_repos": ["REPOSITORY_UUID"]}
   }'
 
 # Use API token
@@ -69,47 +85,44 @@ curl -H "Authorization: Bearer $API_TOKEN" \
   https://registry.example.com/api/v1/packages
 ```
 
-### Default Credentials
+The response shows the token once, in `token`. Without `repo_selector`, the token reaches every repository that its owner can reach. A token never has more access than its owner. The scopes that delete, promote or administer, such as `delete:artifacts`, `promote:artifacts` and `admin`, can be granted by administrators only.
 
-The system ships with default administrator credentials:
+### The First Administrator
 
-- **Username**: `admin`
-- **Password**: `admin`
+There is no default password. The `admin` account is created on the first start:
 
-**Important**: You must change the default password on first login. The system will enforce this requirement.
+- With `ADMIN_PASSWORD` set, it gets that password.
+- Otherwise a random password is generated and written to `admin.password` in the storage directory, `/data/storage` in the container images. The API is locked until you change it.
 
-## Role-Based Access Control (RBAC)
+`ADMIN_PASSWORD` has no effect once the account exists. See the [Quickstart](/docs/getting-started/quickstart) for both ways.
 
-Artifact Keeper implements three built-in roles:
+## Who Can Do What
 
-### Admin Role
+A user either is an administrator or is not. **Administrators** can do everything on every repository, and manage users, groups, permissions, policies and settings. To make a user an administrator:
 
-Full system access including:
-- User and group management
-- Repository creation and deletion
-- Security policy configuration
-- System settings and backups
-- Plugin management
+```bash
+curl -X PATCH https://registry.example.com/api/v1/users/$USER_ID \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"is_admin": true}'
+```
 
-### User Role
+All other users start without access to private repositories. What they can do depends on:
 
-Standard user permissions:
-- Upload and download artifacts (where granted)
-- Create repositories (if enabled)
-- View security scan results
-- Manage own API tokens
+- **The visibility of the repository.** `public` repositories can be read without logging in, `internal` ones by every signed-in user, including CI workloads and users that SSO creates on first login. `private` ones, the default, need a grant. Visibility never allows writing.
+- **Permission rules** for the user or one of their groups. See the next section.
+- **Project membership.** See [Projects](/docs/advanced/projects).
+- **Having created the repository.** An administrator who creates a repository stays its owner, also after losing administrator rights.
 
-### Viewer Role
+Only administrators can create repositories, except that a project administrator can create them inside that project.
 
-Read-only access:
-- Browse and download artifacts (where granted)
-- View repository metadata
-- View security scan results
-- Cannot upload or modify data
+:::caution
+Do not use `POST /api/v1/users/{id}/roles` to give access. It stores a role name such as `developer` or `reader` on the user, but no access check reads it. The endpoint is deprecated.
+:::
 
 ## Repository-Level Permissions
 
-Fine-grained permissions can be assigned at the repository level:
+Give users, groups and service accounts access to a repository with a permission rule. Only administrators can manage rules.
 
 ### Permission Types
 
@@ -126,9 +139,11 @@ curl -X POST https://registry.example.com/api/v1/permissions \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "repo-123",
-    "user_id": "user-456",
-    "permissions": ["read", "write"]
+    "principal_type": "user",
+    "principal_id": "<user-uuid>",
+    "target_type": "repository",
+    "target_id": "<repository-uuid>",
+    "actions": ["read", "write"]
   }'
 
 # Grant group permissions
@@ -136,11 +151,36 @@ curl -X POST https://registry.example.com/api/v1/permissions \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "repo-123",
-    "group_id": "group-789",
-    "permissions": ["read"]
+    "principal_type": "group",
+    "principal_id": "<group-uuid>",
+    "target_type": "repository",
+    "target_id": "<repository-uuid>",
+    "actions": ["read"]
   }'
 ```
+
+### Virtual Repositories
+
+A grant on a virtual repository does not grant its members. Each member is a separate repository with its own permissions, and it is checked against the caller exactly as a direct read of that member would be. **To read through a virtual, the principal needs read on each private member it should see.** Public and internal members need no grant for a signed-in user. If every member is private, a grant on the virtual alone yields an empty channel. If the virtual itself is private, the grant on it is still needed, because it is what lets the caller reach the virtual's URL.
+
+```bash
+# Let group "developers" resolve through the Maven virtual "maven-all",
+# whose members are "maven-internal" (local) and "maven-central" (remote).
+# All three are private, so the group needs read on the virtual AND on
+# every member it should see.
+for repo in maven-all maven-internal maven-central; do
+  REPO_ID=$(curl -s -H "Authorization: Bearer $ACCESS_TOKEN" \
+    "https://registry.example.com/api/v1/repositories/$repo" | jq -r .id)
+  curl -s -X POST https://registry.example.com/api/v1/permissions \
+    -H "Authorization: Bearer $ACCESS_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d "{\"principal_type\": \"group\", \"principal_id\": \"$GROUP_ID\",
+         \"target_type\": \"repository\", \"target_id\": \"$REPO_ID\",
+         \"actions\": [\"read\"]}"
+done
+```
+
+With `read` on `maven-all` only, and every member private, every artifact requested through `/maven/maven-all/...` answers 404. Since v1.11.2, `GET /api/v1/repositories/maven-all/members` and `/artifacts` add an `X-AK-Virtual-Members-Notice` header explaining why the result is empty. To narrow a virtual for one audience, grant that audience only the members it should see. To cover the virtual and all of its members with one rule, put them in one [project](/docs/advanced/projects) and grant the group on the project.
 
 ## Groups
 
@@ -157,11 +197,11 @@ curl -X POST https://registry.example.com/api/v1/groups \
   }'
 
 # Add users to group
-curl -X POST https://registry.example.com/api/v1/groups/group-789/members \
+curl -X POST https://registry.example.com/api/v1/groups/$GROUP_ID/members \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "user_ids": ["user-456", "user-890"]
+    "user_ids": ["<user-uuid>", "<user-uuid>"]
   }'
 ```
 
@@ -174,32 +214,40 @@ Integrate with your existing LDAP directory for centralized authentication:
 Set these environment variables:
 
 ```bash
-LDAP_URL=ldap://ldap.example.com:389
+LDAP_URL=ldaps://ldap.example.com:636
 LDAP_BASE_DN=dc=example,dc=com
-LDAP_BIND_DN=cn=admin,dc=example,dc=com
+LDAP_BIND_DN=cn=artifact-keeper,ou=services,dc=example,dc=com
 LDAP_BIND_PASSWORD=secret
 LDAP_USER_FILTER=(uid={username})
 LDAP_SYNC_INTERVAL=3600  # Sync every hour
 ```
 
+Use `ldaps://`, or `ldap://` with `LDAP_USE_STARTTLS=true`. With plain `ldap://`, user passwords cross the network unencrypted. `LDAP_BIND_DN` is a service account that only needs to search the directory.
+
+The variables create one provider and update it on every start. You can also manage LDAP providers through `/api/v1/admin/sso/ldap`. For the other settings, such as attribute names and the administrator group, see [Environment Variables](/docs/reference/environment#ldap-integration).
+
 ### How It Works
 
-1. User attempts login with LDAP credentials
-2. Artifact Keeper binds to LDAP server
-3. User DN is resolved using `LDAP_USER_FILTER`
-4. Authentication is verified against LDAP
-5. User is created locally if first login
+1. The user logs in with LDAP credentials, in the web UI or with `POST /api/v1/auth/sso/ldap/{id}/login`. `POST /api/v1/auth/login` is for local accounts only. `GET /api/v1/auth/sso/providers` lists the provider IDs.
+2. Artifact Keeper binds to the LDAP server as `LDAP_BIND_DN`
+3. It finds the user's DN with `LDAP_USER_FILTER`
+4. It binds again as that DN with the user's password
+5. The user is created locally on the first login
 6. JWT tokens are issued for API access
+
+Every directory user who matches the filter can log in. Narrow the filter to limit that, for example `(&(uid={username})(memberOf=cn=registry,ou=groups,dc=example,dc=com))`.
 
 ### Group Synchronization
 
-LDAP groups can be mapped to Artifact Keeper groups:
+With `LDAP_GROUP_BASE_DN` or `LDAP_GROUP_FILTER` set, a user's LDAP groups become Artifact Keeper groups of the same name. Missing groups are created, and memberships are updated on every login and on every sync:
 
 ```bash
 LDAP_GROUP_FILTER=(memberUid={username})
 LDAP_GROUP_BASE_DN=ou=groups,dc=example,dc=com
 LDAP_GROUP_ATTRIBUTE=cn
 ```
+
+A new group has no access until you give it a [permission](#repository-level-permissions).
 
 ## OIDC/SSO Integration
 
@@ -212,13 +260,28 @@ Support for OpenID Connect (OIDC) enables SSO with providers like:
 
 ### Configuration
 
+Setting `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` bootstraps an OIDC
+provider from environment variables — no admin API call needed. This provider is
+reconciled against the current env vars on every restart (see
+[Environment Variables reference](/docs/reference/environment/#oidcsso-integration)
+for the full reconciliation rules, including what happens when the vars are later
+removed).
+
 ```bash
+OIDC_NAME=Google
 OIDC_ISSUER=https://accounts.google.com
 OIDC_CLIENT_ID=your-client-id.apps.googleusercontent.com
 OIDC_CLIENT_SECRET=your-client-secret
-OIDC_REDIRECT_URI=https://registry.example.com/api/v1/auth/oidc/callback
-OIDC_SCOPES=openid,email,profile
+OIDC_REDIRECT_URI=https://registry.example.com/api/v1/auth/sso/oidc/callback
+OIDC_SCOPES=openid email profile
 ```
+
+`OIDC_NAME` sets the login page label ("Sign in with Google") and is optional —
+if unset, the button reads "Sign in with SSO (OIDC)" rather than the literal word
+"default". `OIDC_REDIRECT_URI` is also optional: it defaults to
+`{AK_EXTERNAL_URL}/api/v1/auth/sso/oidc/callback` (or the request's detected host if
+`AK_EXTERNAL_URL` isn't set), which is what's shown above; only set it explicitly if
+that default doesn't match what you need to register with the IdP.
 
 ### Authorization Code Flow
 
@@ -237,9 +300,11 @@ Map OIDC claims to user attributes:
 ```bash
 OIDC_USERNAME_CLAIM=preferred_username
 OIDC_EMAIL_CLAIM=email
-OIDC_NAME_CLAIM=name
+OIDC_DISPLAY_NAME_CLAIM=name  # Since 1.13.0
 OIDC_GROUPS_CLAIM=groups
 ```
+
+`OIDC_DISPLAY_NAME_CLAIM` is new in 1.13.0. For a provider managed through the admin API, the same setting is `display_name_claim` in its `attribute_mapping`. When the claim is unset, or the token does not carry it, the display name comes from `name`, then from `given_name` and `family_name`. The display name is refreshed from the token on every login. Before 1.13.0 it was always read from `name`.
 
 ### Bootstrap Settings
 
@@ -250,6 +315,56 @@ OIDC_MAP_GROUPS_TO_GROUPS=false  # Reflect OIDC group claims as local groups (de
 OIDC_AUTO_CREATE_USERS=true      # Auto-provision users on first OIDC login (default: true)
 OIDC_PKCE_ENABLED=true           # Enable PKCE (S256) on the authorization request (default: true)
 ```
+
+### Signing Out of the OIDC Provider
+
+Since 1.13.0.
+
+Signing out of Artifact Keeper ends the Artifact Keeper session only. If the user's session at the OIDC provider is still open, the next "Sign in with SSO" signs them straight back in without a prompt. An OIDC provider can opt in to [OpenID Connect RP-Initiated Logout](https://openid.net/specs/openid-connect-rpinitiated-1_0.html), so that signing out also ends the session at the provider.
+
+It is off by default and set per provider, in the provider's `attribute_mapping`, through the admin API (`POST /api/v1/admin/sso/oidc` or `PUT /api/v1/admin/sso/oidc/{id}`). There is no environment variable for it.
+
+| Key | Meaning |
+|-----|---------|
+| `rp_initiated_logout` | `true` turns it on. Must be a boolean. |
+| `post_logout_redirect_uri` | Optional. Where the provider sends the browser after signing out. Register it with the provider. Must be an absolute `http` or `https` URL without credentials or a fragment, otherwise the request is refused with `400`. |
+
+```bash
+curl -X PUT https://registry.example.com/api/v1/admin/sso/oidc/$PROVIDER_ID \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "attribute_mapping": {
+      "rp_initiated_logout": true,
+      "post_logout_redirect_uri": "https://registry.example.com/login"
+    }
+  }'
+```
+
+`attribute_mapping` in a `PUT` is merged into the stored mapping, so other keys are kept. Set a key to `null` to remove it.
+
+How it works:
+
+1. A browser sign-in through such a provider keeps the login's ID token in an `HttpOnly` cookie that is sent only to the logout endpoint. Any other completed sign-in in that browser removes it.
+2. `POST /api/v1/auth/logout` ends the local session as before. When the browser holds that cookie for the signed-in user's own provider, and the provider's discovery document has an `end_session_endpoint`, the response carries the URL to send the browser to:
+
+   ```json
+   {
+     "end_session_url": "https://idp.example.com/logout?client_id=artifact-keeper&id_token_hint=eyJ...&post_logout_redirect_uri=https%3A%2F%2Fregistry.example.com%2Flogin"
+   }
+   ```
+
+   Otherwise the response body is `{}`. This also works when the access token has already expired, so an idle user's sign-out still reaches the provider.
+3. The client sends the browser to `end_session_url` after signing out locally. The web UI does not do this in releases up to 1.12.2. The change is merged ([artifact-keeper-web#1298](https://github.com/artifact-keeper/artifact-keeper-web/pull/1298)) but not released yet, so until then only API clients that follow the field end the provider session.
+
+`post_logout_redirect_uri` is only ever taken from the provider configuration, never from the request. It is included only when its origin is this instance's external URL, the origin of the provider's `redirect_uri`, or one of `CORS_ORIGINS`. Otherwise it is left out, a warning is logged, and the provider shows its own signed-out page. A failure to reach the provider's discovery document is logged and never fails the logout.
+
+Limits:
+
+- **OIDC users who also enrolled Artifact Keeper two-factor authentication (TOTP) get a local logout only.** Their provider session stays open after logout.
+- An ID token larger than 3800 bytes is not kept in a cookie, so that session's logout stays local.
+- The CLI and other clients that sign out with a bearer token only never reach the provider.
+- SAML Single Logout is not supported.
 
 ## SAML 2.0 SSO
 
@@ -266,6 +381,7 @@ curl -X POST https://registry.example.com/api/v1/admin/sso/saml \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Okta",
+    "slug": "okta",
     "entity_id": "https://www.okta.com/exk1234567890",
     "sso_url": "https://yourcompany.okta.com/app/artifact-keeper/sso/saml",
     "certificate": "-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----",
@@ -279,17 +395,13 @@ curl -X POST https://registry.example.com/api/v1/admin/sso/saml \
   }'
 ```
 
-Or configure via environment variables:
+At the identity provider, register this Assertion Consumer Service (ACS) URL. It contains the `slug` you chose, or the provider's `id` if you did not set one:
 
-```bash
-SAML_IDP_SSO_URL=https://yourcompany.okta.com/app/artifact-keeper/sso/saml
-SAML_IDP_ISSUER=https://www.okta.com/exk1234567890
-SAML_IDP_CERTIFICATE="-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----"
-SAML_SP_ENTITY_ID=artifact-keeper
-SAML_ACS_URL=https://registry.example.com/auth/saml/acs
-SAML_SIGN_REQUESTS=false
-SAML_REQUIRE_SIGNED_ASSERTIONS=true
+```text
+https://registry.example.com/api/v1/auth/sso/saml/okta/acs
 ```
+
+SAML cannot be configured through environment variables: `SAML_*` variables have no effect.
 
 ### SAML Login Flow
 
@@ -302,27 +414,22 @@ SAML_REQUIRE_SIGNED_ASSERTIONS=true
 
 ### Attribute Mapping
 
-Map SAML assertion attributes to user fields:
+The provider's `attribute_mapping` maps SAML assertion attributes to user fields. These are the defaults:
 
-```bash
-SAML_USERNAME_ATTR=NameID          # Or a custom attribute name
-SAML_EMAIL_ATTR=email
-SAML_DISPLAY_NAME_ATTR=displayName
-SAML_GROUPS_ATTR=groups
-```
+| Key | Default attribute |
+|-----|-------------------|
+| `username` | `NameID` |
+| `email` | `email` |
+| `display_name` | `displayName` |
+| `groups` | `groups` |
 
-### Group-to-Role Mapping
+### Admin Group
 
-Map IdP groups to Artifact Keeper roles:
-
-```bash
-SAML_ADMIN_GROUP=ArtifactKeeper-Admins    # Members get admin role
-SAML_GROUP_ROLE_MAP="Developers:developer;QA:viewer"
-```
+Set `admin_group` on the provider to the IdP group whose members get the admin role, for example `"admin_group": "ArtifactKeeper-Admins"`. There is no mapping from other IdP groups to roles.
 
 ### Group-to-Group Membership Mapping
 
-Separately from the role mapping above, a SAML provider can reflect its assertion `groups` attribute values as membership in local Artifact Keeper groups, rather than (or in addition to) mapping them to a role. This is opt-in per provider via `map_groups_to_groups` on the SAML provider config (`POST`/`PUT /api/v1/admin/sso/saml`), and defaults to `false` so existing providers keep their pre-existing behavior (groups only feed `SAML_ADMIN_GROUP`/`SAML_GROUP_ROLE_MAP`) on upgrade.
+Separately from the admin group above, a SAML provider can reflect its assertion `groups` attribute values as membership in local Artifact Keeper groups, rather than (or in addition to) granting the admin role. This is opt-in per provider via `map_groups_to_groups` on the SAML provider config (`POST /api/v1/admin/sso/saml` or `PUT /api/v1/admin/sso/saml/{id}`), and defaults to `false` so existing providers keep their pre-existing behavior (groups are only compared with `admin_group`) on upgrade.
 
 When enabled, groups named by the assertion are auto-created (tagged with `external_source = "saml"` and the provider id) and membership rows are kept in sync on every login: memberships are upserted for groups the assertion lists and pruned for groups it no longer lists, scoped to that provider so SAML-managed, OIDC-managed, and operator-managed groups never interfere with each other.
 
@@ -335,9 +442,11 @@ When enabled, groups named by the assertion are auto-created (tagged with `exter
 curl https://registry.example.com/api/v1/admin/sso/saml \
   -H "Authorization: Bearer $ADMIN_TOKEN"
 
-# Enable/disable a provider
+# Disable a provider ("enabled": true turns it on again)
 curl -X PATCH https://registry.example.com/api/v1/admin/sso/saml/{id}/toggle \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled": false}'
 
 # Delete a provider
 curl -X DELETE https://registry.example.com/api/v1/admin/sso/saml/{id} \
@@ -432,7 +541,7 @@ curl -X POST https://registry.example.com/api/v1/auth/totp/disable \
 Generate a cryptographically secure secret:
 
 ```bash
-openssl rand -base64 64
+openssl rand -base64 48
 ```
 
 Set in environment:
@@ -446,16 +555,17 @@ JWT_SECRET=your-generated-secret
 Configure appropriate token lifetimes:
 
 ```bash
-JWT_ACCESS_TOKEN_EXPIRY=900      # 15 minutes
-JWT_REFRESH_TOKEN_EXPIRY=604800  # 7 days
+JWT_ACCESS_TOKEN_EXPIRY_MINUTES=15  # Default: 30
+JWT_REFRESH_TOKEN_EXPIRY_DAYS=7     # Default: 7
 ```
 
 ### HTTPS Only
 
-Always use HTTPS in production:
+Always use HTTPS in production. Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy); the backend does not refuse plain HTTP. Mark auth cookies as `Secure` even when the proxy connects to the backend over HTTP. This needs `ENVIRONMENT=production`: the Docker Compose file and the Helm chart default to `development`, where `AK_ENFORCE_HTTPS` has no effect.
 
 ```bash
-REQUIRE_HTTPS=true
+ENVIRONMENT=production
+AK_ENFORCE_HTTPS=true
 ```
 
 ### Rate Limiting
@@ -463,17 +573,16 @@ REQUIRE_HTTPS=true
 Protect against brute force attacks:
 
 ```bash
-RATE_LIMIT_LOGIN=5       # Max 5 login attempts
-RATE_LIMIT_WINDOW=300    # Per 5 minutes
+RATE_LIMIT_LOGIN_PER_WINDOW=5      # Max 5 login attempts (default: 10)
+RATE_LIMIT_LOGIN_WINDOW_SECS=300   # Per 5 minutes (default: 900)
 ```
 
 ### Audit Logging
 
-Enable comprehensive audit logs:
+Audit events are always recorded in the database. To also write each one to stdout as a JSON line, for example for a SIEM:
 
 ```bash
-AUDIT_LOG_ENABLED=true
-AUDIT_LOG_PATH=/var/log/artifact-keeper/audit.log
+AUDIT_STREAM=stdout
 ```
 
 ## Troubleshooting
@@ -492,4 +601,17 @@ ldapsearch -x -H $LDAP_URL -b $LDAP_BASE_DN -D $LDAP_BIND_DN -w $LDAP_BIND_PASSW
 
 ### OIDC Configuration
 
-Verify redirect URI is registered with your OIDC provider and matches `OIDC_REDIRECT_URI` exactly.
+Verify the redirect URI registered with your OIDC provider matches what Artifact
+Keeper actually uses. If `OIDC_REDIRECT_URI` is set, it must match exactly. If it's
+unset, Artifact Keeper defaults to `{AK_EXTERNAL_URL}/api/v1/auth/sso/oidc/callback`
+(no provider ID in the path).
+
+`OIDC_SCOPES` must be **space-separated** (e.g. `openid email profile`).
+
+If the login page shows "Sign in with SSO (OIDC)" instead of a custom name, rename
+the provider (for example to `Okta`) through the Admin UI/API, set `OIDC_NAME` to the
+same name, and restart. Setting only `OIDC_NAME` does not rename an existing provider:
+the bootstrap finds no provider with the new name, logs a warning and changes nothing.
+If the button disappears entirely after a
+restart, check that `OIDC_ISSUER`/`OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET` are still set
+— removing them disables the env-managed provider rather than deleting it.

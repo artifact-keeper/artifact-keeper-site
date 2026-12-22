@@ -1,662 +1,267 @@
 ---
 title: "Security Policies"
-description: "Configure security policies to control artifact deployment based on vulnerabilities"
+description: "Block downloads and promotions of artifacts with known vulnerabilities, missing scans or an untrusted origin, and know what policies do not cover."
 ---
 
-Artifact Keeper allows you to define security policies that automatically block, warn, or allow artifacts based on vulnerability scan results and other security criteria.
+A scan policy is a rule that refuses the download or promotion of an artifact, based on its scan results or where it came from. You create policies through the REST API. A repository without a policy blocks no downloads because of scan results.
 
-## Overview
+:::caution[If you used an earlier version of this page]
+It described features that Artifact Keeper does not have. If you set them up, they have protected nothing:
 
-Security policies provide automated governance over which artifacts can be deployed or downloaded from your registry.
+- **Policies in YAML or JSON files**, including inheritance, exemptions, time-based rules and assignment by repository name or pattern
+- **`warn`, `allow` and `quarantine` actions** in a policy
+- **`POST /api/v1/security/policies/check`** and `GET /api/v1/security/policies/audit`
+- **Policy notifications** by email, Slack or webhook
+- **Blocking at upload.** A push succeeds even if the artifact violates a policy.
 
-### Policy Actions
+To see what is really in force, list your policies with `GET /api/v1/security/policies`, then recreate the rules you need as described below.
+:::
 
-- **Block**: Prevent artifact download/deployment
-- **Warn**: Allow with warning notification
-- **Allow**: Permit without restrictions
-- **Quarantine**: Mark artifact as quarantined for review
+## Create a Policy
+
+A policy can only judge what has been scanned, so turn on scanning first. This scans every new upload to the repository:
+
+```bash
+curl -X PUT https://registry.example.com/api/v1/repositories/my-repo/security \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"scan_enabled": true, "scan_on_upload": true}'
+```
+
+Then create the policy. This needs an administrator:
+
+```bash
+curl -X POST https://registry.example.com/api/v1/security/policies \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "block-high",
+    "repository_id": "REPOSITORY_UUID",
+    "max_severity": "high",
+    "block_unscanned": true,
+    "block_on_fail": true
+  }'
+```
+
+`repository_id` is the `id` that `GET /api/v1/repositories/my-repo` returns. Leave it out to apply the policy to every repository.
+
+:::caution
+`block_unscanned` is `true` if you leave it out. Artifacts uploaded before you turned on scanning are then blocked until they are scanned. Start that with `POST /api/v1/security/scan` and the body `{"repository_id": "REPOSITORY_UUID"}`.
+:::
+
+## Policy Fields
+
+| Field | Required | What it refuses | Checked on |
+|-------|----------|-----------------|------------|
+| `name` | Yes | - | - |
+| `repository_id` | No | Limits the policy to one repository. Without it, the policy is global. | - |
+| `max_severity` | Yes | Artifacts with an open finding of this severity or higher: `critical`, `high`, `medium` or `low`. `high` refuses high and critical. | Download, promotion |
+| `block_unscanned` | No, default `true` | Artifacts that no scanner has finished scanning. One finished scanner is enough to pass, even if others are still running or have failed: see [Wait for Every Scanner](#wait-for-every-scanner). Files that no scanner supports are not refused. Operating system packages without a [known release](/docs/security/scanning#what-is-not-covered) stay refused in the latest patch releases. | Download, promotion |
+| `block_on_fail` | Yes | Artifacts for which the latest scan of any scanner failed. A scanner that is still running does not count. | Download |
+| `block_uncataloged` | No, default `false` | Since 1.12.0. Artifacts in which a scanner found nothing it could identify, so that "no findings" means nothing. | Download, promotion |
+| `min_staging_hours` | No | Artifacts uploaded less than this many hours ago | Promotion |
+| `max_artifact_age_days` | No | Nothing: older artifacts only get a warning in the promotion result | Promotion |
+| `require_signature` | No, default `false` | Artifacts not [signed](/docs/security/signing) with an active key of the source repository. A verified Conda attestation also counts. | Promotion |
+| `predicates` | No | Artifacts by origin, and Conda packages by channel, license, install scripts or attestation. See [Restrict by Origin](#restrict-by-origin). | Download, promotion |
+
+If several policies apply to a repository, a download must pass all of them, global ones included. A promotion uses one policy, the repository's own before a global one, except that the `predicates` of all of them apply. Have at most one policy per repository to keep promotions predictable.
+
+### Wait for Every Scanner
+
+Several scanners can check one artifact, one after the other. `block_unscanned` stops refusing the artifact when the first of them has finished, so a policy alone can let it be downloaded before a later scanner reports a finding. An upload quarantine closes that gap, at a cost:
+
+:::caution
+**A quarantine period can block artifacts for good.** While it is on, a scan that reports any finding, even one of severity `info`, **rejects** the artifact, unless the finding violates a policy. `max_severity` does not prevent this, and an administrator [cannot undo it](#unblock-an-artifact). Leave the quarantine off if only `max_severity` should decide.
+:::
+
+To close the gap for uploads, combine three settings:
+
+1. `block_unscanned`, for artifacts that no scanner has finished.
+2. `block_on_fail`, for artifacts on which a scanner failed.
+3. An upload quarantine period on the repository, for the time while scanners are running:
+
+```bash
+curl -X PATCH https://registry.example.com/api/v1/repositories/my-repo \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"quarantine_enabled": true, "quarantine_duration_minutes": 240}'
+```
+
+Since 1.11.16, 1.12.8 and 1.13.2, a clean result ends the quarantine only after every scanner has finished or failed. In earlier releases of each series, the first clean result could end it.
+
+**The quarantine also ends when its period is over, even if scanners are still running.** From then on only the policy decides, and one finished scanner is enough for `block_unscanned`. Choose a period longer than all scanners together need for your largest artifact, including the time the scan waits in the queue. The default is 60 minutes.
+
+### Differences on Promotion
+
+A [promotion](/docs/advanced/staging-promotion#promotion-gates) is checked against the policy of the source repository, but not in the same way as a download:
+
+- An artifact that is on hold is refused. An artifact goes on hold when it violates a policy at the end of a scan, so most violations stop a promotion this way.
+- For an artifact that is not on hold, for example because you created the policy after the scan, medium findings only produce a warning, even with `max_severity` set to `medium` or `low`. Low findings are ignored.
+- `block_on_fail` is not checked at promotion itself. A failed scan stops a promotion only if the policy already existed at the time, because the artifact is then on hold. `block_unscanned` refuses only artifacts that no scanner has finished.
+- An administrator can bypass the policy, but not a hold, with `skip_policy_check`. The bypass is recorded in the promotion history.
+
+Without any policy, a promotion is still refused if the artifact has critical findings, but an unscanned artifact is promoted.
+
+Promotion rules are separate from policies. See [Promotion Rules](/docs/advanced/staging-promotion#promotion-rules).
+
+## What a Blocked Client Sees
+
+The download is refused with HTTP 403:
+
+```text
+Artifact download is blocked by the repository's scan policy
+```
+
+The message does not say which policy or finding is the cause, because downloads from public repositories need no login. From 1.12.0, an administrator can list everything that policies refuse, with the reasons:
+
+```bash
+curl "https://registry.example.com/api/v1/admin/holds/policy-blocks?repository_key=my-repo" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Results come in pages. While `next_cursor` is not `null`, pass it back as `cursor`.
+
+On 1.11, a download can also answer 409 for the same reason.
+
+## Unblock an Artifact
+
+The best fix is to publish a version without the vulnerability. If you accept the risk, an administrator can acknowledge the finding:
+
+```bash
+# Find the scan, then its findings
+curl https://registry.example.com/api/v1/security/artifacts/$ARTIFACT_ID/scans \
+  -H "Authorization: Bearer $TOKEN"
+curl https://registry.example.com/api/v1/security/scans/$SCAN_ID/findings \
+  -H "Authorization: Bearer $TOKEN"
+
+# Accept one finding
+curl -X POST https://registry.example.com/api/v1/security/findings/$FINDING_ID/acknowledge \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"reason": "Not reachable in our setup", "expires_at": "2027-06-30T00:00:00Z"}'
+```
+
+`expires_at` is optional and needs 1.12.0 or later. After it, the finding counts again. To take the decision back earlier, send `DELETE` to the same URL.
+
+An artifact that violates a policy when its scan finishes is also put on hold. Changing or deleting the policy does not lift that hold. From 1.12.0, acknowledging the last open finding or a rescan that passes the policy lifts it. Otherwise, and always on 1.11, release it:
+
+```bash
+curl -X POST https://registry.example.com/api/v1/quarantine/$ARTIFACT_ID/release \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+A release lifts only the hold. A policy that still refuses the artifact keeps blocking it.
+
+A **rejected** artifact cannot be unblocked: the release call answers HTTP 409, and neither a clean rescan nor an acknowledged finding clears the rejection. An artifact is rejected by an administrator, or by the scan of an artifact that was uploaded under an [upload quarantine](/docs/reference/environment), if it reports any finding without violating a policy. This also happens when the scan finishes after the quarantine period is over.
+
+## Restrict by Origin
+
+`predicates.origin` refuses artifacts by where their content came from. This is the only part of a policy that also applies to files proxied from upstream. This policy lets a remote repository serve only content that came from the npm registry:
+
+```bash
+curl -X POST https://registry.example.com/api/v1/security/policies \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "npm-registry-only",
+    "repository_id": "REMOTE_REPOSITORY_UUID",
+    "max_severity": "critical",
+    "block_unscanned": false,
+    "block_on_fail": false,
+    "predicates": {
+      "origin": {"allowed_upstreams": ["https://registry.npmjs.org"]}
+    }
+  }'
+```
+
+| `origin` field | Effect |
+|----------------|--------|
+| `allowed_upstreams` | Only these upstream URLs. Write them without a trailing slash. Uploaded artifacts have no upstream, so they are refused too. |
+| `denied_upstreams` | Not these upstream URLs |
+| `allowed_repositories`, `denied_repositories` | Only, or not, content that came in through the repositories with these keys |
+| `allowed_kinds` | Only content that came in this way: `hosted`, `proxy`, `virtual` or `migration` |
+
+`predicates.conda` applies to Conda packages only: `allowed_channels`, `denied_channels`, `denied_licenses`, `denied_license_families`, `block_install_scripts`, `max_install_script_severity` (`info` to `high`) and `min_attestation_state` (`present` or `verified`).
+
+## License Policies
+
+License policies are separate from scan policies and are checked **on promotion only**. They do not block downloads.
+
+```bash
+curl -X POST https://registry.example.com/api/v1/sbom/license-policies \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "no-gpl",
+    "allowed_licenses": [],
+    "denied_licenses": [
+      "GPL-3.0", "GPL-3.0-only", "GPL-3.0-or-later",
+      "AGPL-3.0", "AGPL-3.0-only", "AGPL-3.0-or-later"
+    ],
+    "action": "block"
+  }'
+```
+
+List every identifier you want to refuse. `GPL-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later`.
+
+Set `action` to `block`: the default is `warn`, which lets the promotion through. Add `repository_id` to limit the policy to one source repository. Licenses are read from the artifact's [SBOM](/docs/security/sbom), so an artifact without an SBOM passes.
+
+## What Policies Do Not Cover
+
+- **Uploads.** Nothing is refused at upload. The artifact is stored, and downloads are refused.
+- **Findings in proxied files.** Apart from `predicates.origin`, policies do not check files that a remote repository fetches from upstream. For those, set `"scan_on_proxy": true` on the remote repository with the `PUT .../security` call above. It is off by default, and by default it serves a file while its scan is still running. `GET /api/v1/formats` shows which formats enforce it.
+- **Artifacts that no scanner supports.** They are served, even with `block_unscanned`.
+- **New vulnerabilities in artifacts already scanned**, until the artifact is scanned again. See [Retroactive CVE Updates](/docs/security/scanning#retroactive-cve-updates).
+- **Licenses and signatures on download**, except the Conda license predicates.
+- **Warnings and notifications.** A download is either served or refused, and no webhook event reports it.
+
+To delay new package versions, use the [age gate](/docs/security/age-gate). To choose which upstream packages are available at all, use [curation](/docs/security/curation).
+
+## Manage Policies
+
+```bash
+# List
+curl https://registry.example.com/api/v1/security/policies \
+  -H "Authorization: Bearer $TOKEN"
+
+# Turn a policy off. Fields you leave out keep their value.
+curl -X PUT https://registry.example.com/api/v1/security/policies/$POLICY_ID \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"is_enabled": false}'
+
+# Delete
+curl -X DELETE https://registry.example.com/api/v1/security/policies/$POLICY_ID \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Only administrators can create, change and delete policies. `min_staging_hours` and `max_artifact_age_days` can be changed but not removed; recreate the policy to drop them.
+
+To check that a policy works, download an artifact you know it should refuse, and expect HTTP 403.
 
 ## Repository Access Control (RBAC)
 
-Beyond vulnerability policies, Artifact Keeper enforces role-based access control on repository operations. Recent hardening tightened how write, delete, and admin-only actions are authorized.
+Access control is independent of policies. Read, write and delete are separate permissions: a read-only grant allows neither uploads nor deletes. See [Authentication & Authorization](/docs/advanced/auth) for how to grant them.
 
-### Action-Specific Write/Delete Permissions
+Some operations need more than write permission:
 
-The generic-REST and OCI artifact paths now enforce **action-specific** permissions rather than collapsing read, write, and delete into a single predicate. A grantee with read-only access can no longer write or delete artifacts — read, write, and delete are evaluated independently.
+| Operation | Needs |
+|-----------|-------|
+| Create a webhook, trigger a scan, change a CVE status, use the Dependency-Track integration | Administrator |
+| Invalidate a repository's cache, change its scan settings | Repository administrator |
 
-:::caution
-If your automation previously relied on a read-only grant being able to push or delete (an over-broad predicate), it will now be rejected. Grant the specific write/delete permission the workflow needs.
-:::
-
-### Admin / Repo-Admin Gated Operations
-
-The following operations are gated to **admin** or **repo-admin** and are no longer available to ordinary write grantees:
-
-- **Dependency-Track integration**
-- **SBOM CVE-status updates**
-- **Webhook creation**
-- **Scan triggering**
-- **Cache invalidation**
-
-Promotion and peer-replication paths are unaffected by this change and keep their existing authorization.
-
-### Denials Are Audited
-
-Every authorization denial from these checks emits a `PERMISSION_DENIED` event to the [audit log](/docs/security/audit-log). This gives you a record of *attempted* privileged actions that were blocked — the signal to watch for misconfigured automation or probing. Query them with:
+The backend writes a `PERMISSION_DENIED` event to the [audit log](/docs/security/audit-log) when a user who is not an administrator calls `/api/v1/admin/...`, creates a webhook, triggers a scan, changes a CVE status or uses the Dependency-Track integration. Most other refusals are not recorded, for example changing a policy or releasing a hold. Query the events with:
 
 ```bash
-GET /api/v1/admin/audit?action=PERMISSION_DENIED
+curl "https://registry.example.com/api/v1/admin/audit?action=PERMISSION_DENIED" \
+  -H "Authorization: Bearer $TOKEN"
 ```
-
-## Policy Configuration
-
-### Policy Definition
-
-Policies are defined in YAML or JSON format:
-
-```yaml
-# policy.yaml
-name: "production-security-policy"
-description: "Security policy for production artifacts"
-enabled: true
-scope:
-  repositories:
-    - "production/*"
-    - "stable/*"
-  artifact_types:
-    - docker
-    - helm
-
-rules:
-  - name: "block-critical-vulnerabilities"
-    action: block
-    conditions:
-      vulnerability_severity:
-        critical: 0
-        high: 0
-    message: "Artifacts with critical or high vulnerabilities are not allowed"
-
-  - name: "warn-medium-vulnerabilities"
-    action: warn
-    conditions:
-      vulnerability_severity:
-        medium:
-          max: 5
-    message: "This artifact contains medium severity vulnerabilities"
-
-  - name: "block-malware"
-    action: block
-    conditions:
-      malware_detected: true
-    message: "Malware detected in artifact"
-
-  - name: "require-signature"
-    action: block
-    conditions:
-      signed: false
-    message: "All production artifacts must be signed"
-```
-
-### Severity Thresholds
-
-Define maximum allowed vulnerabilities by severity:
-
-```yaml
-rules:
-  - name: "vulnerability-threshold"
-    action: block
-    conditions:
-      vulnerability_severity:
-        critical: 0      # No critical vulnerabilities
-        high: 0          # No high vulnerabilities
-        medium: 5        # Max 5 medium vulnerabilities
-        low: 20          # Max 20 low vulnerabilities
-```
-
-### CVE Allowlisting
-
-Allow specific CVEs that have been accepted as risks:
-
-```yaml
-rules:
-  - name: "allowed-cves"
-    action: allow
-    conditions:
-      cve_exceptions:
-        - "CVE-2023-1234"  # False positive
-        - "CVE-2023-5678"  # Risk accepted by security team
-    metadata:
-      reason: "Approved by security team"
-      approved_by: "security@example.com"
-      approved_date: "2024-01-15"
-      review_date: "2024-04-15"
-```
-
-### Time-Based Policies
-
-Different policies based on time windows:
-
-```yaml
-rules:
-  - name: "grace-period-for-new-cves"
-    action: warn
-    conditions:
-      vulnerability_age_days: 7  # CVEs disclosed in last 7 days
-      vulnerability_severity:
-        high: 3
-    message: "Recent high severity CVEs detected. Remediation grace period active."
-```
-
-## Repository-Level Policies
-
-Assign policies to specific repositories:
-
-```yaml
-repositories:
-  - name: "production/frontend"
-    policy: "strict-security"
-
-  - name: "production/backend"
-    policy: "strict-security"
-
-  - name: "staging/*"
-    policy: "moderate-security"
-
-  - name: "development/*"
-    policy: "permissive"
-```
-
-### Policy Inheritance
-
-Policies can inherit from parent policies:
-
-```yaml
-policies:
-  - name: "base-security"
-    rules:
-      - name: "no-critical"
-        action: block
-        conditions:
-          vulnerability_severity:
-            critical: 0
-
-  - name: "production-security"
-    inherits: "base-security"
-    rules:
-      - name: "no-high"
-        action: block
-        conditions:
-          vulnerability_severity:
-            high: 0
-      - name: "require-signature"
-        action: block
-        conditions:
-          signed: false
-```
-
-## Policy Enforcement
-
-### Upload Time Enforcement
-
-Policies are evaluated when artifacts are uploaded:
-
-```bash
-# Push container image
-docker push localhost:8080/production/app:1.0.0
-
-# If policy violations found:
-Error: Policy violation: "production-security-policy"
-- Rule "block-critical-vulnerabilities" failed
-- Found 2 critical vulnerabilities: CVE-2024-1234, CVE-2024-5678
-- Artifact upload blocked
-```
-
-### Download Time Enforcement
-
-Policies can also be enforced on download:
-
-```bash
-# Pull container image
-docker pull localhost:8080/production/app:1.0.0
-
-# If policy violations found:
-Warning: Policy violation: "production-security-policy"
-- Rule "warn-medium-vulnerabilities" triggered
-- Found 3 medium severity vulnerabilities
-- Download proceeding with warning
-```
-
-### API Enforcement
-
-Policy checks via API:
-
-```bash
-POST /api/v1/security/policies/check
-Content-Type: application/json
-
-{
-  "artifact": {
-    "name": "my-app",
-    "version": "1.0.0",
-    "repository": "production/apps"
-  },
-  "policy": "production-security-policy"
-}
-```
-
-Response:
-
-```json
-{
-  "allowed": false,
-  "action": "block",
-  "violations": [
-    {
-      "rule": "block-critical-vulnerabilities",
-      "severity": "critical",
-      "message": "Artifacts with critical or high vulnerabilities are not allowed",
-      "details": {
-        "critical_count": 2,
-        "cves": ["CVE-2024-1234", "CVE-2024-5678"]
-      }
-    }
-  ],
-  "scan_results": {
-    "scanner": "trivy",
-    "scanned_at": "2024-01-15T10:30:00Z",
-    "summary": {
-      "critical": 2,
-      "high": 5,
-      "medium": 10,
-      "low": 15
-    }
-  }
-}
-```
-
-## Policy Management API
-
-### Create Policy
-
-```bash
-POST /api/v1/security/policies
-Content-Type: application/json
-
-{
-  "name": "strict-security",
-  "description": "Strict security policy for production",
-  "enabled": true,
-  "rules": [...]
-}
-```
-
-### Update Policy
-
-```bash
-PUT /api/v1/security/policies/strict-security
-Content-Type: application/json
-
-{
-  "enabled": true,
-  "rules": [...]
-}
-```
-
-### Delete Policy
-
-```bash
-DELETE /api/v1/security/policies/strict-security
-```
-
-### List Policies
-
-```bash
-GET /api/v1/security/policies
-```
-
-### Get Policy Details
-
-```bash
-GET /api/v1/security/policies/strict-security
-```
-
-### Assign Policy to Repository
-
-```bash
-POST /api/v1/repositories/production/frontend/policy
-Content-Type: application/json
-
-{
-  "policy": "strict-security"
-}
-```
-
-## Quarantine Mode
-
-Artifacts that violate policies can be quarantined:
-
-```yaml
-rules:
-  - name: "quarantine-unverified"
-    action: quarantine
-    conditions:
-      vulnerability_severity:
-        critical: 1  # Any critical vulnerability
-    quarantine:
-      require_review: true
-      notify:
-        - "security@example.com"
-      allow_override: true
-      override_roles:
-        - "security-admin"
-```
-
-### Quarantine Workflow
-
-1. Artifact violates policy
-2. Artifact is marked as quarantined
-3. Notifications sent to security team
-4. Security team reviews findings
-5. Team approves or rejects artifact
-6. If approved, artifact is released from quarantine
-
-### Quarantine API
-
-```bash
-# Get quarantined artifacts
-GET /api/v1/security/quarantine
-
-# Review quarantined artifact
-POST /api/v1/security/quarantine/review
-{
-  "artifact": "my-app:1.0.0",
-  "action": "approve",
-  "reviewer": "security@example.com",
-  "notes": "CVE-2024-1234 is not exploitable in our context"
-}
-```
-
-## Policy Templates
-
-Artifact Keeper provides pre-configured policy templates:
-
-### Strict Production Policy
-
-```yaml
-name: "strict-production"
-rules:
-  - action: block
-    conditions:
-      vulnerability_severity:
-        critical: 0
-        high: 0
-  - action: block
-    conditions:
-      signed: false
-  - action: block
-    conditions:
-      license_compliance: false
-```
-
-### Moderate Staging Policy
-
-```yaml
-name: "moderate-staging"
-rules:
-  - action: block
-    conditions:
-      vulnerability_severity:
-        critical: 0
-  - action: warn
-    conditions:
-      vulnerability_severity:
-        high: 5
-```
-
-### Permissive Development Policy
-
-```yaml
-name: "permissive-development"
-rules:
-  - action: warn
-    conditions:
-      vulnerability_severity:
-        critical: 10
-        high: 50
-```
-
-## Advanced Features
-
-### License Compliance
-
-Enforce license compliance policies:
-
-```yaml
-rules:
-  - name: "allowed-licenses"
-    action: block
-    conditions:
-      license_compliance:
-        allowed:
-          - "MIT"
-          - "Apache-2.0"
-          - "BSD-3-Clause"
-        denied:
-          - "GPL-3.0"
-          - "AGPL-3.0"
-    message: "Only approved open source licenses allowed"
-```
-
-### Supply Chain Security
-
-Enforce supply chain policies:
-
-```yaml
-rules:
-  - name: "require-sbom"
-    action: warn
-    conditions:
-      sbom_present: false
-    message: "Software Bill of Materials (SBOM) recommended"
-
-  - name: "require-provenance"
-    action: block
-    conditions:
-      provenance_present: false
-    message: "Build provenance required for production artifacts"
-```
-
-### Custom Metadata
-
-Policy decisions based on custom metadata:
-
-```yaml
-rules:
-  - name: "require-security-review"
-    action: block
-    conditions:
-      metadata:
-        security_reviewed: false
-    message: "Security review required before deployment"
-```
-
-### Exemptions
-
-Grant temporary exemptions:
-
-```yaml
-exemptions:
-  - artifact: "legacy-app:2.1.0"
-    rule: "block-critical-vulnerabilities"
-    reason: "Legacy app under migration"
-    expires: "2024-06-30"
-    approved_by: "cto@example.com"
-```
-
-## Notifications
-
-Configure notifications for policy violations:
-
-```yaml
-notifications:
-  enabled: true
-  channels:
-    - type: email
-      recipients:
-        - "security@example.com"
-      events:
-        - policy_violation
-        - quarantine
-
-    - type: slack
-      webhook_url: "https://hooks.slack.com/..."
-      events:
-        - policy_violation
-        - critical_vulnerability
-
-    - type: webhook
-      url: "https://api.example.com/security/alerts"
-      events:
-        - policy_violation
-        - quarantine
-```
-
-## Audit Logging
-
-All policy decisions are logged:
-
-```bash
-GET /api/v1/security/policies/audit
-
-# Response
-{
-  "logs": [
-    {
-      "timestamp": "2024-01-15T10:30:00Z",
-      "artifact": "my-app:1.0.0",
-      "policy": "strict-production",
-      "action": "blocked",
-      "rule": "block-critical-vulnerabilities",
-      "user": "ci-system",
-      "details": {
-        "critical_cves": ["CVE-2024-1234"]
-      }
-    }
-  ]
-}
-```
-
-## Integration with CI/CD
-
-### GitHub Actions
-
-```yaml
-name: Build and Security Check
-on: [push]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Build image
-        run: docker build -t my-app:${{ github.sha }} .
-
-      - name: Check security policy
-        run: |
-          docker push registry.example.com/my-app:${{ github.sha }}
-          # Policy check happens automatically on push
-```
-
-### Policy Gate
-
-```yaml
-- name: Security Policy Gate
-  run: |
-    RESULT=$(curl -X POST http://registry.example.com/api/v1/security/policies/check \
-      -H "Content-Type: application/json" \
-      -d '{"artifact": "my-app:${{ github.sha }}", "policy": "production"}')
-
-    if [ "$(echo $RESULT | jq -r '.allowed')" != "true" ]; then
-      echo "Security policy check failed"
-      echo $RESULT | jq '.violations'
-      exit 1
-    fi
-```
-
-## Troubleshooting
-
-### Policy Not Enforcing
-
-Check policy is enabled:
-
-```bash
-GET /api/v1/security/policies/my-policy
-# Verify "enabled": true
-```
-
-Check repository assignment:
-
-```bash
-GET /api/v1/repositories/my-repo/policy
-```
-
-### False Positives
-
-Add CVE to allowlist:
-
-```yaml
-rules:
-  - name: "allowed-cves"
-    conditions:
-      cve_exceptions:
-        - "CVE-2024-1234"
-```
-
-### Performance Issues
-
-Enable policy caching:
-
-```yaml
-cache:
-  enabled: true
-  ttl: 300  # 5 minutes
-```
-
-## Best Practices
-
-### Policy Design
-
-- Start with permissive policies and tighten gradually
-- Use different policies for different environments
-- Document all policy exceptions
-- Regularly review and update policies
-
-### Severity Thresholds
-
-- Production: Block critical and high
-- Staging: Block critical, warn on high
-- Development: Warn on critical and high
-
-### Exception Management
-
-- Require approval for all exceptions
-- Set expiration dates on exceptions
-- Regular review of active exceptions
-- Document business justification
-
-### Automation
-
-- Integrate with CI/CD pipelines
-- Automate policy enforcement
-- Use webhooks for real-time notifications
-- Monitor policy violation trends
 
 ## See Also
 
-- [Audit Log](/docs/security/audit-log) - Query `PERMISSION_DENIED` and other security events
-- [SBOM & License Compliance](/docs/security/sbom) - Software Bill of Materials and Dependency-Track integration
 - [Vulnerability Scanning](/docs/security/scanning) - Configure artifact security scanning
+- [Staging & Promotion](/docs/advanced/staging-promotion) - Move artifacts to a release repository
+- [Quality Gates](/docs/security/quality-gates) - Check health scores on promotion
+- [SBOM & License Compliance](/docs/security/sbom) - Software Bill of Materials and Dependency-Track integration
 - [Artifact Signing](/docs/security/signing) - Verify artifact authenticity
-- [Docker Guide](/docs/guides/docker) - Container image management
+- [Audit Log](/docs/security/audit-log) - Query security events

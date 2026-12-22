@@ -1,16 +1,16 @@
 ---
 title: "Incus/LXC Container Image Guide"
-description: "Hosting Incus and LXC container images with SimpleStreams protocol support"
+description: "Storing Incus and LXC container and virtual machine images"
 ---
 
-Artifact Keeper can serve as a private image server for [Incus](https://linuxcontainers.org/incus/) and [LXC](https://linuxcontainers.org/lxc/) container and virtual machine images using the [SimpleStreams](https://launchpad.net/simplestreams) discovery protocol.
+Artifact Keeper stores [Incus](https://linuxcontainers.org/incus/) and [LXC](https://linuxcontainers.org/lxc/) container and virtual machine images, and generates a [SimpleStreams](https://launchpad.net/simplestreams) catalog of them.
 
 ## Endpoint
 
 All Incus operations use the `/incus` endpoint:
 
 ```
-http://localhost:8080/incus/{repository-key}
+http://localhost:30080/incus/{repository-key}
 ```
 
 SimpleStreams discovery:
@@ -27,7 +27,7 @@ Image operations:
 Create a hosted Incus repository via the API:
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/repositories \
+curl -X POST http://localhost:30080/api/v1/repositories \
   -u admin:password \
   -H "Content-Type: application/json" \
   -d '{
@@ -42,12 +42,14 @@ Use the `lxc` format key if you want to label the repository for legacy LXC use 
 
 ## Uploading Images
 
+An upload returns `202 Accepted` before the image is stored. The `Location` header is the status URL to poll until it reports `completed` or `failed`. Uploading to a path that already exists replaces the file. An API token needs the `write:artifacts` scope.
+
 ### Unified Tarball
 
 A unified tarball contains both `metadata.yaml` and the rootfs in a single `.tar.xz` or `.tar.gz` archive:
 
 ```bash
-curl -X PUT http://localhost:8080/incus/incus-images/images/ubuntu-noble/20240215/incus.tar.xz \
+curl -X PUT http://localhost:30080/incus/incus-images/images/ubuntu-noble/20240215/incus.tar.xz \
   -u admin:password \
   -H "Content-Type: application/x-xz" \
   --data-binary @ubuntu-noble-20240215.tar.xz
@@ -59,19 +61,19 @@ Split format uploads metadata and rootfs separately:
 
 ```bash
 # Upload metadata tarball
-curl -X PUT http://localhost:8080/incus/incus-images/images/debian-bookworm/20240301/metadata.tar.xz \
+curl -X PUT http://localhost:30080/incus/incus-images/images/debian-bookworm/20240301/metadata.tar.xz \
   -u admin:password \
   -H "Content-Type: application/x-xz" \
   --data-binary @metadata.tar.xz
 
 # Upload container rootfs (squashfs)
-curl -X PUT http://localhost:8080/incus/incus-images/images/debian-bookworm/20240301/rootfs.squashfs \
+curl -X PUT http://localhost:30080/incus/incus-images/images/debian-bookworm/20240301/rootfs.squashfs \
   -u admin:password \
   -H "Content-Type: application/octet-stream" \
   --data-binary @rootfs.squashfs
 
 # Upload VM disk image (qcow2)
-curl -X PUT http://localhost:8080/incus/incus-images/images/debian-bookworm/20240301/rootfs.img \
+curl -X PUT http://localhost:30080/incus/incus-images/images/debian-bookworm/20240301/rootfs.img \
   -u admin:password \
   -H "Content-Type: application/octet-stream" \
   --data-binary @disk.qcow2
@@ -88,45 +90,35 @@ Images follow a `{product}/{version}/{file}` structure:
 | `debian-bookworm/v1.0/rootfs.squashfs` | Split: container rootfs |
 | `debian-bookworm/v1.0/rootfs.img` | Split: VM disk image (qcow2) |
 
-## Configuring Incus
+## Using Images in Incus
 
-### Add as Remote Image Server
-
-Point Incus at your Artifact Keeper instance:
-
-```bash
-incus remote add myregistry http://localhost:8080/incus/incus-images \
-  --protocol simplestreams \
-  --public
-```
-
-:::note
-SimpleStreams remotes are read-only from the Incus client's perspective. Image uploads are done via the HTTP API (curl/CI).
+:::caution[SimpleStreams remotes do not work with the Incus client]
+You can add a repository with `incus remote add --protocol simplestreams`, but `incus image list` shows no images and `incus launch` cannot find any. The generated catalog has no `incus_combined.tar.gz` entries or combined checksums, and the client skips images without them. Download the files and import them instead.
 :::
 
-### List Available Images
+Import a unified tarball:
 
 ```bash
-incus image list myregistry:
+curl -f -O -u "username:$TOKEN" \
+  http://localhost:30080/incus/incus-images/images/ubuntu-noble/20240215/incus.tar.xz
+
+incus image import incus.tar.xz --alias ubuntu-noble
+incus launch ubuntu-noble my-container
 ```
 
-### Launch a Container
+Import a split image by passing the metadata tarball first, then the root file system or disk image:
 
 ```bash
-incus launch myregistry:ubuntu-noble my-container
+curl -f -O -u "username:$TOKEN" \
+  http://localhost:30080/incus/incus-images/images/debian-bookworm/20240301/metadata.tar.xz
+curl -f -O -u "username:$TOKEN" \
+  http://localhost:30080/incus/incus-images/images/debian-bookworm/20240301/rootfs.squashfs
+
+incus image import metadata.tar.xz rootfs.squashfs --alias debian-bookworm
+incus launch debian-bookworm my-container
 ```
 
-### Launch a Virtual Machine
-
-```bash
-incus launch myregistry:debian-bookworm my-vm --vm
-```
-
-### Import an Image Locally
-
-```bash
-incus image copy myregistry:ubuntu-noble local: --alias ubuntu-noble
-```
+For a virtual machine, import the disk image (`rootfs.img`) in place of `rootfs.squashfs` and add `--vm` to `incus launch`.
 
 ## SimpleStreams Protocol
 
@@ -152,7 +144,7 @@ The index at `streams/v1/index.json` lists all available product catalogs:
 
 ### images.json
 
-The catalog at `streams/v1/images.json` describes every product, version, and downloadable file:
+The catalog at `streams/v1/images.json` describes the products and versions. Each version lists at most one tarball and one root file, so if you upload both `rootfs.squashfs` and `rootfs.img`, only one of them appears, although both can still be downloaded by path. For example:
 
 ```json
 {
@@ -168,7 +160,7 @@ The catalog at `streams/v1/images.json` describes every product, version, and do
             "incus.tar.xz": {
               "ftype": "incus.tar.xz",
               "sha256": "abc123...",
-              "path": "/incus/incus-images/images/ubuntu-noble/20240215/incus.tar.gz",
+              "path": "/incus/incus-images/images/ubuntu-noble/20240215/incus.tar.xz",
               "size": 123456789
             }
           }
@@ -179,7 +171,7 @@ The catalog at `streams/v1/images.json` describes every product, version, and do
 }
 ```
 
-Architecture, OS, and release metadata are extracted automatically from `metadata.yaml` inside uploaded tarballs.
+Architecture, OS, and release metadata are read from `metadata.yaml` inside uploaded tarballs. An image without it is listed as `amd64`.
 
 ## Vulnerability Scanning
 
@@ -222,20 +214,20 @@ upload-image:
 
 ### distrobuilder
 
-If you build images with [distrobuilder](https://linuxcontainers.org/distrobuilder/), upload the output directly:
+If you build images with [distrobuilder](https://linuxcontainers.org/distrobuilder/), build a unified tarball and upload it. The file name comes from the image name in your definition; here it is `ubuntu.tar.xz`:
 
 ```bash
-distrobuilder build-incus ubuntu.yaml
+distrobuilder build-incus ubuntu.yaml --type=unified
 curl -X PUT -u admin:password \
   -H "Content-Type: application/x-xz" \
-  --data-binary @incus.tar.xz \
-  http://localhost:8080/incus/incus-images/images/ubuntu-noble/$(date +%Y%m%d)/incus.tar.xz
+  --data-binary @ubuntu.tar.xz \
+  http://localhost:30080/incus/incus-images/images/ubuntu-noble/$(date +%Y%m%d)/incus.tar.xz
 ```
 
 ## Deleting Images
 
 ```bash
-curl -X DELETE http://localhost:8080/incus/incus-images/images/ubuntu-noble/20240215/incus.tar.xz \
+curl -X DELETE http://localhost:30080/incus/incus-images/images/ubuntu-noble/20240215/incus.tar.xz \
   -u admin:password
 ```
 
@@ -249,21 +241,21 @@ Ensure the repository was created with `"format": "incus"` or `"format": "lxc"`.
 
 ### Incus remote shows no images
 
-Check that images were uploaded with the correct path structure (`product/version/file`). Run `curl` against the `streams/v1/images.json` endpoint to inspect the generated catalog.
+This is expected; see [Using Images in Incus](#using-images-in-incus). To check that an image was uploaded, run `curl` against the `streams/v1/images.json` endpoint.
 
-### Upload returns 401
+### Upload or download returns 401
 
-Write operations require Basic authentication. Read operations (downloads, SimpleStreams discovery) are public.
+Uploads and deletes always need credentials. Downloads and the catalog need them too, unless the repository is public. New repositories are private.
 
 ### Large image uploads timing out
 
-The endpoint supports uploads up to 4 GB. For very large VM images, ensure your reverse proxy (Nginx, Caddy) also allows large request bodies.
+The endpoint has no upload size limit of its own, apart from repository quotas. Make sure your reverse proxy allows large request bodies.
 
 ## Best Practices
 
 - **Use consistent product names** that match your distro naming convention (e.g., `ubuntu-noble`, `debian-bookworm-cloud`)
-- **Use date-based versions** (e.g., `20240215`) for daily builds or semver for release images
-- **Upload both container and VM variants** under the same product/version for maximum flexibility
+- **Use date-based versions** (e.g., `20240215`), which SimpleStreams clients require
+- **Upload container and VM variants** as separate products (e.g., `debian-bookworm` and `debian-bookworm-vm`), so that both appear in the catalog
 - **Enable vulnerability scanning** to catch OS package CVEs in your container images
 - **Use split format** for large images where you want to update metadata without re-uploading the rootfs
 

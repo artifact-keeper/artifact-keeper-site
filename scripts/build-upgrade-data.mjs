@@ -60,7 +60,7 @@ async function get(url, { json = true, auth = true } = {}) {
   return json ? res.json() : res.text();
 }
 
-async function getAll(path) {
+export async function getAll(path) {
   const out = [];
   for (let page = 1; page <= 10; page++) {
     const sep = path.includes('?') ? '&' : '?';
@@ -74,7 +74,7 @@ async function getAll(path) {
 
 // ---------- tagging ----------
 
-/** Format keyword patterns, read from src/data/formats.ts so the 39 formats stay in one place. */
+/** Format keyword patterns, read from src/data/formats.ts so the formats stay in one place. */
 async function formatPatterns() {
   const src = await readFile(FORMATS_TS, 'utf8');
   const re = /\{\s*name:\s*'([^']+)',\s*key:\s*'([^']+)',\s*category:\s*'[^']+',\s*clients:\s*\[([^\]]*)\]/g;
@@ -260,7 +260,7 @@ function normAdvisories(list) {
 /** Newest version first, so the committed file diffs cleanly. */
 const sortKeys = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => cmp(b, a)));
 
-async function build(prev) {
+export async function build(prev) {
   const fmt = await formatPatterns();
   const [releases, tags, advisories] = await Promise.all([getAll('releases'), getAll('tags'), getAll('security-advisories?state=published')]);
 
@@ -285,6 +285,8 @@ async function build(prev) {
     byVersion.set(v, { v, d, tagOnly: true, body: '' });
   }
   if (byVersion.size < 10) throw new Error('too few releases found');
+  // Tags alone name no release: src/data/release.ts would find none and stop the build.
+  if (![...byVersion.values()].some((x) => !x.tagOnly)) throw new Error('no releases found');
   const versions = [...byVersion.values()].sort((a, b) => cmp(b.v, a.v));
 
   // Upgrade notes.

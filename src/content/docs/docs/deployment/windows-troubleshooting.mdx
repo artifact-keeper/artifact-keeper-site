@@ -16,13 +16,12 @@ This page covers the most common issues when running Artifact Keeper on Windows,
 **Diagnostics:**
 
 ```powershell
-# Check the Windows Event Viewer for service errors
-Get-EventLog -LogName Application -Source ArtifactKeeper -Newest 20
-
 # Verify the service configuration
 Get-Service ArtifactKeeper | Format-List *
 
-# Try running the binary directly to see error output
+# Stop the service, then run the binary directly to see error output
+Stop-Service ArtifactKeeper -ErrorAction SilentlyContinue
+$env:AK_ENV_FILE = "C:\ProgramData\ArtifactKeeper\config\.env"
 & "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
 ```
 
@@ -36,7 +35,7 @@ Get-Service ArtifactKeeper | Format-List *
 - **Invalid `DATABASE_URL`.** Test the connection manually:
   ```powershell
   & "C:\Program Files\PostgreSQL\16\bin\psql.exe" `
-    "postgresql://registry:changeme@localhost:5432/artifact_registry" `
+    "postgresql://registry:<db-password>@localhost:5432/artifact_registry" `
     -c "SELECT 1;"
   ```
 
@@ -46,7 +45,7 @@ Get-Service ArtifactKeeper | Format-List *
 
 ## Port Conflicts
 
-**Symptoms:** The service starts but immediately exits. Event Viewer shows "address already in use" or a bind error on port 8080.
+**Symptoms:** The service starts but immediately exits. Running the binary in a terminal shows a bind error for port 8080 (`os error 10048`).
 
 **Diagnostics:**
 
@@ -77,13 +76,12 @@ Then update your firewall rule to match the new port and restart the service.
 icacls "C:\ProgramData\ArtifactKeeper"
 ```
 
-**Fix:** Grant the service account full control over the data directory:
+**Fix:** The service runs as LocalSystem unless you changed it. Grant the account it runs as full control over the data directory:
 
 ```powershell
-icacls "C:\ProgramData\ArtifactKeeper" /grant "NT SERVICE\ArtifactKeeper:(OI)(CI)F"
+# "SYSTEM" is LocalSystem. Use the account name if the service runs as another user.
+icacls "C:\ProgramData\ArtifactKeeper" /grant "SYSTEM:(OI)(CI)F"
 ```
-
-If you configured the service to run as a specific user account (not LocalSystem), replace `NT SERVICE\ArtifactKeeper` with that account name.
 
 Restart the service after changing permissions:
 
@@ -110,7 +108,7 @@ Test-NetConnection -ComputerName localhost -Port 5432
 1. **`localhost` resolves to IPv6.** PostgreSQL may only listen on IPv4 by default. Use `127.0.0.1` instead of `localhost` in your `DATABASE_URL`:
 
    ```ini
-   DATABASE_URL=postgresql://registry:changeme@127.0.0.1:5432/artifact_registry
+   DATABASE_URL=postgresql://registry:<db-password>@127.0.0.1:5432/artifact_registry
    ```
 
 2. **`pg_hba.conf` rejects the connection.** Open `C:\Program Files\PostgreSQL\16\data\pg_hba.conf` and verify that a line allows the `registry` user to connect via TCP:
@@ -156,62 +154,56 @@ For third-party antivirus software, consult your vendor's documentation on addin
 
 **Symptoms:** You expect log output but find nothing in the log directory or Event Viewer.
 
-**Diagnostics:**
+**Cause:** The backend writes its logs to standard output only. It does not write to the Windows Event Log or to `C:\ProgramData\ArtifactKeeper\logs`, and standard output is not shown when it runs as a service.
+
+**Fix:** Stop the service and run the binary in a terminal to see its logs:
 
 ```powershell
-# Check the RUST_LOG setting in your .env
-Select-String -Path "C:\ProgramData\ArtifactKeeper\config\.env" -Pattern "RUST_LOG"
-
-# Check Event Viewer application logs
-Get-EventLog -LogName Application -Source ArtifactKeeper -Newest 10
+Stop-Service ArtifactKeeper
+$env:AK_ENV_FILE = "C:\ProgramData\ArtifactKeeper\config\.env"
+& "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
 ```
 
-**Fix:**
+Press Ctrl+C to stop it, then start the service again.
 
-1. Verify `RUST_LOG` is set in your `.env` file. A missing value means no log output:
+`RUST_LOG` sets the log level. If it is unset, the backend logs at `debug` level, so a missing value does not turn logging off. For less output, set it in your `.env` file:
 
-   ```ini
-   RUST_LOG=info
-   ```
-
-2. Confirm the log directory is writable by the service account:
-
-   ```powershell
-   icacls "C:\ProgramData\ArtifactKeeper\logs"
-   ```
-
-3. When running manually (not as a service), logs go to stdout. When running as a service, logs are written to the Windows Event Log and to the log directory. If neither has output, the binary may not be starting at all. Run it directly from a terminal to see error output.
+```ini
+RUST_LOG=info
+```
 
 ## Upgrade Fails
 
-**Symptoms:** After replacing the binary, the service fails to start. Event Viewer shows database migration errors.
+**Symptoms:** After replacing the binary, the service fails to start. Running the binary in a terminal shows database migration errors.
 
 **Diagnostics:**
 
 ```powershell
-# Check Event Viewer for migration errors
-Get-EventLog -LogName Application -Source ArtifactKeeper -Newest 20
-
-# Try running the binary directly to see the full error
+# Stop the service, then run the binary directly to see the full error
+Stop-Service ArtifactKeeper -ErrorAction SilentlyContinue
+$env:AK_ENV_FILE = "C:\ProgramData\ArtifactKeeper\config\.env"
 & "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
 ```
 
 **Fix:**
 
-1. **Restore the database** from your pre-upgrade backup:
+1. **Restore the database** from your pre-upgrade backup. The dump needs an empty database, so these commands delete the current one. Check first that `Get-Content backup.sql -Tail 5` shows `PostgreSQL database dump complete`. Run the commands one at a time and stop if one fails:
 
    ```powershell
-   & "C:\Program Files\PostgreSQL\16\bin\psql.exe" `
-     -U registry -d artifact_registry -f backup.sql
+   Stop-Service ArtifactKeeper -ErrorAction SilentlyContinue
+   $PgBin = "C:\Program Files\PostgreSQL\16\bin"
+   & "$PgBin\dropdb.exe" -U postgres artifact_registry
+   & "$PgBin\createdb.exe" -U postgres -O registry artifact_registry
+   & "$PgBin\psql.exe" -v ON_ERROR_STOP=1 -U registry -d artifact_registry -f backup.sql
    ```
 
-2. **Restore the previous binary.** Copy the old `artifact-keeper.exe` back and restart the service.
+2. **Restore the previous binary.** Copy the old `artifact-keeper.exe` back, and only then start the service.
 
-3. **Check the release notes** for the version you are upgrading to. Some releases require intermediate upgrades (for example, upgrading from v1.0 to v1.3 may require upgrading to v1.2 first).
+3. **Check the release notes** for the version you are upgrading to. [Should I upgrade?](/should-i-upgrade/) shows the upgrade path.
 
-4. If migration errors persist after restoring, check that the database user has `CREATE` and `ALTER` privileges on the database. Migrations need schema modification rights:
+4. If migration errors persist after restoring, check that the database user owns the database. Migrations create and change tables:
 
    ```powershell
    & "C:\Program Files\PostgreSQL\16\bin\psql.exe" -U postgres -c `
-     "GRANT ALL PRIVILEGES ON DATABASE artifact_registry TO registry;"
+     "ALTER DATABASE artifact_registry OWNER TO registry;"
    ```

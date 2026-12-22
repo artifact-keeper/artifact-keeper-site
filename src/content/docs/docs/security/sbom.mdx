@@ -67,121 +67,142 @@ An SBOM is a comprehensive inventory of all components, libraries, and dependenc
 
 ## REST API
 
+Every endpoint needs a login. `ARTIFACT_ID` is the artifact's UUID, and `SBOM_ID` is the `id` in the responses of the first two calls.
+
 ### Generate SBOM
 
-Generate or regenerate an SBOM for an artifact:
+Generate an SBOM for an artifact. This needs write permission on the repository, and `write:artifacts` if you use an API token:
 
 ```bash
-POST /api/v1/sbom/generate
-Content-Type: application/json
-
-{
-  "artifact_id": "uuid-of-artifact",
-  "format": "cyclonedx"  // or "spdx"
-}
+curl -X POST https://registry.example.com/api/v1/sbom \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"artifact_id": "ARTIFACT_ID", "format": "cyclonedx"}'
 ```
+
+`format` is `cyclonedx` (default) or `spdx`. Add `"force_regenerate": true` to replace an existing SBOM.
 
 ### Get SBOM
 
 Retrieve the SBOM for an artifact:
 
 ```bash
-GET /api/v1/sbom/{artifact_id}?format=cyclonedx
+curl "https://registry.example.com/api/v1/sbom/by-artifact/ARTIFACT_ID?format=cyclonedx" \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-Response:
+The response has the SBOM document in `content`, and these fields among others:
 
 ```json
 {
-  "artifact_id": "uuid-of-artifact",
+  "id": "0b9d6f0e-5a43-4c0b-8f6d-3f1c2a7e9b10",
+  "artifact_id": "7f3a9e2d-4b1c-4a2e-9c1f-2d3e4f5a6b7c",
   "format": "cyclonedx",
-  "generated_at": "2024-01-15T10:30:00Z",
   "component_count": 145,
   "dependency_count": 892,
   "license_count": 12,
-  "content": { ... }
+  "licenses": ["MIT", "Apache-2.0"],
+  "generated_at": "2026-01-15T10:30:00Z",
+  "content": { "bomFormat": "CycloneDX", "specVersion": "1.5" }
 }
 ```
 
+If there is no SBOM in that format, the answer is HTTP 404. Generate it first.
+
 ### Download SBOM
 
-Download SBOM as a file:
+There is no separate download endpoint. Save the `content` field to get the plain CycloneDX or SPDX file:
 
 ```bash
-GET /api/v1/sbom/{artifact_id}/download?format=cyclonedx
+curl -s "https://registry.example.com/api/v1/sbom/by-artifact/ARTIFACT_ID?format=spdx" \
+  -H "Authorization: Bearer $TOKEN" | jq .content > sbom.spdx.json
 ```
-
-Returns: `application/json` file with `Content-Disposition: attachment`
 
 ### List Components
 
-Get paginated list of SBOM components:
+Get all components of an SBOM as one JSON array. This takes the SBOM's ID, not the artifact's, and has no paging:
 
 ```bash
-GET /api/v1/sbom/{artifact_id}/components?page=1&limit=50
+curl https://registry.example.com/api/v1/sbom/SBOM_ID/components \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ## gRPC API
 
-Artifact Keeper also provides a gRPC service for SBOM operations:
+The backend also has a gRPC server with SBOM services. For most uses, prefer the REST API: gRPC is for administrators only and is not published in the default Docker Compose setup.
 
-```protobuf
-service SbomService {
-  rpc GenerateSbom(GenerateSbomRequest) returns (SbomResponse);
-  rpc GetSbom(GetSbomRequest) returns (SbomResponse);
-  rpc GetComponents(GetComponentsRequest) returns (ComponentsResponse);
-  rpc GetCveHistory(GetCveHistoryRequest) returns (CveHistoryResponse);
-}
-```
+- **Port:** 9090 on the backend container, without TLS. Change it with [`GRPC_PORT`](/docs/reference/environment#grpc). The Compose file does not publish it, so add it to the `backend` service in an override file. Bind it to localhost, because the connection is not encrypted:
 
-Connect to the gRPC endpoint:
+  ```yaml
+  services:
+    backend:
+      ports:
+        - "127.0.0.1:9090:9090"
+  ```
+
+- **Login:** every call needs the `access_token` that `POST /api/v1/auth/login` returns for an administrator. API tokens are refused.
+- **Schema:** server reflection is off by default, so `grpcurl` needs the [proto file](https://github.com/artifact-keeper/artifact-keeper/blob/v1.13.3/backend/proto/sbom.proto) of your version.
 
 ```bash
-# Default gRPC port
-grpcurl -plaintext localhost:9090 list
-grpcurl -plaintext localhost:9090 sbom.SbomService/GetSbom
+curl -O https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/v1.13.3/backend/proto/sbom.proto
+
+grpcurl -plaintext -proto sbom.proto \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -d '{"artifact_id": "ARTIFACT_ID", "format": "SBOM_FORMAT_CYCLONEDX"}' \
+  localhost:9090 artifact_keeper.sbom.v1.SbomService/GetSbomByArtifact
 ```
+
+`grpcurl` prints the `content` field, which holds the SBOM document, as Base64.
+
+| Service in `artifact_keeper.sbom.v1` | Methods |
+|---------|---------|
+| `SbomService` | `GetSbom`, `GetSbomByArtifact`, `ListSbomsForArtifact`, `GetSbomComponents`, `ConvertSbom`, `DeleteSbom`, `CheckLicenseCompliance` |
+| `CveHistoryService` | `GetCveHistory`, `UpdateCveStatus`, `GetCveTrends` |
+| `SecurityPolicyService` | `GetLicensePolicy`, `UpsertLicensePolicy`, `DeleteLicensePolicy`, `ListLicensePolicies` |
+
+:::caution
+Do not call `GenerateSbom` or `RegenerateSbom` over gRPC. They delete the artifact's existing SBOM and then fail. Use [`POST /api/v1/sbom`](#generate-sbom) instead. `TriggerRetroactiveScan` is not implemented.
+:::
 
 ## CVE History
 
-Artifact Keeper tracks CVE history for each artifact, correlating SBOM components with vulnerability databases:
+Artifact Keeper tracks the CVEs that scans found in each artifact:
 
 ```bash
-GET /api/v1/sbom/{artifact_id}/cves
+# All CVEs found in one artifact
+curl https://registry.example.com/api/v1/sbom/cve/history/by-artifact/ARTIFACT_ID \
+  -H "Authorization: Bearer $TOKEN"
+
+# All artifacts you can read in which one CVE was found
+curl https://registry.example.com/api/v1/sbom/cve/history/by-cve/CVE-2021-23337 \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-Response:
+Both return a JSON array. An entry has these fields among others:
 
 ```json
-{
-  "cves": [
-    {
-      "cve_id": "CVE-2021-23337",
-      "severity": "HIGH",
-      "cvss_score": 7.2,
-      "affected_component": "lodash",
-      "affected_version": "4.17.20",
-      "fixed_version": "4.17.21",
-      "status": "fixed",
-      "first_seen": "2024-01-10T08:00:00Z",
-      "resolved_at": "2024-01-12T14:30:00Z"
-    }
-  ],
-  "summary": {
-    "total": 5,
-    "open": 1,
-    "fixed": 3,
-    "acknowledged": 1
+[
+  {
+    "artifact_id": "7f3a9e2d-4b1c-4a2e-9c1f-2d3e4f5a6b7c",
+    "cve_id": "CVE-2021-23337",
+    "severity": "high",
+    "affected_component": "lodash",
+    "affected_version": "4.17.20",
+    "fixed_version": "4.17.21",
+    "first_detected_at": "2026-01-10T08:00:00Z",
+    "last_detected_at": "2026-01-12T14:30:00Z",
+    "status": "open"
   }
-}
+]
 ```
 
 ### CVE Status Values
 
-- **open**: Vulnerability is present and unaddressed
-- **fixed**: Component has been updated to a non-vulnerable version
-- **acknowledged**: Vulnerability accepted as risk (with justification)
-- **false_positive**: Marked as not applicable to this context
+- **fixed**: The artifact's latest scans no longer report the CVE
+- **open**: At least one finding for this CVE is not acknowledged
+- **acknowledged**: An administrator accepted the risk or marked the CVE as a false positive
+
+To accept a risk, see [Unblock an Artifact](/docs/security/policies#unblock-an-artifact).
 
 ## License Compliance
 
@@ -196,25 +217,52 @@ Artifact Keeper detects licenses from:
 
 ### License Policies
 
-Create policies to enforce license compliance:
+A license policy is checked when an artifact is [promoted](/docs/advanced/staging-promotion#promotion-gates), against the licenses in its SBOM. It does **not** block uploads or downloads, and an artifact without an SBOM is not checked.
+
+Creating a policy needs an administrator:
 
 ```bash
-POST /api/v1/sbom/license-policies
-Content-Type: application/json
-
-{
-  "name": "No GPL in Production",
-  "action": "block",
-  "blocked_licenses": ["GPL-2.0", "GPL-3.0", "AGPL-3.0"],
-  "allowed_licenses": ["MIT", "Apache-2.0", "BSD-3-Clause"],
-  "repositories": ["production-*"]
-}
+curl -X POST https://registry.example.com/api/v1/sbom/license-policies \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "no-gpl",
+    "allowed_licenses": ["MIT", "Apache-2.0", "BSD-3-Clause"],
+    "denied_licenses": [
+      "GPL-2.0", "GPL-2.0-only", "GPL-2.0-or-later",
+      "GPL-3.0", "GPL-3.0-only", "GPL-3.0-or-later",
+      "AGPL-3.0", "AGPL-3.0-only", "AGPL-3.0-or-later"
+    ],
+    "allow_unknown": true,
+    "action": "block"
+  }'
 ```
+
+List every identifier you want to refuse. `GPL-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later`.
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `name` | Yes | Posting the same name for the same repository again updates the policy |
+| `allowed_licenses` | Yes | Accepted licenses. Can be empty. |
+| `denied_licenses` | Yes | Refused licenses. Can be empty. |
+| `allow_unknown` | No, default `true` | Whether licenses on neither list are accepted |
+| `action` | No, default `warn` | `block` refuses the promotion. `warn` only adds a warning to the result. |
+| `repository_id` | No | ID of the source repository. Without it, the policy applies to every repository that has no license policy of its own. |
+| `is_enabled` | No, default `true` | Whether the policy is checked |
+
+:::note
+Earlier versions of this page used `blocked_licenses` and `repositories`. These fields do not exist. A policy is limited to one repository by its ID, not by a name pattern.
+:::
 
 ### Check License Compliance
 
+Check a list of licenses against the policy of a repository, or against the global policy if you leave out `repository_id`. This only reports: it does not look at an artifact and does not block anything.
+
 ```bash
-GET /api/v1/sbom/{artifact_id}/license-check
+curl -X POST https://registry.example.com/api/v1/sbom/check-compliance \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"licenses": ["MIT", "GPL-3.0"]}'
 ```
 
 Response:
@@ -222,21 +270,12 @@ Response:
 ```json
 {
   "compliant": false,
-  "violations": [
-    {
-      "component": "gpl-library",
-      "version": "1.0.0",
-      "license": "GPL-3.0",
-      "policy": "No GPL in Production",
-      "action": "block"
-    }
-  ],
-  "allowed": [
-    { "component": "lodash", "license": "MIT" },
-    { "component": "axios", "license": "MIT" }
-  ]
+  "violations": ["License 'GPL-3.0' is denied by policy"],
+  "warnings": []
 }
 ```
+
+Without a matching policy, the answer is HTTP 404.
 
 ## Dependency-Track Integration
 
@@ -297,35 +336,10 @@ Dependency-Track provides granular policy management:
 - **Component policies**: Block outdated or banned components
 - **Operational policies**: Enforce component age limits
 
-View policy violations:
+View the policy violations of a Dependency-Track project (administrators only). The path takes the project's UUID in Dependency-Track, not an artifact ID:
 
 ```bash
-GET /api/v1/sbom/{artifact_id}/policy-violations
-```
-
-Response:
-
-```json
-{
-  "violations": [
-    {
-      "type": "LICENSE",
-      "component": "gpl-lib",
-      "version": "1.0.0",
-      "policy": "No GPL Licenses",
-      "condition": "LICENSE IS GPL-3.0",
-      "state": "FAIL"
-    },
-    {
-      "type": "VULNERABILITY",
-      "component": "log4j",
-      "version": "2.14.0",
-      "policy": "Block Critical CVEs",
-      "condition": "SEVERITY >= CRITICAL",
-      "state": "FAIL"
-    }
-  ]
-}
+GET /api/v1/dependency-track/projects/{project_uuid}/violations
 ```
 
 ## UI Integration

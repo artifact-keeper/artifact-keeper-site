@@ -7,16 +7,24 @@ When deploying Artifact Keeper behind a reverse proxy, TLS termination needs to 
 
 ## How Authentication Cookies Work
 
-Artifact Keeper uses httpOnly cookies (`ak_access_token`, `ak_refresh_token`) to maintain browser sessions. In production mode, these cookies are set with the `Secure` flag, which tells browsers to only send them over HTTPS connections.
+Artifact Keeper uses httpOnly cookies (`ak_access_token`, `ak_refresh_token`) to maintain browser sessions. With the `Secure` flag, browsers send them over HTTPS only. The cookies always have `HttpOnly` and `SameSite=Strict`, but `Secure` depends on your setup:
 
-The `ENVIRONMENT` env var on the backend container controls this behavior:
-
-| Value | Cookie Flags | Use Case |
+| `ENVIRONMENT` on the backend | Request | `Secure` flag |
 |-------|-------------|----------|
-| `production` (default) | `HttpOnly; Secure; SameSite=Strict` | Any deployment exposed to a network |
-| `development` | `HttpOnly; SameSite=Strict` | Local development over HTTP |
+| `development` | Any | Never set |
+| `production`, or not set | The proxy sends `X-Forwarded-Proto: https`, or `AK_ENFORCE_HTTPS=true` is set | Set |
+| `production`, or not set | Neither of the two | **Not set** |
 
-If the connection between the browser and the reverse proxy is plain HTTP, the browser silently drops `Secure` cookies. Login appears to succeed, but no session is established.
+`ENVIRONMENT=production` alone does not make the cookies `Secure`. The project's Docker Compose file and the Helm chart also default to `development`, so for production:
+
+1. Set `ENVIRONMENT=production` on the backend.
+2. Let the proxy overwrite `X-Forwarded-Proto` with the real scheme. Caddy and Traefik do this by default, and the Nginx example below sets it. If your proxy cannot, set `AK_ENFORCE_HTTPS=true` on the backend.
+
+To check, sign in over HTTPS and look for `Secure` in the `Set-Cookie` headers of the login response.
+
+The flag does not protect plain HTTP connections: the backend does not refuse or redirect them. Redirect HTTP to HTTPS at the proxy.
+
+If the backend sets `Secure` but the browser uses plain HTTP, the browser drops the cookies. Login appears to succeed, but no session is established.
 
 ## Architecture
 
@@ -117,16 +125,7 @@ If your certificate was signed by an internal CA, the `.crt` file should contain
 
 ### Using IP addresses
 
-Caddy cannot obtain Let's Encrypt certificates for bare IP addresses. If you must use an IP, either provide your own certificate files (see above) or set `ENVIRONMENT=development` on the backend to disable the `Secure` cookie flag:
-
-```yaml
-services:
-  backend:
-    environment:
-      ENVIRONMENT: development   # Disables Secure flag on auth cookies
-```
-
-This is acceptable for internal networks but should not be used for internet-facing deployments.
+Caddy cannot obtain Let's Encrypt certificates for bare IP addresses. If you must use an IP, either provide your own certificate files (see above) or use plain HTTP. For plain HTTP, leave `AK_ENFORCE_HTTPS` unset, so that the cookies do not get the `Secure` flag. Passwords and sessions then travel unencrypted, so do not do this on an internet-facing deployment.
 
 ## Nginx
 
@@ -148,7 +147,7 @@ server {
     ssl_certificate     /etc/nginx/ssl/fullchain.pem;
     ssl_certificate_key /etc/nginx/ssl/privkey.pem;
 
-    client_max_body_size 10G;    # Match MAX_UPLOAD_SIZE_MB
+    client_max_body_size 10G;    # Match MAX_UPLOAD_SIZE
 
     # Backend API
     location /api/ {
@@ -220,9 +219,9 @@ Set a lower priority on the web router so API routes match first.
 
 **Symptom:** You can submit the login form without errors, but the UI immediately redirects back to login. Network tab shows 401 responses with "Missing authorization header" on `/api/v1/auth/me` and other API calls.
 
-**Cause:** Auth cookies have the `Secure` flag but the browser is connecting over HTTP. The browser stores the cookie from the login response only if the connection is HTTPS. Over HTTP, the `Set-Cookie` header is silently ignored.
+**Cause:** Auth cookies have the `Secure` flag but the browser is connecting over HTTP, so it silently ignores the `Set-Cookie` header. This happens when `AK_ENFORCE_HTTPS=true` is set, or when the proxy sends `X-Forwarded-Proto: https` for plain HTTP requests.
 
-**Fix:** Either configure TLS on your reverse proxy (recommended) or set `ENVIRONMENT=development` on the backend container to drop the `Secure` flag.
+**Fix:** Configure TLS on your reverse proxy (recommended). For an HTTP-only setup, remove `AK_ENFORCE_HTTPS` and make the proxy send the real scheme.
 
 ### Cookies not sent after proxy change
 
@@ -234,7 +233,7 @@ If you switch from the built-in Docker Compose setup to a custom reverse proxy a
 
 ### Large uploads fail with 413
 
-Your reverse proxy has its own upload size limit that's separate from the backend's `MAX_UPLOAD_SIZE_MB`. Set it to match or exceed the backend limit:
+Your reverse proxy has its own upload size limit that's separate from the backend's `MAX_UPLOAD_SIZE` (in bytes, 10 GB by default). Set it to match or exceed the backend limit:
 
 - **Caddy:** No limit by default (handled automatically)
 - **Nginx:** `client_max_body_size 10G;`

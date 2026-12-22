@@ -31,7 +31,7 @@ For production use with HTTPS:
 export GOPROXY="https://registry.example.com/go/myrepo,direct"
 ```
 
-The `direct` fallback allows Go to fetch modules directly from version control if not found in the proxy.
+The `direct` fallback allows Go to fetch modules directly from version control if the proxy answers `404` or `410`. Leave it out if Go must never go around Artifact Keeper.
 
 ### Multiple Proxies
 
@@ -41,26 +41,25 @@ Chain multiple proxies with fallback behavior:
 export GOPROXY="https://registry.example.com/go/private,https://proxy.golang.org,direct"
 ```
 
-Go will try each proxy in order until one succeeds.
+Go moves on to the next entry only after a `404` or `410`. Any other error, such as `401` for a missing token, stops the download.
+
+:::caution[Internal names can reach the public proxy]
+With this chain, Go asks `proxy.golang.org` for every module your repository does not have, internal module names included. To avoid that, use only a [virtual repository](#virtual-repository) in `GOPROXY`, with nothing after it.
+:::
 
 ### Private Modules
 
-For private modules that should skip checksum verification:
+The public checksum database cannot know your private modules. Tell Go to skip it for them, or Go sends their names to `sum.golang.org` and the download fails:
 
 ```bash
-export GOPRIVATE="github.com/yourcompany/*,gitlab.yourcompany.com/*"
+export GONOSUMDB="github.com/yourcompany/*,gitlab.yourcompany.com/*"
 ```
 
-This automatically sets both GONOPROXY and GONOSUMDB for the specified patterns.
-
-Alternatively, configure individually:
+Do not set only `GOPRIVATE` for modules that you host in Artifact Keeper. `GOPRIVATE` also sets `GONOPROXY`, so Go skips Artifact Keeper and fetches the modules from their Git host. If you need `GOPRIVATE` for another tool, turn that part off:
 
 ```bash
-# Skip proxy for these modules (fetch directly)
-export GONOPROXY="github.com/yourcompany/*"
-
-# Skip checksum database verification
-export GONOSUMDB="github.com/yourcompany/*"
+export GOPRIVATE="github.com/yourcompany/*"
+export GONOPROXY=none
 ```
 
 ### go env Settings
@@ -69,21 +68,20 @@ Make configuration permanent:
 
 ```bash
 go env -w GOPROXY="https://registry.example.com/go/myrepo,direct"
-go env -w GOPRIVATE="github.com/yourcompany/*"
+go env -w GONOSUMDB="github.com/yourcompany/*"
 ```
 
 View current settings:
 
 ```bash
-go env GOPROXY
-go env GOPRIVATE
+go env GOPROXY GONOSUMDB GOPRIVATE GONOPROXY
 ```
 
 Reset to defaults:
 
 ```bash
 go env -u GOPROXY
-go env -u GOPRIVATE
+go env -u GONOSUMDB
 ```
 
 ## Downloading Modules
@@ -191,22 +189,22 @@ git push origin v1.0.0-beta.1
 
 ### Upload to Artifact Keeper
 
-Use the HTTP API to publish your module:
+Use the HTTP API to publish your module to a hosted repository. The archive must not contain a second `go.mod` in a subdirectory, because Go refuses such a zip:
 
 ```bash
 # Create a zip archive of your module
-git archive --format=zip --prefix=mymodule@v1.0.0/ v1.0.0 -o mymodule-v1.0.0.zip
+git archive --format=zip --prefix=github.com/yourcompany/mymodule@v1.0.0/ v1.0.0 -o mymodule-v1.0.0.zip
 
 # Upload the module zip (raw request body — the Go proxy expects
 # application/zip, not a multipart form)
-curl -X PUT \
+curl -fsS -X PUT \
   -H "Authorization: Bearer your-auth-token" \
   -H "Content-Type: application/zip" \
   --data-binary @mymodule-v1.0.0.zip \
   https://registry.example.com/go/{repository-name}/github.com/yourcompany/mymodule/@v/v1.0.0.zip
 
 # Upload the go.mod (also required)
-cat go.mod | curl -X PUT \
+cat go.mod | curl -fsS -X PUT \
   -H "Authorization: Bearer your-auth-token" \
   -H "Content-Type: text/plain" \
   --data-binary @- \
@@ -231,14 +229,14 @@ echo "Publishing ${MODULE_NAME}@${VERSION} to ${REGISTRY}"
 git archive --format=zip --prefix="${MODULE_NAME}@${VERSION}/" "${VERSION}" -o "/tmp/${MODULE_NAME##*/}-${VERSION}.zip"
 
 # Upload the module zip (raw request body, not multipart)
-curl -X PUT \
+curl -fsS -X PUT \
   -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/zip" \
   --data-binary "@/tmp/${MODULE_NAME##*/}-${VERSION}.zip" \
   "${REGISTRY}/go/${REPOSITORY}/${MODULE_NAME}/@v/${VERSION}.zip"
 
 # Upload the go.mod (also required)
-cat go.mod | curl -X PUT \
+cat go.mod | curl -fsS -X PUT \
   -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: text/plain" \
   --data-binary @- \
@@ -266,12 +264,12 @@ packaging:
 	git archive --format=zip --prefix="$(MODULE_NAME)@$(VERSION)/" "$(REF)" -o "module.zip"
 
 publish:
-	curl -X PUT \
+	curl -fsS -X PUT \
 		-H "Authorization: Bearer $(TOKEN)" \
 		-H "Content-Type: application/zip" \
 		--data-binary "@module.zip" \
 		$(REGISTRY)/go/$(REPOSITORY)/$(MODULE_NAME)/@v/$(VERSION).zip
-	cat go.mod | curl -X PUT \
+	cat go.mod | curl -fsS -X PUT \
 		-H "Authorization: Bearer $(TOKEN)" \
 		-H "Content-Type: text/plain" \
 		--data-binary @- \
@@ -287,19 +285,19 @@ release:
 
 ### Setup for Private Modules
 
-Configure GOPRIVATE to bypass public proxies:
+Point Go at your repository only, and skip the public checksum database for company modules:
 
 ```bash
-# Set for all company modules
-export GOPRIVATE="github.com/yourcompany/*,gitlab.yourcompany.com/*"
+# Skip sum.golang.org for company modules
+export GONOSUMDB="github.com/yourcompany/*,gitlab.yourcompany.com/*"
 
-# Use only your private registry
-export GOPROXY="https://registry.example.com/go/private,direct"
+# Use only Artifact Keeper: a virtual repository serves internal and public modules
+export GOPROXY="https://registry.example.com/go/go-virtual"
 ```
 
 ### Authentication
 
-For authenticated access to private modules:
+New repositories are private, so Go needs credentials. It reads them from `.netrc` and sends them over HTTPS only. A private repository on plain `http://` answers `401` to `go`.
 
 ```bash
 # Using .netrc for HTTP basic auth
@@ -312,11 +310,7 @@ EOF
 chmod 600 ~/.netrc
 ```
 
-Or use Git credential helpers:
-
-```bash
-git config --global credential.helper store
-```
+Git credential helpers do not apply here. Go uses Git only for modules it fetches directly from version control.
 
 ### Private Module Example
 
@@ -360,8 +354,8 @@ In `go.mod`:
 
 ```go
 require (
-    github.com/yourcompany/mymodule v1.2.3        // Exact version
-    github.com/yourcompany/other v1.2.0           // Minimum version
+    github.com/yourcompany/mymodule v1.2.3        // At least v1.2.3
+    github.com/yourcompany/other v1.2.0           // At least v1.2.0
 )
 ```
 
@@ -479,13 +473,16 @@ jobs:
           ARTIFACT_KEEPER_TOKEN: ${{ secrets.ARTIFACT_KEEPER_TOKEN }}
         run: |
           MODULE_NAME=$(go list -m)
-          curl -X POST \
+          curl -f -X PUT \
             -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
-            -F "file=@module.zip" \
-            -F "format=go" \
-            -F "name=${MODULE_NAME}" \
-            -F "version=${{ steps.version.outputs.VERSION }}" \
-            https://registry.example.com/api/artifacts
+            -H "Content-Type: application/zip" \
+            --data-binary @module.zip \
+            "https://registry.example.com/go/your-go-repository/${MODULE_NAME}/@v/${{ steps.version.outputs.VERSION }}.zip"
+          curl -f -X PUT \
+            -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+            -H "Content-Type: text/plain" \
+            --data-binary @go.mod \
+            "https://registry.example.com/go/your-go-repository/${MODULE_NAME}/@v/${{ steps.version.outputs.VERSION }}.mod"
 ```
 
 ### GitLab CI
@@ -499,13 +496,16 @@ publish:
     - VERSION=${CI_COMMIT_TAG}
     - git archive --format=zip --prefix="${MODULE_NAME}@${VERSION}/" ${VERSION} -o module.zip
     - |
-      curl -X POST \
+      curl -f -X PUT \
         -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
-        -F "file=@module.zip" \
-        -F "format=go" \
-        -F "name=${MODULE_NAME}" \
-        -F "version=${VERSION}" \
-        https://registry.example.com/api/artifacts
+        -H "Content-Type: application/zip" \
+        --data-binary @module.zip \
+        "https://registry.example.com/go/your-go-repository/${MODULE_NAME}/@v/${VERSION}.zip"
+      curl -f -X PUT \
+        -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+        -H "Content-Type: text/plain" \
+        --data-binary @go.mod \
+        "https://registry.example.com/go/your-go-repository/${MODULE_NAME}/@v/${VERSION}.mod"
   only:
     - tags
 ```
@@ -544,13 +544,16 @@ pipeline {
                         VERSION=${TAG_NAME}
                         git archive --format=zip --prefix="${MODULE_NAME}@${VERSION}/" ${VERSION} -o module.zip
 
-                        curl -X POST \
+                        curl -f -X PUT \
                           -H "Authorization: Bearer ${TOKEN}" \
-                          -F "file=@module.zip" \
-                          -F "format=go" \
-                          -F "name=${MODULE_NAME}" \
-                          -F "version=${VERSION}" \
-                          ${REGISTRY}/api/artifacts
+                          -H "Content-Type: application/zip" \
+                          --data-binary @module.zip \
+                          "${REGISTRY}/go/your-go-repository/${MODULE_NAME}/@v/${VERSION}.zip"
+                        curl -f -X PUT \
+                          -H "Authorization: Bearer ${TOKEN}" \
+                          -H "Content-Type: text/plain" \
+                          --data-binary @go.mod \
+                          "${REGISTRY}/go/your-go-repository/${MODULE_NAME}/@v/${VERSION}.mod"
                     '''
                 }
             }
@@ -567,8 +570,8 @@ FROM golang:1.21 AS builder
 WORKDIR /app
 
 # Configure Go to use private registry
-ENV GOPROXY="https://registry.example.com/go/myrepo,direct"
-ENV GOPRIVATE="github.com/yourcompany/*"
+ENV GOPROXY="https://registry.example.com/go/go-virtual"
+ENV GONOSUMDB="github.com/yourcompany/*"
 
 # Copy go.mod and go.sum
 COPY go.mod go.sum ./
@@ -607,7 +610,8 @@ go env GOPROXY
 Test proxy access:
 
 ```bash
-curl https://registry.example.com/go/myrepo/github.com/yourcompany/mymodule/@v/list
+curl -fsS -H "Authorization: Bearer your-auth-token" \
+  https://registry.example.com/go/myrepo/github.com/yourcompany/mymodule/@v/list
 ```
 
 Check .netrc permissions:
@@ -627,7 +631,8 @@ go clean -modcache
 Verify module exists in proxy:
 
 ```bash
-curl https://registry.example.com/go/myrepo/github.com/yourcompany/mymodule/@v/list
+curl -fsS -H "Authorization: Bearer your-auth-token" \
+  https://registry.example.com/go/myrepo/github.com/yourcompany/mymodule/@v/list
 ```
 
 Enable verbose output:
@@ -638,23 +643,13 @@ go get -v github.com/yourcompany/mymodule@v1.2.3
 
 ### Checksum Mismatch
 
-For private modules, ensure GOPRIVATE is set:
+If Go fails while asking `sum.golang.org` about a private module, exclude the module from the checksum database:
 
 ```bash
-go env -w GOPRIVATE="github.com/yourcompany/*"
+go env -w GONOSUMDB="github.com/yourcompany/*"
 ```
 
-Or disable checksum verification:
-
-```bash
-export GONOSUMDB="github.com/yourcompany/*"
-```
-
-Clear checksum database:
-
-```bash
-rm -rf $GOPATH/pkg/sumdb
-```
+If Go reports that a downloaded module does not match `go.sum`, the content is different from what you used before. Find out why before you change `go.sum`.
 
 ### Version Not Available
 
@@ -664,24 +659,22 @@ List available versions:
 go list -m -versions github.com/yourcompany/mymodule
 ```
 
-Refresh module cache:
-
-```bash
-GOPROXY=direct go get github.com/yourcompany/mymodule@v1.2.3
-```
+A list that still misses a new version can mean that a remote repository is serving its cached copy. See [Remote & Virtual Repositories](/docs/advanced/remote-virtual).
 
 ### Proxy Timeout
 
-Increase timeout:
+The Go client has no timeout setting for proxies. If a remote repository is slow because its upstream is slow, raise the upstream timeouts on the Artifact Keeper backend and restart it:
 
 ```bash
-export GOPROXY_TIMEOUT=30  # Default is 10 seconds
+PROXY_UPSTREAM_CONNECT_TIMEOUT_SECS=30  # Default 10
+PROXY_UPSTREAM_READ_TIMEOUT_SECS=120    # Default 60
 ```
 
-Check proxy health:
+Check that the repository answers, with a module it serves:
 
 ```bash
-curl -I https://registry.example.com/go/myrepo
+curl -H "Authorization: Bearer your-auth-token" \
+  https://registry.example.com/go/myrepo/github.com/yourcompany/mymodule/@v/list
 ```
 
 ## Best Practices
@@ -744,7 +737,7 @@ go test -race ./...
 go mod verify
 
 # Check for vulnerabilities
-go list -json -m all | go run golang.org/x/vuln/cmd/govulncheck@latest -mode=binary
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 # Vet code
 go vet ./...
@@ -848,12 +841,14 @@ curl -X POST http://localhost:8080/api/v1/repositories/go-virtual/members \
 ```
 
 ```bash
-export GOPROXY=http://localhost:8080/go/go-virtual/,direct
+export GOPROXY=http://localhost:8080/go/go-virtual/
 ```
+
+A virtual repository lists the versions of a module from all its members, whatever their priority. If a public module has the same path as an internal one, `@latest` can pick the public version.
 
 For full details on cache TTL, priority ordering, and monitoring, see the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide.
 
 ## See Also
 
-- [Security Scanning](/docs/security/scanning) - Automatic vulnerability scanning for Go modules
+- [Security Scanning](/docs/security/scanning) - Vulnerability scanning for Go modules
 - [Security Policies](/docs/security/policies) - Configure policies to block vulnerable modules

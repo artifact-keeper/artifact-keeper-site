@@ -1,36 +1,37 @@
 ---
 title: "Authentication Security"
-description: "Account lockout, password policies, password expiration, and password history"
+description: "Login rate limits, account lockout, password policies, password expiration, and password history"
 ---
 
 Artifact Keeper provides several mechanisms to protect local user accounts. These features apply only to local (non-SSO) accounts. Users who authenticate through OIDC, LDAP, or SAML are subject to the password policies of their identity provider instead.
 
 ## Account Lockout
 
-Account lockout protects against brute-force login attacks by temporarily locking accounts after repeated failed attempts.
+Account lockout records repeated failed logins against an account and marks it as locked for a while.
+
+:::caution
+The lock does not block the correct password. A login with the right password succeeds during a lock and clears it, so that an attacker cannot lock a user out by guessing. The login rate limit below is what slows down password guessing.
+:::
 
 ### Configuration
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ACCOUNT_LOCKOUT_THRESHOLD` | `5` | Number of consecutive failed login attempts before the account is locked. Set to 0 to disable lockout entirely. |
-| `ACCOUNT_LOCKOUT_DURATION_MINUTES` | `30` | How long (in minutes) a locked account remains locked |
+| `ACCOUNT_LOCKOUT_THRESHOLD` | `5` | Number of consecutive failed login attempts before the account is marked as locked. Set to 0 to disable lockout entirely. |
+| `ACCOUNT_LOCKOUT_DURATION_MINUTES` | `30` | How long (in minutes) the lock lasts after the most recent failed attempt |
 
 ### How It Works
 
 Each local user account tracks a counter of consecutive failed login attempts. When this counter reaches the `ACCOUNT_LOCKOUT_THRESHOLD`, the account is locked for `ACCOUNT_LOCKOUT_DURATION_MINUTES`.
 
-During the lockout period:
-
-- The login endpoint returns an error indicating the account is locked
-- The lockout duration is calculated from the time of the last failed attempt
-- No additional failed attempts can extend the lockout period
-
-After the lockout period expires, the user can attempt to log in again. A successful login resets the failed attempt counter to zero and clears the lockout timestamp.
+- A wrong password gets the same error whether or not the account is locked, so the response does not reveal the lock. The lock shows in the server log and in the audit log, where the failed login has the reason `account_locked`.
+- Every further wrong password restarts the lock period.
+- The counter is not reset when the lock expires. One more wrong password locks the account again.
+- Only a successful login resets the counter and clears the lock. There is no unlock endpoint.
 
 ### Example Configuration
 
-For a strict environment that locks accounts after 3 failures for one hour:
+To lock accounts after 3 failures for one hour:
 
 ```bash
 ACCOUNT_LOCKOUT_THRESHOLD=3
@@ -43,20 +44,32 @@ To disable account lockout:
 ACCOUNT_LOCKOUT_THRESHOLD=0
 ```
 
-### Unlocking Accounts
+## Login Rate Limit
 
-Administrators can unlock a user account before the lockout period expires through the admin API or the web UI. The admin API endpoint resets the failed login counter and clears the `locked_until` timestamp.
+The login endpoint limits attempts for each combination of username and client IP. Attempts over the limit get `429 Too Many Requests`, including attempts with the correct password.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `RATE_LIMIT_LOGIN_PER_WINDOW` | `10` | Login attempts allowed per username and client IP in one window |
+| `RATE_LIMIT_LOGIN_WINDOW_SECS` | `900` | Window length in seconds |
+| `RATE_LIMIT_LOGIN_GLOBAL_PER_WINDOW` | `8192` | Login attempts allowed across all users and addresses in `RATE_LIMIT_WINDOW_SECS` (default 60 seconds) |
+
+The limits do not apply when `RATE_LIMIT_ENABLED=false`. Behind a reverse proxy, set `RATE_LIMIT_TRUSTED_PROXY_CIDRS` so that the client's address is used instead of the proxy's. See the [environment variable reference](/docs/reference/environment/).
 
 ## Password Policies
 
-Password policies enforce minimum complexity requirements when users create or change passwords. These rules are checked server-side during registration, password change, and admin-initiated password reset.
+Password policies enforce minimum complexity requirements. The server checks them when an administrator creates a user with a chosen password and when a password is changed. Existing passwords are not checked again after you tighten the policy.
+
+An administrator's password reset does not take a chosen password. It generates a temporary one, returns it once in the response, and requires the user to change it.
+
+A short list of very common passwords is always rejected, whatever the settings.
 
 ### Complexity Requirements
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PASSWORD_MIN_LENGTH` | `8` | Minimum password length |
-| `PASSWORD_MAX_LENGTH` | `128` | Maximum password length |
+| `PASSWORD_MIN_LENGTH` | `8` | Minimum password length, in bytes |
+| `PASSWORD_MAX_LENGTH` | `128` | Maximum password length, in bytes |
 | `PASSWORD_REQUIRE_UPPERCASE` | `false` | Require at least one uppercase letter (A-Z) |
 | `PASSWORD_REQUIRE_LOWERCASE` | `false` | Require at least one lowercase letter (a-z) |
 | `PASSWORD_REQUIRE_DIGIT` | `false` | Require at least one digit (0-9) |
@@ -101,7 +114,7 @@ Password history prevents users from cycling back to previously used passwords.
 |----------|---------|-------------|
 | `PASSWORD_HISTORY_COUNT` | `0` | Number of previous passwords to remember (max 24). 0 disables history checking. |
 
-When a user changes their password, the new password is checked against the last N stored password hashes. If the new password matches any of them, it is rejected with a validation error.
+When a user changes their password, the new password is checked against the current password and the last N stored password hashes. If the new password matches any of them, it is rejected with a validation error. Passwords are added to the history only while the setting is above 0.
 
 The backend stores only bcrypt hashes of previous passwords, not the plaintext values.
 
@@ -113,25 +126,26 @@ To remember the last 12 passwords:
 PASSWORD_HISTORY_COUNT=12
 ```
 
-With this setting, a user must cycle through 12 different passwords before they can reuse an old one.
+With this setting, the current password and the 12 before it are rejected.
 
 ## Password Expiration
 
-Password expiration forces local users to change their passwords periodically. This is commonly required for compliance with standards like SOC 2, HIPAA, and PCI DSS.
+Password expiration forces local users to change their passwords periodically.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PASSWORD_EXPIRY_DAYS` | `0` | Require password change after this many days (max 3650). 0 disables expiration. |
+| `PASSWORD_EXPIRY_WARNING_DAYS` | `14,7,1` | Days before expiry on which a warning email is sent. Needs SMTP. |
+| `PASSWORD_EXPIRY_CHECK_INTERVAL_SECS` | `3600` | How often the server looks for passwords to warn about |
 
 ### How It Works
 
-The backend tracks a `password_changed_at` timestamp for each user. During login, if the difference between the current time and `password_changed_at` exceeds `PASSWORD_EXPIRY_DAYS`, the backend sets the `must_change_password` flag on the user.
+The backend tracks a `password_changed_at` timestamp for each user. During login, if the difference between the current time and `password_changed_at` exceeds `PASSWORD_EXPIRY_DAYS`, the backend sets the `must_change_password` flag on the user. Expiry is checked only at a login with the local password. It does not revoke existing sessions or API tokens.
 
 When `must_change_password` is set:
 
 - The login response includes `"must_change_password": true`
-- The web UI redirects the user to a password change form
-- API requests (except password change) may return 403 until the password is updated
+- Most management API requests return `428 Precondition Required` until the password is changed. Reading the current user, changing the password and logging out still work.
 - Changing the password clears the flag and records a new `password_changed_at` timestamp
 
 ### Example
@@ -161,7 +175,7 @@ curl -X POST https://registry.example.com/api/v1/users/{user-id}/force-password-
 
 ```json
 {
-  "message": "User must change password on next login"
+  "message": "User will be required to change password on next login"
 }
 ```
 
@@ -170,17 +184,17 @@ curl -X POST https://registry.example.com/api/v1/users/{user-id}/force-password-
 When this endpoint is called:
 
 1. The user's `must_change_password` flag is set to `true`
-2. All existing sessions for the user are invalidated
+2. All existing sessions for the user are invalidated. API tokens are not deleted; revoke them separately if a credential was compromised.
 3. On the user's next login, they will be required to set a new password
 
-This endpoint requires admin privileges. It cannot be used on SSO users (returns 422) since their passwords are managed by the identity provider.
+This endpoint requires admin privileges. It cannot be used on SSO users (returns 400) since their passwords are managed by the identity provider.
 
 ## Combining Features
 
 These features work together. A common enterprise configuration might look like this:
 
 ```bash
-# Lock after 5 failures for 30 minutes
+# Mark the account as locked after 5 failures, for 30 minutes
 ACCOUNT_LOCKOUT_THRESHOLD=5
 ACCOUNT_LOCKOUT_DURATION_MINUTES=30
 
@@ -206,16 +220,17 @@ SMTP_FROM_ADDRESS=noreply@registry.corp.example.com
 With this configuration, local users must:
 - Choose a password at least 12 characters long with mixed case and a digit
 - Pass the zxcvbn strength estimator at level 3 or above
-- Not reuse any of their last 12 passwords
+- Not reuse their current password or the 12 before it
 - Change their password at least every 90 days
-- Accept account lockout after 5 consecutive bad attempts
 
 ## SSO Break-Glass Recovery
 
-When SSO (OIDC, LDAP, or SAML) is enabled, local login is disabled by default. If SSO becomes misconfigured and administrators are locked out, the break-glass setting allows the built-in admin account to bypass SSO and log in with local credentials.
+When an SSO provider (OIDC, LDAP, or SAML) is enabled, non-admin users can no longer log in to the web UI with a local password. Local **administrators** still can, so that a broken SSO setup does not lock everyone out.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ALLOW_LOCAL_ADMIN_LOGIN` | `false` | Allow the admin account to use local credentials when SSO is active |
+| `SSO_DISABLE_ADMIN_BREAK_GLASS` | `false` | Set to `true` to refuse local password logins to the web UI for administrators too while an SSO provider is enabled |
 
-This should be left disabled in normal operation. Enable it only when recovering from an SSO outage or misconfiguration. To hard-disable the break-glass path entirely (even when `ALLOW_LOCAL_ADMIN_LOGIN` is set), set `SSO_DISABLE_ADMIN_BREAK_GLASS=true`.
+Local administrator passwords therefore stay a way in after you turn on SSO. Give those accounts strong passwords in any case. Set `SSO_DISABLE_ADMIN_BREAK_GLASS=true` if administrators must log in to the web UI through SSO. With that set, you need to restart the server without it to recover from an SSO outage.
+
+`ALLOW_LOCAL_ADMIN_LOGIN` has no effect on this: administrators can log in locally whether it is set or not.

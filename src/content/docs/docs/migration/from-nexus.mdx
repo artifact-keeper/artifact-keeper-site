@@ -10,24 +10,32 @@ This guide walks through migrating repositories and artifacts from Sonatype Nexu
 The migration API connects to your Nexus instance over its REST API (`/service/rest/v1/`), enumerates repositories and components, then downloads and re-ingests each artifact into Artifact Keeper. Checksums are verified during transfer.
 
 What gets migrated:
-- All hosted repository artifacts (files, checksums, sizes)
-- Repository names and structure
-- Format metadata (Maven coordinates, npm scopes, Docker tags, etc.)
+- Hosted repositories and their artifacts
+- Proxy repositories, as [Remote repositories](/docs/advanced/remote-virtual) with the upstream URL and the artifacts Nexus has cached
+- Group repositories, as Virtual repositories. Members that are not in Artifact Keeper are left out
+
+To migrate only some of them, list them in `include_repos`.
+
+The API creates Maven, npm, Docker, PyPI, Helm, NuGet, Cargo, Go, Generic, RubyGems, CRAN, RPM and Debian repositories, and from 1.13.0 Helm OCI. Other formats are limited:
+
+- **Conan and Conda:** the files are copied, but the package index is not built, so clients find nothing. Upload the packages again with the native client.
+- **Any other format:** the repository is skipped and counted as failed.
 
 What does not migrate automatically:
 - Nexus user accounts and roles (Nexus uses a different permission model)
-- Proxy/group repository configurations (set these up as [Remote & Virtual Repos](/docs/advanced/remote-virtual) instead)
+- Other repository settings, such as proxy credentials. New repositories are private
 - Cleanup policies and scheduled tasks
 
 ## Prerequisites
 
 1. **Nexus Access**:
    - Admin or user credentials with read access to target repositories
-   - Network connectivity from Artifact Keeper to Nexus (port 8081 by default)
+   - For proxy and group repositories, a user that can read `/service/rest/v1/repositorySettings`. Without it, proxies fail and groups arrive without members
+   - Network connectivity from Artifact Keeper to Nexus (port 8081 by default). An address on a private network is refused by default. Add it to `AK_SSRF_ALLOW_PRIVATE_CIDRS` in the backend environment, for example `AK_SSRF_ALLOW_PRIVATE_CIDRS=10.0.0.0/8`, and restart the backend. On Kubernetes, the chart's default network policy also blocks ports other than 443; see [Production Deployment](/docs/deployment/helm/#production-deployment). Docker Compose does not pass `AK_SSRF_ALLOW_PRIVATE_CIDRS` or `MIGRATION_ENCRYPTION_KEY` on from `.env`, so set them in an override file
    - Nexus REST API enabled (enabled by default on Nexus 3.x)
 
 2. **Artifact Keeper Setup**:
-   - Running instance (see [Installation](/docs/getting-started/installation))
+   - Running instance (see [Installation](/docs/getting-started/installation)) and an administrator's token: every migration endpoint is admin-only
    - Sufficient storage for migrated artifacts
    - `MIGRATION_ENCRYPTION_KEY` environment variable set (used to encrypt stored credentials)
 
@@ -55,6 +63,8 @@ curl -X POST https://registry.example.com/api/v1/migrations/connections \
   }'
 ```
 
+`basic_auth` is the only type that works with Nexus. For a Nexus user token, use its name code as `username` and its pass code as `password`.
+
 The `url` should be the base URL of your Nexus instance (without `/repository/` or `/service/`). The API appends the correct paths internally.
 
 ### Step 2: Test the Connection
@@ -65,14 +75,17 @@ curl -X POST https://registry.example.com/api/v1/migrations/connections/$CONNECT
   -H "Authorization: Bearer $TOKEN"
 ```
 
-A successful test returns the Nexus edition and version:
+A successful test returns the Nexus version in `artifactory_version` and the edition, if Nexus reports it, in `license_type`:
 ```json
 {
-  "status": "connected",
-  "version": "3.70.1",
-  "edition": "OSS"
+  "success": true,
+  "message": "Connection successful",
+  "artifactory_version": "3.70.1",
+  "license_type": "OSS"
 }
 ```
+
+A failed test also answers `200`, with `"success": false` and the reason in `message`.
 
 ### Step 3: List Available Repositories
 
@@ -83,16 +96,17 @@ curl https://registry.example.com/api/v1/migrations/connections/$CONNECTION_ID/r
 
 This returns all repositories from Nexus with their format and type:
 ```json
-[
-  { "name": "maven-releases", "format": "maven2", "type": "hosted" },
-  { "name": "maven-snapshots", "format": "maven2", "type": "hosted" },
-  { "name": "npm-hosted", "format": "npm", "type": "hosted" },
-  { "name": "docker-hosted", "format": "docker", "type": "hosted" },
-  { "name": "maven-central", "format": "maven2", "type": "proxy" }
-]
+{
+  "items": [
+    { "key": "maven-releases", "type": "hosted", "package_type": "maven2", "url": "https://nexus.corp.example.com/repository/maven-releases", "description": null },
+    { "key": "npm-hosted", "type": "hosted", "package_type": "npm", "url": "https://nexus.corp.example.com/repository/npm-hosted", "description": null },
+    { "key": "maven-central", "type": "proxy", "package_type": "maven2", "url": "https://nexus.corp.example.com/repository/maven-central", "description": null }
+  ],
+  "pagination": null
+}
 ```
 
-Only `hosted` repositories contain artifacts to migrate. Proxy repositories are caches of remote registries, and group repositories are virtual aggregations. You typically only need to migrate hosted repos.
+Proxy repositories are caches of remote registries, and group repositories are virtual aggregations. You typically only need to migrate the artifacts of hosted repositories.
 
 ### Step 4: Run a Pre-Migration Assessment
 
@@ -119,12 +133,16 @@ curl -X POST https://registry.example.com/api/v1/migrations \
 curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/assess \
   -H "Authorization: Bearer $TOKEN"
 
-# Check assessment results
+# Check assessment results. Wait until "status" is "ready"
 curl https://registry.example.com/api/v1/migrations/$JOB_ID/assessment \
   -H "Authorization: Bearer $TOKEN"
 ```
 
+The assessment covers every repository in Nexus, not only `include_repos`. It shows each repository's artifact count and `compatibility` (`full`, `partial` or `unsupported`). Sizes are always reported as `0`. When an `artifact_count_exact` is `false`, the count is a minimum.
+
 ### Step 5: Start the Migration
+
+Start a job that is `pending`, or `ready` after an assessment:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/start \
@@ -160,7 +178,7 @@ Status response:
 ### Step 7: Review Results
 
 ```bash
-# Final report
+# Final report, available once the job has ended
 curl https://registry.example.com/api/v1/migrations/$JOB_ID/report \
   -H "Authorization: Bearer $TOKEN"
 
@@ -187,19 +205,35 @@ curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/cancel \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-If a migration is interrupted (network failure, server restart), restarting it with `/start` picks up where it left off. Already-migrated artifacts are skipped.
+### Continue an Interrupted Migration
+
+`/start` accepts only a job that has not run yet (`pending` or `ready`). To continue an interrupted job, use `/resume`, which accepts only a `paused` job:
+
+```bash
+curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/resume \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+A resumed job lists the source again and skips the artifacts it already migrated.
+
+- **After a backend restart or crash:** from 1.12.3, a clean shutdown pauses the job. After a crash, the job is paused with the error `worker lost` once the lost worker's claim expires, which takes about five minutes. On earlier versions the job can stay `running` with nothing working on it: call `/pause`, then `/resume`.
+- **After a job ends as `failed`, `completed_with_errors` or `cancelled`:** it cannot be resumed. Create a new job with the same config and `conflict_resolution` set to `skip`. Artifacts that already exist with a matching checksum are skipped.
 
 ## Configuration Options
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `include_repos` | all hosted | List of repository names to migrate |
-| `conflict_resolution` | `skip` | What to do when an artifact already exists: `skip`, `overwrite`, or `fail` |
-| `concurrent_transfers` | 4 | Number of parallel artifact downloads |
-| `throttle_delay_ms` | 100 | Delay between requests to avoid overloading Nexus |
-| `verify_checksums` | true | Verify SHA256/SHA1/MD5 after transfer |
+| `include_repos` | all repositories | List of repository names to migrate. Without it, proxy and group repositories are included too |
+| `conflict_resolution` | `skip` | What to do when an artifact already exists: `skip` or `overwrite`. See below |
+| `concurrent_transfers` | 4 | Accepted but has no effect: a job migrates one artifact at a time |
+| `throttle_delay_ms` | 100 | Pause between artifacts, in milliseconds |
+| `verify_checksums` | true | Verify SHA-256 and SHA-1 after transfer, when Nexus reports them |
+| `date_from` | none | Migrate only artifacts modified after this time (exclusive). See [Migrate a Date Window](#migrate-a-date-window) |
+| `date_to` | none | Migrate only artifacts modified before this time (exclusive) |
 
-For large Nexus instances, you may want to increase `concurrent_transfers` and decrease `throttle_delay_ms`, but be mindful of Nexus server load.
+`skip` leaves an existing artifact alone when its checksum matches the source, or when the source reports no checksum. When the checksum differs, `skip` replaces the existing artifact with the source copy. `overwrite` always replaces it. The API also accepts `rename`, but it behaves like `overwrite` and does not keep both copies. Any other value, including `fail`, is treated as `skip` without an error.
+
+For large Nexus instances, you may want to decrease `throttle_delay_ms`, but be mindful of Nexus server load.
 
 ### Renaming Repositories During Import
 
@@ -223,6 +257,45 @@ curl -X POST https://registry.example.com/api/v1/migrations \
 
 Target keys are validated the same way as a hand-created repository key, and two source repositories may not map onto the same target.
 
+### Migrate a Date Window
+
+To migrate only what changed in a period, set `date_from`, `date_to` or both in the job's `config`. Both are RFC 3339 timestamps. Nexus sources need Artifact Keeper 1.12.3 or later: earlier versions ignore both dates and migrate the whole repository.
+
+```bash
+curl -X POST https://registry.example.com/api/v1/migrations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source_connection_id": "'$CONNECTION_ID'",
+    "job_type": "incremental",
+    "config": {
+      "include_repos": ["maven-releases"],
+      "conflict_resolution": "skip",
+      "date_from": "2026-11-01T00:00:00Z",
+      "date_to": "2026-11-08T00:00:00Z"
+    }
+  }'
+```
+
+The dates set the window. `"job_type": "incremental"` without them migrates everything.
+
+**Both bounds are exclusive.** An artifact is migrated when its last-modified time in Nexus is after `date_from` and before `date_to`. An artifact modified exactly at a bound is left out, so if one run's `date_to` is the next run's `date_from`, both runs miss it. Overlap consecutive runs instead:
+
+| Run | `date_from` | `date_to` |
+|-----|-------------|-----------|
+| 1 | `2026-11-01T00:00:00Z` | `2026-11-08T00:00:00Z` |
+| 2 | `2026-11-07T23:00:00Z` | `2026-11-15T00:00:00Z` |
+
+Start each run after its `date_to` has passed. Before you move on to the next window, check the backend log for `Failed to process repository`: the job can still end as `completed` when a repository could not be listed.
+
+With `conflict_resolution` set to `skip` (the default), an artifact in the overlap that already exists with a matching checksum is counted as skipped and not downloaded again. If the checksum differs, the existing artifact is replaced with the source copy.
+
+An artifact for which Nexus reports no last-modified time is always included.
+
+Nexus cannot filter its listing by date, so Artifact Keeper still reads every listing page of the repository and drops the rows outside the window. A narrow window over a large repository can run for a while before it finds anything to migrate.
+
+From 1.13.0, one listing call reads at most 50 Nexus pages before the job checks for a pause or cancel. To change that number, set `MIGRATION_NEXUS_LIST_PAGE_BUDGET` in the backend environment. A lower value makes pause and cancel take effect sooner. `0` or an invalid value keeps the default of 50.
+
 ## Nexus Repository Types
 
 Artifact Keeper maps Nexus repository types as follows:
@@ -235,10 +308,10 @@ Artifact Keeper maps Nexus repository types as follows:
 
 ## Permission Mapping
 
-| Nexus Role | Artifact Keeper Role |
-|------------|----------------------|
+| Nexus Role | Artifact Keeper Permission |
+|------------|----------------------------|
 | nx-admin | Admin |
-| nx-deploy | Write |
+| nx-deploy | Read and write |
 | nx-readonly | Read |
 
 User accounts and roles are not migrated automatically. After migration, recreate your access control using Artifact Keeper's [RBAC system](/docs/advanced/auth).
@@ -280,17 +353,17 @@ docker pull nexus.corp.example.com:8082/myimage:latest
 
 # Tag for Artifact Keeper
 docker tag nexus.corp.example.com:8082/myimage:latest \
-  artifacts.example.com/docker/docker-hosted/myimage:latest
+  artifacts.example.com/docker-hosted/myimage:latest
 
 # Push to Artifact Keeper
-docker push artifacts.example.com/docker/docker-hosted/myimage:latest
+docker push artifacts.example.com/docker-hosted/myimage:latest
 ```
 
 ## Nexus-Specific Notes
 
-**Continuation token pagination**: Nexus uses continuation tokens instead of offset/limit for listing components. The migration API handles this transparently, fetching all pages before starting transfers.
+**Continuation token pagination**: Nexus uses continuation tokens instead of offset/limit for listing components. The migration API handles this transparently. It transfers artifacts as it pages through the listing, so `total_items` keeps growing until the listing ends.
 
-**Properties**: Nexus does not expose artifact properties through the same API pattern as Artifactory. Custom properties set on artifacts in Nexus are not migrated. If you rely on Nexus properties, you will need to re-apply them manually or via the Artifact Keeper metadata API after migration.
+**Properties**: Custom attributes set on artifacts in Nexus are not migrated.
 
 **Nexus 2.x**: The REST API used by the migration client (`/service/rest/v1/`) was introduced in Nexus 3. If you are running Nexus 2.x, use the manual migration method or upgrade Nexus first.
 
@@ -300,9 +373,8 @@ docker push artifacts.example.com/docker/docker-hosted/myimage:latest
 
 - [ ] Verify artifact counts match between Nexus and Artifact Keeper
 - [ ] Test downloading key artifacts from migrated repositories
-- [ ] Set up remote repositories in Artifact Keeper for any Nexus proxy repos you were using
-- [ ] Configure virtual repositories to group related repos if needed
-- [ ] Recreate user accounts and permissions in Artifact Keeper's RBAC system
+- [ ] Check migrated Remote and Virtual repositories, or create them for the proxies and groups you left out
+- [ ] Recreate user accounts and permissions in Artifact Keeper's RBAC system. Migrated repositories are private, so clients need credentials
 - [ ] Update CI/CD pipeline configurations with new repository URLs
 - [ ] Update developer documentation and `settings.xml` / `.npmrc` / etc.
 - [ ] Configure monitoring and backup for the new instance
@@ -320,10 +392,10 @@ Confirm the username and password are correct. Nexus admin credentials work, but
 If no repositories are returned, the credentials may lack the `nx-repository-view-*-*-browse` privilege. Grant broader read access or use the admin account.
 
 **Slow transfers**:
-Nexus throttles API responses under heavy load. Reduce `concurrent_transfers` if you see timeouts, or increase `throttle_delay_ms` to be gentler on the Nexus server.
+Nexus throttles API responses under heavy load. If you see timeouts, increase `throttle_delay_ms` to be gentler on the Nexus server.
 
 **Checksum mismatch**:
-Re-check the artifact on the Nexus side. If the source artifact is corrupted, skip it with `conflict_resolution: "skip"` or disable checksum verification:
+The artifact is marked as failed and the job continues. Re-check the artifact on the Nexus side. To accept files whose checksum does not match, create a job with checksum verification disabled:
 ```json
 { "config": { "verify_checksums": false } }
 ```

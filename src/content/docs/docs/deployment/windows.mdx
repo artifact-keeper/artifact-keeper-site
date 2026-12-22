@@ -11,7 +11,7 @@ This page describes 1.2.x and later. The search backend changed from Meilisearch
 Windows support is currently in **beta**. The core functionality works, but you may encounter rough edges. If you run into issues, please report them on [GitHub](https://github.com/artifact-keeper/artifact-keeper/issues).
 :::
 
-Deploy Artifact Keeper on Windows Server 2019, 2022, or 2025 as a native Windows Service. This guide covers MSI-based installation, manual setup, PostgreSQL configuration, and production hardening.
+Deploy Artifact Keeper on Windows Server 2019, 2022, or 2025 as a native Windows Service. This guide covers installation, PostgreSQL configuration, and production hardening.
 
 ## System Requirements
 
@@ -32,20 +32,17 @@ For automated deployments, use a silent install:
 
 ```powershell
 .\postgresql-16-windows-x64.exe --mode unattended `
-  --superpassword "YourSuperPassword" `
+  --superpassword "<superuser-password>" `
   --serverport 5432 `
   --prefix "C:\Program Files\PostgreSQL\16"
 ```
 
-Create the database and user:
+Create the database and user. Choose a password for the `registry` user and put it in place of `<db-password>` here and in the later steps. Use letters and digits only, because it becomes part of a URL:
 
 ```powershell
-& "C:\Program Files\PostgreSQL\16\bin\psql.exe" -U postgres -c @"
-CREATE DATABASE artifact_registry;
-CREATE USER registry WITH PASSWORD 'changeme';
-GRANT ALL PRIVILEGES ON DATABASE artifact_registry TO registry;
-ALTER DATABASE artifact_registry OWNER TO registry;
-"@
+& "C:\Program Files\PostgreSQL\16\bin\psql.exe" -U postgres `
+  -c "CREATE USER registry WITH PASSWORD '<db-password>';" `
+  -c "CREATE DATABASE artifact_registry OWNER registry;"
 ```
 
 Verify that PostgreSQL is running:
@@ -54,43 +51,35 @@ Verify that PostgreSQL is running:
 Get-Service postgresql*
 ```
 
-## Install with MSI
+## Install Artifact Keeper
 
-The MSI installer is the recommended path for most deployments.
+There is no MSI installer. Install the backend from the release zip as described here.
 
-### 1. Download
+:::caution[Do not use setup.ps1]
+The [artifact-keeper-windows](https://github.com/artifact-keeper/artifact-keeper-windows/releases) releases contain two PowerShell scripts, `setup.ps1` and `check.ps1`. The `setup.ps1` published for 1.13.3 does not work: it has a syntax error, it downloads a backend file that the releases do not contain, and it installs Meilisearch, which the backend no longer uses. `check.ps1` only reports on an installation made by `setup.ps1`, by default in `C:\ArtifactKeeper`.
+:::
 
-Download `ArtifactKeeper-x64.msi` from the [GitHub Releases](https://github.com/artifact-keeper/artifact-keeper/releases) page.
-
-### 2. Run the Installer
-
-The installer performs the following steps:
-
-- Installs the binary to `C:\Program Files\ArtifactKeeper\`
-- Registers the `ArtifactKeeper` Windows Service
-- Creates data directories under `C:\ProgramData\ArtifactKeeper\`
-- Prompts for database connection settings and bind address
-
-### 3. Silent Install
-
-For enterprise deployment or automation, use `msiexec` with properties:
-
-```powershell
-msiexec /i ArtifactKeeper-1.2.0-x64.msi /qn `
-  DB_HOST=localhost DB_PORT=5432 `
-  DB_NAME=artifact_registry DB_USER=registry `
-  DB_PASSWORD=changeme BIND_ADDRESS=0.0.0.0:8080
-```
-
-Skip ahead to [First-Boot Setup](#first-boot-setup) after installation completes.
-
-## Manual Installation
-
-If you prefer not to use the MSI, you can set up Artifact Keeper manually.
+Run these commands in PowerShell as Administrator.
 
 ### 1. Download the Binary
 
-Download the standalone `artifact-keeper.exe` from [GitHub Releases](https://github.com/artifact-keeper/artifact-keeper/releases).
+Download `artifact-keeper-windows-amd64.zip` from [GitHub Releases](https://github.com/artifact-keeper/artifact-keeper/releases) and check its SHA-256 checksum:
+
+```powershell
+$Version = "1.13.3"
+$Zip = "artifact-keeper-windows-amd64.zip"
+$Base = "https://github.com/artifact-keeper/artifact-keeper/releases/download/v$Version"
+
+Invoke-WebRequest -UseBasicParsing "$Base/$Zip" -OutFile $Zip
+Invoke-WebRequest -UseBasicParsing "$Base/$Zip.sha256" -OutFile "$Zip.sha256"
+
+$Expected = (Get-Content "$Zip.sha256").Split(" ")[0]
+if ((Get-FileHash $Zip -Algorithm SHA256).Hash -ne $Expected) { throw "Checksum mismatch" }
+
+Expand-Archive $Zip -DestinationPath . -Force
+```
+
+The zip contains one file, `artifact-keeper-windows-amd64.exe`. It is the backend only and does not include the web UI.
 
 ### 2. Create Directories
 
@@ -102,25 +91,37 @@ New-Item -ItemType Directory -Force -Path "C:\ProgramData\ArtifactKeeper\logs"
 New-Item -ItemType Directory -Force -Path "C:\ProgramData\ArtifactKeeper\config"
 ```
 
-Copy `artifact-keeper.exe` into `C:\Program Files\ArtifactKeeper\`.
+Copy the binary into place as `artifact-keeper.exe`:
+
+```powershell
+Copy-Item .\artifact-keeper-windows-amd64.exe "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
+```
 
 ### 3. Create Configuration
 
 Create `C:\ProgramData\ArtifactKeeper\config\.env` with the following:
 
 ```ini
-DATABASE_URL=postgresql://registry:changeme@localhost:5432/artifact_registry
-JWT_SECRET=generate-a-strong-random-secret-at-least-32-bytes
-STORAGE_PATH=C:\ProgramData\ArtifactKeeper\artifacts
+DATABASE_URL=postgresql://registry:<db-password>@localhost:5432/artifact_registry
+JWT_SECRET=change-me
+STORAGE_PATH='C:\ProgramData\ArtifactKeeper\artifacts'
 BIND_ADDRESS=0.0.0.0:8080
 RUST_LOG=info
 ```
 
-Generate a strong JWT secret in PowerShell:
+Keep the single quotes around Windows paths. An unquoted backslash is an escape character in this file: the backend stops reading at that line, without an error, and ignores every setting after it.
+
+The backend does not start with `change-me`. Generate a strong JWT secret in PowerShell and put it there:
 
 ```powershell
-[Convert]::ToBase64String((1..64 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]])
+$Bytes = New-Object byte[] 48
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($Bytes)
+[Convert]::ToBase64String($Bytes)
 ```
+
+:::caution[Did you copy an example secret?]
+Earlier versions of this page showed an example `JWT_SECRET` that the backend accepts. If yours is readable text copied from here, replace it: anyone who knows the secret can sign in as any user. Generate a new one with the commands above, but read [Changing `JWT_SECRET`](/docs/getting-started/configuration/#changing-jwt_secret) before you restart the backend. The change makes repository signing keys unreadable, and stored credentials too unless you follow the steps there. Afterwards, check for users and API tokens you do not recognize.
+:::
 
 ### 4. Register the Windows Service
 
@@ -142,7 +143,7 @@ New-Service -Name "ArtifactKeeper" `
 sc.exe failure ArtifactKeeper reset= 86400 actions= restart/10000/restart/10000/restart/10000
 ```
 
-Alternatively, the binary can register itself as a service:
+Alternatively, the binary can register itself as an automatic-start service. This replaces only the `New-Service` command above: you still need to set `AK_ENV_FILE` and the failure actions.
 
 ```powershell
 & "C:\Program Files\ArtifactKeeper\artifact-keeper.exe" --install
@@ -159,10 +160,24 @@ Start-Service ArtifactKeeper
 On first start, the server generates a random admin password and writes it to the storage directory:
 
 ```powershell
-Get-Content "C:\ProgramData\ArtifactKeeper\artifacts\admin.password"
+$Password = [System.IO.File]::ReadAllLines("C:\ProgramData\ArtifactKeeper\artifacts\admin.password")[0]
 ```
 
-The API is locked until you change the admin password. Open `http://localhost:8080` in a browser, log in with username `admin` and the generated password, then set a new password.
+The API is locked until you change the admin password. Log in as `admin` and set a new one:
+
+```powershell
+$NewPassword = Read-Host "New admin password"
+```
+
+```powershell
+$Api = "http://localhost:8080/api/v1"
+$Login = Invoke-RestMethod -Method Post "$Api/auth/login" -ContentType "application/json" `
+  -Body (@{ username = "admin"; password = $Password } | ConvertTo-Json)
+
+Invoke-RestMethod -Method Post "$Api/users/me/password" -ContentType "application/json" `
+  -Headers @{ Authorization = "Bearer $($Login.access_token)" } `
+  -Body (@{ current_password = $Password; new_password = $NewPassword } | ConvertTo-Json)
+```
 
 Verify the service is healthy:
 
@@ -189,7 +204,14 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
 
 1. Download OpenSearch for Windows from [opensearch.org/downloads](https://opensearch.org/downloads.html). Version 2.19.x is recommended.
 
-2. Extract the archive and run the installer, or use the zip distribution and start it as a Windows Service using [NSSM](https://nssm.cc/):
+2. Extract the archive to `C:\Program Files\OpenSearch`. Set the admin password and run the setup script once. It configures security and starts OpenSearch in the window; press Ctrl+C to stop it when it is up:
+
+   ```powershell
+   $env:OPENSEARCH_INITIAL_ADMIN_PASSWORD = "your-admin-password"
+   & "C:\Program Files\OpenSearch\opensearch-windows-install.bat"
+   ```
+
+3. Start it as a Windows Service using [NSSM](https://nssm.cc/):
 
    ```powershell
    nssm install OpenSearch "C:\Program Files\OpenSearch\bin\opensearch.bat"
@@ -197,7 +219,7 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
    nssm start OpenSearch
    ```
 
-3. Set the admin password on first start using the `opensearch-reset-password` tool, then add the following to your Artifact Keeper `.env` file:
+4. Add the following to your Artifact Keeper `.env` file:
 
    ```ini
    OPENSEARCH_URL=https://localhost:9200
@@ -208,7 +230,7 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
 
    Remove `OPENSEARCH_ALLOW_INVALID_CERTS=true` once you install a trusted TLS certificate for the OpenSearch node.
 
-4. Restart the Artifact Keeper service:
+5. Restart the Artifact Keeper service:
 
    ```powershell
    Restart-Service ArtifactKeeper
@@ -216,52 +238,40 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
 
 ## Upgrading
 
-### MSI Upgrade
-
-Download the new MSI and run the installer. Configuration and data directories are preserved. The service restarts automatically after the upgrade.
-
-### Manual Upgrade
-
 1. Back up the database:
 
    ```powershell
    & "C:\Program Files\PostgreSQL\16\bin\pg_dump.exe" `
-     -U registry artifact_registry > backup.sql
+     -U registry -f backup.sql artifact_registry
    ```
 
-2. Stop the service, replace the binary, and start the service:
+   Use `-f`, not `>`: in Windows PowerShell, `>` writes UTF-16, which `psql` cannot restore. Keep a copy of the current `artifact-keeper.exe` too.
+
+2. [Download and check the new zip](#1-download-the-binary), then stop the service, replace the binary, and start the service:
 
    ```powershell
    Stop-Service ArtifactKeeper
-   Copy-Item .\artifact-keeper.exe "C:\Program Files\ArtifactKeeper\artifact-keeper.exe" -Force
+   Copy-Item .\artifact-keeper-windows-amd64.exe "C:\Program Files\ArtifactKeeper\artifact-keeper.exe" -Force
    Start-Service ArtifactKeeper
    ```
 
-Database migrations run automatically on startup. Check the Event Viewer for any migration errors after upgrading.
+Database migrations run automatically on startup. If the service does not stay running after an upgrade, see [Upgrade Fails](/docs/deployment/windows-troubleshooting#upgrade-fails).
 
 ## Uninstalling
 
-### MSI Uninstall
-
-Remove Artifact Keeper through **Add/Remove Programs** (Settings > Apps), or run:
-
-```powershell
-& "C:\Program Files\ArtifactKeeper\artifact-keeper.exe" --uninstall
-```
-
-### Manual Uninstall
-
 ```powershell
 Stop-Service ArtifactKeeper
-sc.exe delete ArtifactKeeper
+& "C:\Program Files\ArtifactKeeper\artifact-keeper.exe" --uninstall
 Remove-Item "C:\Program Files\ArtifactKeeper" -Recurse -Force
+[System.Environment]::SetEnvironmentVariable("AK_ENV_FILE", $null, "Machine")
 ```
 
-In both cases, the data directory at `C:\ProgramData\ArtifactKeeper\` is preserved. Remove it manually if you no longer need the stored artifacts. The PostgreSQL database is also left intact; drop it manually if desired.
+The data directory at `C:\ProgramData\ArtifactKeeper\` is preserved. Remove it manually if you no longer need the stored artifacts. The PostgreSQL database is also left intact; drop it manually if desired.
 
 ## Production Checklist
 
-- [ ] Set a strong `JWT_SECRET` (64+ characters)
+- [ ] Set a random `JWT_SECRET` (at least 32 characters)
+- [ ] Set `ENVIRONMENT=production`
 - [ ] Admin password changed from the generated default
 - [ ] TLS configured via reverse proxy (IIS, Caddy, or another proxy)
 - [ ] Firewall rules restrict access to required ports only

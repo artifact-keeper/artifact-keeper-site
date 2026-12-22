@@ -7,15 +7,15 @@ description: "Health check endpoints for Kubernetes probes, Docker healthchecks,
 This page describes 1.2.x and later. The search backend changed from Meilisearch to OpenSearch. See the [migration guide](/docs/deployment/migration-meili-to-opensearch/) for env var changes, port changes, and rollout steps.
 :::
 
-Artifact Keeper exposes multiple health check endpoints, each designed for a specific use case. Lightweight probes keep Kubernetes from restarting pods unnecessarily, while the full health dashboard gives operators visibility into every dependent service.
+Artifact Keeper exposes multiple health check endpoints, each designed for a specific use case. Lightweight probes keep Kubernetes from restarting pods unnecessarily, while the full health dashboard shows operators the state of the main dependencies.
 
 ## Endpoints Reference
 
 | Endpoint | Purpose | Checks performed | Recommended use |
 |----------|---------|------------------|-----------------|
 | `/livez` | Liveness probe | None (if Axum routes the request, the process is alive) | Kubernetes `livenessProbe` |
-| `/readyz` | Readiness probe | Database connectivity, migrations, setup completion | Kubernetes `readinessProbe` and `startupProbe` |
-| `/health` | Full health dashboard | Database, Trivy, OpenSearch, OpenSCAP, Dependency-Track, storage backend, DB pool stats | Monitoring dashboards, alerting |
+| `/readyz` | Readiness probe | Database connectivity and migrations. Reports setup and other dependencies without failing on them | Kubernetes `readinessProbe` and `startupProbe` |
+| `/health` | Full health dashboard | Database, storage backend, and Trivy, OpenSearch and LDAP when configured | Monitoring dashboards, alerting |
 | `/healthz` | Alias for `/health` | Same as `/health` | Monitoring dashboards |
 | `/ready` | Legacy alias for `/readyz` | Same as `/readyz` | Backward compatibility |
 
@@ -35,50 +35,56 @@ This endpoint always succeeds as long as the process is running. Use it as the K
 
 ### `/readyz` -- Readiness Probe
 
-Verifies that the server is ready to accept traffic by checking three things:
+Verifies that the server is ready to accept traffic by checking two things:
 
-1. **Database connectivity** -- executes `SELECT 1` against PostgreSQL
-2. **Migrations** -- queries the `_sqlx_migrations` table to confirm all migrations have been applied
-3. **Setup completion** -- confirms the admin password has been set (first-time setup is complete)
+1. **Database connectivity** -- runs a query against PostgreSQL
+2. **Migrations** -- confirms that the `_sqlx_migrations` table holds a successful migration. It does not detect a pending or failed one
 
-Returns `200 OK` when all checks pass, or `503 Service Unavailable` when any check fails.
+Returns `200 OK` when both pass, or `503 Service Unavailable` with the reason in `failing`.
+
+The response also reports, without failing on them:
+
+- **`setup_complete`** -- `incomplete` until the generated admin password is changed
+- **`dependencies`** -- the state of OpenSearch, storage, the scanner and LDAP. From 1.12, unhealthy ones are listed in `degraded`
+
+Set `READYZ_REQUIRE_SEARCH=true` in the backend environment to make `/readyz` return `503` while OpenSearch is unhealthy or not configured. The project's Docker Compose file does not pass it on from `.env`, so set it in an override file.
+
+Since 1.13.0, from the moment the backend receives a stop signal (SIGTERM, Ctrl+C or a Windows service stop), `/readyz` answers `503` at once without probing anything: `status` is `not_ready`, `failing` is `["shutting_down"]`, and the database and migration checks read `not_checked`. `/livez` and `/health` are not affected, so nothing restarts the process while it drains. Set `SHUTDOWN_DRAIN_SECS` (see [Environment Variables](/docs/reference/environment/#core-settings)) to keep serving for a few seconds after the signal, so the load balancer stops sending traffic before the listeners close.
 
 ```json
 {
-  "status": "ok",
+  "status": "ready",
   "checks": {
-    "database": {
-      "status": "healthy",
-      "message": null
-    },
-    "migrations": {
-      "status": "healthy",
-      "message": null
-    },
-    "setup_complete": {
-      "status": "healthy",
-      "message": null
-    }
+    "database": { "status": "healthy" },
+    "migrations": { "status": "healthy" },
+    "setup_complete": { "status": "complete" }
+  },
+  "dependencies": {
+    "opensearch": { "status": "healthy", "required": false },
+    "storage": { "status": "healthy", "required": false },
+    "scanner": { "status": "healthy", "required": false },
+    "ldap": { "status": "not_configured", "required": false }
   }
 }
 ```
 
 ### `/health` -- Full Health Dashboard
 
-Performs a comprehensive check of every dependent service and includes database connection pool statistics. Checks:
+Checks the main dependencies:
 
 - **Database** -- connection and query execution
-- **Trivy** -- vulnerability scanner reachability
-- **OpenSearch** -- search engine reachability (`/_cluster/health`)
-- **OpenSCAP** -- compliance scanner reachability
-- **Dependency-Track** -- SBOM analysis platform reachability
-- **Storage backend** -- active read/write probe (see [Storage Health Check Details](#storage-health-check-details))
-- **DB pool** -- connection pool utilization statistics
+- **Storage backend** -- active probe (see [Storage Health Check Details](#storage-health-check-details))
+- **OpenSearch** -- cluster status, if the backend connected to it at startup. `green` and `yellow` are healthy
+- **Trivy** (`security_scanner`) -- reachability, if `TRIVY_URL` is set
+- **LDAP** -- if `LDAP_URL` is set
+- **DB pool** -- connection pool statistics, with `EXPOSE_DETAILED_HEALTH=true`
 
-Returns `200 OK` when all services are healthy, or `503 Service Unavailable` when any service is degraded.
+OpenSCAP and Dependency-Track are not checked.
+
+Returns `503 Service Unavailable` when the database, storage or OpenSearch is unhealthy, or, from 1.12, when a configured storage backend was skipped at startup. An unreachable Trivy or LDAP server shows in `checks` but does not change `status` or the HTTP code, so alert on those entries separately. If OpenSearch cannot be reached when the backend starts, `/health` leaves it out and can still answer `200`; `/readyz` reports it under `dependencies`.
 
 :::caution
-Do not use `/health` as a Kubernetes liveness probe. If an external service like Trivy or OpenSearch goes down, the `/health` endpoint returns 503, which would cause Kubernetes to restart your backend pods, even though the backend itself is functioning correctly. This creates cascading failures. Use `/livez` for liveness instead.
+Do not use `/health` as a Kubernetes liveness probe. If an external service like OpenSearch goes down, the `/health` endpoint returns 503, which would cause Kubernetes to restart your backend pods, even though the backend itself is functioning correctly. This creates cascading failures. Use `/livez` for liveness instead.
 :::
 
 ### Detailed output is off by default (`EXPOSE_DETAILED_HEALTH`)
@@ -89,7 +95,7 @@ Since v1.4.0, the operator-only detail in the `/health` response is **suppressed
 - the prerelease / `dirty` build flag
 - `db_pool` — live connection-pool internals (`active`/`idle`/`max`/`size`)
 
-To surface these for debugging, set `EXPOSE_DETAILED_HEALTH=true` explicitly. Administrators can still read pool detail from the authenticated `/metrics` and memory-stats endpoints regardless of this flag.
+To surface these for debugging, set `EXPOSE_DETAILED_HEALTH=true` explicitly. Administrators can still read pool detail from the metrics at `/api/v1/admin/metrics` regardless of this flag.
 
 ## Response Examples
 
@@ -113,20 +119,17 @@ curl -s http://localhost:8080/readyz | jq .
 
 ```json
 {
-  "status": "ok",
+  "status": "ready",
   "checks": {
-    "database": {
-      "status": "healthy",
-      "message": null
-    },
-    "migrations": {
-      "status": "healthy",
-      "message": null
-    },
-    "setup_complete": {
-      "status": "healthy",
-      "message": null
-    }
+    "database": { "status": "healthy" },
+    "migrations": { "status": "healthy" },
+    "setup_complete": { "status": "complete" }
+  },
+  "dependencies": {
+    "opensearch": { "status": "healthy", "required": false },
+    "storage": { "status": "healthy", "required": false },
+    "scanner": { "status": "healthy", "required": false },
+    "ldap": { "status": "not_configured", "required": false }
   }
 }
 ```
@@ -140,42 +143,66 @@ curl -s http://localhost:8080/health | jq .
 ```json
 {
   "status": "healthy",
+  "version": "1.13.3",
+  "demo_mode": false,
   "checks": {
     "database": {
-      "status": "healthy",
-      "message": null
-    },
-    "trivy": {
-      "status": "healthy",
-      "message": null
-    },
-    "opensearch": {
-      "status": "healthy",
-      "message": null
-    },
-    "openscap": {
-      "status": "healthy",
-      "message": null
-    },
-    "dependency_track": {
-      "status": "healthy",
-      "message": null
+      "status": "healthy"
     },
     "storage": {
-      "status": "healthy",
-      "message": null
+      "status": "healthy"
+    },
+    "security_scanner": {
+      "status": "healthy"
+    },
+    "opensearch": {
+      "status": "healthy"
     }
   },
   "db_pool": {
-    "active": 2,
-    "idle": 18,
-    "max": 20,
+    "max_connections": 50,
+    "idle_connections": 18,
+    "active_connections": 2,
     "size": 20
   }
 }
 ```
 
-The `db_pool` block (and the `commit`/`dirty` build fields) shown above appear only when `EXPOSE_DETAILED_HEALTH=true`. With the default off, the response is limited to `status`, `version`, and `checks`.
+The `db_pool` block (and the `commit`/`dirty` build fields) shown above appear only when `EXPOSE_DETAILED_HEALTH=true`. With the default off, the response is limited to `status`, `version`, `demo_mode` and `checks` (plus `skipped_storage_backends` when any backend is skipped), and the `crypto` block described below.
+
+### TLS key exchange (`crypto`)
+
+Since 1.13.0, `/health` also reports which TLS key exchange groups each outbound TLS stack offers, and whether they include hybrid post-quantum key exchange. There is one entry per stack:
+
+| Key | Library | Used by |
+|-----|---------|---------|
+| `rustls` | The installed rustls provider (`aws-lc-rs` by default, `ring` with `AK_TLS_PROVIDER=ring`) | Redis, sigstore/TUF |
+| `native_tls` | The linked OpenSSL on Linux (SChannel on Windows, Security.framework on macOS) | Outbound HTTP, object storage, OpenSearch, LDAP, SMTP |
+| `postgres` | `ring` | The PostgreSQL connection |
+
+```json
+"crypto": {
+  "rustls": {
+    "library": "aws-lc-rs",
+    "kx_groups": ["X25519MLKEM768", "X25519", "secp256r1", "secp384r1"],
+    "post_quantum": true,
+    "used_by": ["redis", "sigstore/TUF"]
+  },
+  "native_tls": { "library": "OpenSSL", "kx_groups": ["..."], "post_quantum": true, "used_by": ["outbound HTTP", "object storage", "OpenSearch", "LDAP", "SMTP"] },
+  "postgres": { "library": "ring", "kx_groups": ["..."], "post_quantum": false, "used_by": ["postgres (sqlx)"] }
+}
+```
+
+Each entry has:
+
+- `library`: the TLS library or provider.
+- `kx_groups`: the key exchange groups offered, in preference order. `null` when they could not be determined.
+- `post_quantum`: whether an ML-KEM group (such as X25519MLKEM768) is offered. `null` when the groups could not be determined.
+- `used_by`: the clients that use this stack.
+- `error`: present only when the groups could not be determined. The message is generic unless `EXPOSE_DETAILED_HEALTH=true`, in which case it carries the raw error.
+- `version`: the library's version string (OpenSSL), only with `EXPOSE_DETAILED_HEALTH=true`.
+
+The report is built at startup, off the request path, and is informational: it never changes `status` or the HTTP status code. See [Post-Quantum Cryptography](/docs/security/post-quantum/#check-your-own-deployment) for what the values mean and how to change them.
 
 ## Kubernetes Configuration
 
@@ -215,7 +242,7 @@ containers:
 
 **`livenessProbe` uses `/livez`** -- The liveness probe answers one question: is the process still running and able to handle HTTP requests? By using `/livez`, which has zero external dependencies, you avoid cascading restarts when a downstream service (database, Trivy, OpenSearch) is temporarily unavailable. Kubernetes only restarts the pod if the backend process itself is hung or crashed.
 
-**`readinessProbe` uses `/readyz`** -- The readiness probe controls whether the pod receives traffic. If the database becomes unreachable or migrations are pending after a rolling update, `/readyz` returns 503 and Kubernetes removes the pod from the Service endpoints. Traffic shifts to healthy pods without restarting anything.
+**`readinessProbe` uses `/readyz`** -- The readiness probe controls whether the pod receives traffic. If the database becomes unreachable, `/readyz` returns 503 and Kubernetes removes the pod from the Service endpoints. Traffic shifts to healthy pods without restarting anything.
 
 :::tip
 The startup probe prevents the liveness probe from running during initial boot. Without it, a slow migration could cause Kubernetes to kill the pod before it finishes starting. Always configure a startup probe for Artifact Keeper deployments.
@@ -256,15 +283,14 @@ The `/health` endpoint performs an active probe of the configured storage backen
 
 When `STORAGE_BACKEND=filesystem`, the health check:
 
-1. **Writes** a `.health-probe` file to the configured `STORAGE_PATH`
-2. **Reads** the file back and verifies its contents
-3. **Deletes** the file
+1. **Writes** a small `.health-probe-<id>` file to the configured `STORAGE_PATH`
+2. **Deletes** the file
 
-This validates that the storage path exists, the process has read/write/delete permissions, and the filesystem is responsive. If any step fails, the storage check reports `unhealthy` with a descriptive error message.
+This validates that the storage path exists, the process can write to it, and the filesystem answers within 2 seconds. If any step fails, the storage check reports `unhealthy` with a descriptive error message.
 
-### S3 storage
+### S3, GCS and Azure storage
 
-When `STORAGE_BACKEND=s3`, the health check validates that the required S3 configuration (bucket, region, credentials) is present and correctly specified.
+The health check sends one read request to the store, with a 2 second limit. It proves that the store answers and accepts the credentials for reading, not that uploads work. For 60 seconds after the store refuses an upload for lack of space, the check is also unhealthy.
 
 ## DB Pool Statistics
 
@@ -272,30 +298,26 @@ The `db_pool` field in the `/health` response provides real-time connection pool
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `active` | integer | Connections currently checked out and executing queries |
-| `idle` | integer | Connections sitting in the pool, available for immediate use |
-| `max` | integer | Configured maximum pool size (set via `DB_POOL_SIZE`, default `20`) |
-| `size` | integer | Total connections currently in the pool (`active + idle`) |
+| `active_connections` | integer | Connections currently checked out and executing queries |
+| `idle_connections` | integer | Connections sitting in the pool, available for immediate use |
+| `max_connections` | integer | Configured maximum pool size (set via `DATABASE_MAX_CONNECTIONS`, default `50`) |
+| `size` | integer | Total connections currently in the pool (active + idle) |
 
 These metrics are useful for capacity planning and diagnosing connection exhaustion:
 
-- **`active` approaching `max`** -- The application is under heavy database load. Consider increasing `DB_POOL_SIZE` or optimizing slow queries.
-- **`size` less than `max`** -- The pool has not yet needed to open all allowed connections. This is normal under light load.
-- **`idle` at zero, `active` at `max`** -- All connections are in use. New requests will block waiting for a connection. This typically indicates the pool is undersized for the workload or a query is holding connections too long.
+- **`active_connections` approaching `max_connections`** -- The application is under heavy database load. Consider increasing `DATABASE_MAX_CONNECTIONS` or optimizing slow queries.
+- **`size` less than `max_connections`** -- The pool has not yet needed to open all allowed connections. This is normal under light load.
+- **`idle_connections` at zero, `active_connections` at `max_connections`** -- All connections are in use. New requests will block waiting for a connection. This typically indicates the pool is undersized for the workload or a query is holding connections too long.
 
 ## Troubleshooting
 
-### `/readyz` returning 503 during startup
+### `/readyz` failing during startup
 
-This is expected behavior. The readiness probe returns 503 until:
-
-1. PostgreSQL is reachable
-2. All database migrations have completed
-3. The admin password has been set (first-time setup is finished)
+This is expected at first. The backend opens its port only after the database migrations have run, so until then the connection is refused. If a migration fails, the backend exits: check its logs.
 
 If using Kubernetes, the startup probe handles this gracefully. For Docker Compose, the `start_period` setting in the healthcheck gives the backend time to initialize before Docker considers it unhealthy.
 
-If `/readyz` continues to return 503 after startup:
+If `/readyz` returns 503 after startup:
 
 ```bash
 # Check the response body for which check is failing
@@ -304,7 +326,8 @@ curl -s http://localhost:8080/readyz | jq .
 
 - **`database: unhealthy`** -- Verify `DATABASE_URL` is correct and PostgreSQL is reachable
 - **`migrations: unhealthy`** -- Check backend logs for migration errors
-- **`setup_complete: unhealthy`** -- Complete the first-time setup by setting the admin password, or set the `ADMIN_PASSWORD` environment variable
+
+`setup_complete: incomplete` does not cause a 503. It means that the generated admin password has not been changed yet, and that the API is locked until it is.
 
 ### `/health` showing unhealthy storage
 
@@ -327,23 +350,21 @@ The storage health check performs real I/O operations. Common causes of failure:
 
 ### `/health` showing unhealthy external services
 
-External service checks (Trivy, OpenSearch, OpenSCAP, Dependency-Track) report unhealthy when the service is unreachable or not responding.
+External service checks (Trivy, OpenSearch, LDAP) report `unavailable` or `unhealthy` when the service is unreachable or not responding.
 
 :::tip
-External service failures do not affect `/livez` or `/readyz`. The backend continues to serve artifacts and API requests normally -- only features that depend on the specific service (vulnerability scanning, full-text search, compliance checks) are degraded.
+External service failures do not affect `/livez`, or `/readyz` unless `READYZ_REQUIRE_SEARCH=true`. The backend continues to serve artifacts and API requests normally -- only features that depend on the specific service (vulnerability scanning, full-text search, LDAP sign-in) are degraded.
 :::
 
 To diagnose:
 
-- **Trivy unhealthy** -- Verify `TRIVY_URL` is correct and the Trivy server is running:
+- **Trivy unhealthy** -- Verify `TRIVY_URL` is correct and the Trivy server is running. Docker Compose does not publish its port, so ask from the backend container:
   ```bash
-  curl -s http://localhost:8090/healthz
+  docker compose exec backend curl -s http://trivy:8090/healthz
   ```
 - **OpenSearch unhealthy** -- Verify `OPENSEARCH_URL` and check if the OpenSearch process is running:
   ```bash
-  curl -s -u admin:admin -k https://localhost:9200/_cluster/health
+  curl -s http://localhost:9200/_cluster/health
   ```
-- **OpenSCAP unhealthy** -- Verify the OpenSCAP service is running on port 8091
-- **Dependency-Track unhealthy** -- Verify Dependency-Track is running on port 8092
 
-If you do not use a particular service, it is safe to ignore its unhealthy status in the `/health` response. The service will show as unhealthy if its URL is not configured or the service is not deployed.
+A service that is not configured is left out of `checks`. If you do not run Trivy, remove `TRIVY_URL` from the backend environment.

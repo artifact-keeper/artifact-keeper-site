@@ -3,6 +3,8 @@ title: "Quickstart"
 description: "Get Artifact Keeper running in 5 minutes with Docker Compose"
 ---
 
+import { formats } from '../../../../data/formats';
+
 :::caution[Upgrading from 1.1.x?]
 This page describes 1.2.x and later. The search backend changed from Meilisearch to OpenSearch. See the [migration guide](/docs/deployment/migration-meili-to-opensearch/) for env var changes, port changes, and rollout steps.
 :::
@@ -43,7 +45,7 @@ curl -fsSLo docker/init-dtrack.sh https://raw.githubusercontent.com/artifact-kee
 The backend refuses to start without a strong `JWT_SECRET` and a valid `AK_WEBHOOK_SECRET_KEY` (32 bytes, base64 encoded). Do not rely on the placeholder values in `docker-compose.yml`; generate your own and put them in a `.env` file next to it, which Docker Compose reads automatically:
 
 ```bash
-cat > .env <<EOT
+[ -e .env ] || cat > .env <<EOT
 JWT_SECRET=$(openssl rand -base64 48)
 AK_WEBHOOK_SECRET_KEY=$(openssl rand -base64 32)
 ADMIN_PASSWORD=$(openssl rand -base64 24)
@@ -76,7 +78,7 @@ With `short-name-mode = "enforcing"` in `registries.conf`, unqualified images su
 :::
 
 This starts the full stack:
-- **Backend** — Rust API server with 39 native format handlers
+- **Backend** — Rust API server that supports {formats.length} package formats
 - **Web UI** — Next.js frontend
 - **Caddy** — Reverse proxy (HTTP on port 30080, HTTPS on port 30443). The backend's own port 8080 is not published; all API and package traffic goes through Caddy.
 - **PostgreSQL 18** — Metadata storage (data volume mounted at `/var/lib/postgresql`, as PostgreSQL 18 images expect)
@@ -125,7 +127,7 @@ USER_ID=$(curl -s http://localhost:30080/api/v1/auth/me \
 curl -X POST "http://localhost:30080/api/v1/users/$USER_ID/password" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"new_password":"your-secure-password"}'
+  -d '{"new_password":"<new-password>"}'
 ```
 
 </details>
@@ -214,7 +216,7 @@ twine upload --repository-url http://localhost:30080/pypi/my-pypi-repo/ \
 
 - [Installation Guide](/docs/getting-started/installation) — Build from source or customize your deployment
 - [Configuration Reference](/docs/getting-started/configuration) — Storage, authentication, and integrations
-- [Package Formats](/docs/package-formats) — All 39 supported formats and their endpoints
+- [Package Formats](/docs/package-formats) — All {formats.length} supported formats and their endpoints
 - [Docker Deployment](/docs/deployment/docker) — Production Docker Compose setup
 
 ## Stopping the Services

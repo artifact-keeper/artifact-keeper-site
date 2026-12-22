@@ -5,20 +5,48 @@ description: "Event-driven notifications for artifact lifecycle events, with HMA
 
 ## Overview
 
-Webhooks deliver event-driven HTTP callbacks from Artifact Keeper to a receiver you operate, so you can integrate the registry with CI/CD pipelines, alerting systems, audit logs, and custom workflows. Every delivery carries an HMAC-SHA256 signature, a timestamp for replay protection, and a unique delivery UUID for idempotent processing. The wire contract documented on this page is pinned to event schema version `2026-04-01` and is stable across the v1.2.x line.
+Webhooks deliver event-driven HTTP callbacks from Artifact Keeper to a receiver you operate, so you can integrate the registry with CI/CD pipelines, alerting systems, audit logs, and custom workflows. Every delivery carries an HMAC-SHA256 signature, a timestamp for replay protection, and a unique delivery UUID for idempotent processing. The wire contract documented on this page is pinned to event schema version `2026-04-01`.
+
+## Turn on event delivery
+
+:::caution[Off by default]
+Artifact Keeper sends no event to any webhook until you set `WEBHOOKS_V2_PRODUCER_ENABLED=true` on the backend. You can create webhooks without it, but they never fire. Events that happen while it is off are not sent later.
+:::
+
+Set both variables on the backend and restart it:
+
+```bash
+WEBHOOKS_V2_PRODUCER_ENABLED=true
+AK_WEBHOOK_SECRET_KEY=<output of: openssl rand -base64 32>
+```
+
+- `WEBHOOKS_V2_PRODUCER_ENABLED` turns event delivery on. Only `true` and `1` work; any other value, such as `TRUE` or `yes`, leaves it off.
+- `AK_WEBHOOK_SECRET_KEY` encrypts the signing secrets and must be 32 bytes, base64-encoded. Without it, webhooks can only be created without a secret, their deliveries are **unsigned**, and secret rotation fails. The backend refuses to start if the value is set but invalid, including empty.
+
+The project's Docker Compose file sets `WEBHOOKS_V2_PRODUCER_ENABLED` to `false` unless you define it in `.env`. The Helm chart does not set it: add it under `backend.env`, and supply the key through `secrets.webhookSecretKey`.
+
+To check, look for one of these lines in the backend's startup log (level `info`):
+
+```text
+Webhook producer started (WEBHOOKS_V2_PRODUCER_ENABLED=true)
+Webhook producer disabled (set WEBHOOKS_V2_PRODUCER_ENABLED=true to enable)
+```
+
+The test endpoint, `POST /api/v1/webhooks/{id}/test`, works even when event delivery is off. A successful test proves that the receiver is reachable, not that events will be sent.
 
 ## Wire contract
 
-Every delivery is an HTTP POST with `Content-Type: application/json` and a JSON-encoded event payload as the raw body. Artifact Keeper sets the headers below on every delivery, including the test endpoint, retry attempts, and manual redeliveries.
+Every delivery is an HTTP POST with `Content-Type: application/json` and a JSON-encoded event payload as the raw body. Artifact Keeper sets the headers below on every delivery, including the test endpoint, retry attempts, and manual redeliveries, except where the table says otherwise.
 
 | Header | Value |
 |---|---|
 | `Content-Type` | `application/json` |
 | `X-ArtifactKeeper-Delivery` | UUID. Idempotency key, identical across retries of the same delivery. |
-| `X-ArtifactKeeper-Event` | Event type, for example `artifact.uploaded`. |
+| `X-ArtifactKeeper-Event` | Event name, for example `artifact_uploaded`. See [Events](#events). |
 | `X-ArtifactKeeper-Event-Version` | Pinned schema version, currently `2026-04-01`. |
-| `X-ArtifactKeeper-Retry-Attempt` | 1-indexed attempt number. Set only on retries; absent on the first attempt. |
-| `X-ArtifactKeeper-Signature` | `t=<unix_secs>,v1=<hex_hmac_sha256>`. Multi-value during a 24h rotation overlap, for example `t=...,v1=<new>,v1=<old>`. |
+| `X-ArtifactKeeper-Retry-Attempt` | Attempt number, `1` on the first attempt. Not sent on test deliveries and manual redeliveries. |
+| `X-ArtifactKeeper-Signature` | `t=<unix_secs>,v1=<hex_hmac_sha256>`. Multi-value during a 24h rotation overlap, for example `t=...,v1=<new>,v1=<old>`. With [asymmetric signing](#asymmetric-signatures) it carries `v2=` tokens. |
+| `X-ArtifactKeeper-Webhook-Id` | ID of the webhook. Sent only with a `v2=` token. |
 
 A typical request looks like this:
 
@@ -27,14 +55,17 @@ POST /webhook HTTP/1.1
 Host: receiver.example.com
 Content-Type: application/json
 X-ArtifactKeeper-Delivery: 7f3a9e2d-4b1c-4a2e-9c1f-2d3e4f5a6b7c
-X-ArtifactKeeper-Event: artifact.uploaded
+X-ArtifactKeeper-Event: artifact_uploaded
 X-ArtifactKeeper-Event-Version: 2026-04-01
+X-ArtifactKeeper-Retry-Attempt: 1
 X-ArtifactKeeper-Signature: t=1714492800,v1=5d7e8f9a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e
 
-{"event":"artifact.uploaded","timestamp":"2026-04-30T12:00:00Z","data":{...}}
+{"event":"artifact_uploaded","entity_id":"0b9f6c1e-...","actor":"c2a7d7f4-...","timestamp":"2026-04-30T12:00:00.123456+00:00"}
 ```
 
 ## Signature verification
+
+This section describes the default `v1=` signatures. For `v2=`, see [Asymmetric signatures](#asymmetric-signatures).
 
 The signed input is the literal byte sequence `<unix_secs>.<raw_body>`, where `<unix_secs>` is the value of `t=` from the signature header and `<raw_body>` is the bytes of the request body before any framework parsing. The signature is the lowercase hex of `HMAC_SHA256(secret, signed_input)`.
 
@@ -47,7 +78,9 @@ To verify a delivery, a receiver does the following, in this order:
 5. Compare the recomputed hex digest against every `v1=` token using a constant-time comparison (`hmac.compare_digest`, `crypto.timingSafeEqual`, `hmac.Equal`). Accept on any match.
 6. Use `X-ArtifactKeeper-Delivery` as an idempotency key in receiver storage so retries of the same delivery do not double-process.
 
-Working samples in three languages:
+If `AK_WEBHOOK_SECRET_KEY` is set and you leave out `secret`, Artifact Keeper generates one and returns it once, in the response to the create call. Without the key, deliveries are unsigned. If you choose your own, use a random value of at least 32 characters, for example the output of `openssl rand -hex 32`.
+
+Working samples in three languages. They verify `v1=` tokens, so they work with the `signing_mode` values `hmac` (the default) and `both`, not with `asymmetric`:
 
 - [Receiver: Python (Flask)](/docs/advanced/webhook-receivers/python/)
 - [Receiver: Node (Express)](/docs/advanced/webhook-receivers/node/)
@@ -69,21 +102,18 @@ If a delivery returns a non-2xx response or times out (30 second per-attempt tim
 | 9 | 2h |
 | 10 | 4h |
 | 11 | 8h |
-| 12 | 16h |
-| 13 (final) | 24h |
+| 12 (final) | 16h |
 
-After the 12th failed retry (13 total attempts including the initial delivery), the webhook is automatically disabled. Artifact Keeper writes the failure reason to the `disabled_reason` field on the webhook record and increments the `ak_webhook_dead_letter_total{event}` Prometheus counter. No further deliveries are attempted until the webhook is re-enabled.
+After the 12th failed attempt (the initial delivery and 11 retries), the webhook is automatically disabled. Artifact Keeper logs `Webhook auto-disabled after retry budget exhausted` and increments the `ak_webhook_dead_letter_total{event}` Prometheus counter. No further deliveries are attempted until the webhook is re-enabled.
 
-To re-enable a disabled webhook, set `is_enabled` to `true` via the API or toggle the switch in Settings > Webhooks:
+To re-enable a disabled webhook, call the enable endpoint or toggle the switch in Settings > Webhooks:
 
 ```bash
-curl -X PUT https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"is_enabled": true}'
+curl -X POST https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID/enable \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-A failed delivery can also be manually re-driven through the deliveries endpoint, which re-emits the original payload with a fresh `X-ArtifactKeeper-Retry-Attempt` header and the same `X-ArtifactKeeper-Delivery` UUID:
+A failed delivery can also be manually re-driven through the deliveries endpoint, which sends the original payload again with the same `X-ArtifactKeeper-Delivery` UUID and no `X-ArtifactKeeper-Retry-Attempt` header:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID/deliveries/$DELIVERY_ID/redeliver \
@@ -99,9 +129,9 @@ curl -X POST https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID/rotate-sec
   -H "Authorization: Bearer $TOKEN"
 ```
 
-The response returns the new secret value exactly once. Subsequent `GET /api/v1/webhooks/{id}` responses expose only `secret_digest` (a hash), never the secret itself, so capture and store the new value on the spot.
+From 1.12.0, the response returns the new secret exactly once, so store it right away. On 1.11 the response does not contain the new secret and you cannot get it later: do not rotate there, create a new webhook instead. `GET /api/v1/webhooks/{id}` returns only `secret_digest` (the start and the last 4 characters).
 
-For 24 hours after rotation, every delivery carries two `v1=` tokens in the signature header: one computed with the new secret, one with the previous secret. A correctly written verifier iterates every `v1=` token and accepts the request if either matches. After 24 hours the overlap window ends and only the new secret is used.
+For 24 hours after rotation, every delivery carries two `v1=` tokens in the signature header: one computed with the new secret, one with the previous secret. A correctly written verifier iterates every `v1=` token and accepts the request if either matches. After 24 hours the overlap window ends and only the new secret is used. A second rotation within those 24 hours is refused with HTTP 409.
 
 ```
 X-ArtifactKeeper-Signature: t=1714492800,v1=<new-hmac>,v1=<old-hmac>
@@ -109,134 +139,145 @@ X-ArtifactKeeper-Signature: t=1714492800,v1=<new-hmac>,v1=<old-hmac>
 
 If you write a custom verifier (instead of using one of the language samples linked above), do NOT short-circuit on the first `v1=` token. Iterate every token.
 
+## Asymmetric signatures
+
+By default a webhook is signed with its own shared secret. If you do not want to share a secret with the receiver, set `signing_mode` when you create the webhook:
+
+| `signing_mode` | Tokens in `X-ArtifactKeeper-Signature` | The receiver needs |
+|---|---|---|
+| `hmac` (default) | `v1=` | The webhook's secret |
+| `asymmetric` | `v2=` | The public key |
+| `both` | `v1=` and `v2=` | Either one. Use it to move a receiver from `v1=` to `v2=`. |
+
+```bash
+curl -X POST https://registry.example.com/api/v1/webhooks \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "ci-notify",
+    "url": "https://receiver.example.com/webhook",
+    "events": ["artifact_uploaded"],
+    "signing_mode": "asymmetric"
+  }'
+```
+
+`asymmetric` and `both` need `AK_WEBHOOK_SECRET_KEY` on the backend; without it the webhook is refused with HTTP 400. The mode of an existing webhook cannot be changed: create a new webhook instead.
+
+A `v2=` token is `<kid>:<signature>`. The signature is Ed25519, base64url-encoded without padding, over `<unix_secs>.<webhook_id>.<raw_body>`. These deliveries also carry an `X-ArtifactKeeper-Webhook-Id` header. The public keys are at `GET /api/v1/webhooks/jwks`, which needs no login. Its response may be cached for 5 minutes.
+
+One key signs for every webhook on the instance, so the receiver must compare `X-ArtifactKeeper-Webhook-Id` with the ID of its own webhook, which the create call returns. Otherwise a delivery sent to another receiver would pass as genuine.
+
+This Node function verifies a `v2=` token. Fetch `jwks` from the endpoint above, and fetch it again if no key matches the `kid`:
+
+```javascript
+import crypto from 'node:crypto';
+
+export function verifyV2(myWebhookId, jwks, headers, rawBody) {
+  // One instance key signs for all webhooks: accept only our own ID.
+  if (headers['x-artifactkeeper-webhook-id'] !== myWebhookId) return false;
+
+  const parts = (headers['x-artifactkeeper-signature'] ?? '').split(',').map((p) => p.trim());
+  const t = Number(parts.find((p) => p.startsWith('t='))?.slice(2));
+  if (!Number.isInteger(t) || Math.abs(Date.now() / 1000 - t) > 300) return false;
+
+  const signed = Buffer.concat([Buffer.from(`${t}.${myWebhookId}.`), rawBody]);
+  return parts
+    .filter((p) => p.startsWith('v2='))
+    .some((p) => {
+      const [kid, sig] = p.slice(3).split(':');
+      const jwk = jwks.keys.find((k) => k.kid === kid);
+      if (!jwk || !sig) return false;
+      const key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+      return crypto.verify(null, signed, key, Buffer.from(sig, 'base64url'));
+    });
+}
+```
+
+If the backend cannot use its signing key, for example because `AK_WEBHOOK_SECRET_KEY` was changed, it sends the delivery without a `v2=` token and logs a warning. Reject deliveries that have no valid token.
+
 ## Event schema versions
 
-Each webhook pins an event schema version at creation time. The version is set via the `event_schema_version` field on `POST /api/v1/webhooks` and `PUT /api/v1/webhooks/{id}`, and is returned on `GET` and `LIST`. The current default is `2026-04-01`.
+Each webhook pins an event schema version at creation time. The version is set via the `event_schema_version` field on `POST /api/v1/webhooks`, and is returned on `GET` and `LIST`. The current default is `2026-04-01`.
 
-Future schema revisions will be additive (new fields, new optional events) and date-stamped, so receivers that ignore unknown fields stay compatible across versions. A webhook configured with an unsupported `event_schema_version` returns HTTP 400 on create and update.
+Future schema revisions will be additive (new fields, new optional events) and date-stamped, so receivers that ignore unknown fields stay compatible across versions. A webhook configured with an unsupported `event_schema_version` is refused with HTTP 400 on create.
 
 ```json
 {
+  "name": "ci-notify",
   "url": "https://receiver.example.com/webhook",
-  "events": ["artifact.uploaded", "scan.completed"],
-  "event_schema_version": "2026-04-01",
-  "is_enabled": true
+  "events": ["artifact_uploaded", "artifact_deleted"],
+  "event_schema_version": "2026-04-01"
 }
 ```
 
 ## Deprecation: legacy header set
 
-v1.2.0 emits both the new `X-ArtifactKeeper-*` header set documented above and the legacy `X-Webhook-*` header set from v1.1.x, so existing receivers keep working through the upgrade. The legacy headers are removed in v1.3.0. Migrate any receiver still reading `X-Webhook-Signature`, `X-Webhook-Event`, or `X-Webhook-Delivery` to the new headers before upgrading to v1.3.0.
+Every delivery also carries the legacy `X-Webhook-*` headers from v1.1.x, so older receivers keep working. They are deprecated. Webhooks with `signing_mode` `asymmetric` do not send `X-Webhook-Signature`. Migrate any receiver still reading `X-Webhook-Signature`, `X-Webhook-Event`, or `X-Webhook-Delivery` to the `X-ArtifactKeeper-*` headers documented above.
 
-The legacy `X-Webhook-Signature` format was `sha256=<hex>` and did not include a timestamp or replay protection. The new `X-ArtifactKeeper-Signature` includes both, so receivers will need to update their verifier (not just the header name) when migrating. The receiver samples linked above implement the new format.
+The legacy `X-Webhook-Signature` format is `sha256=<hex>`, without a timestamp or replay protection. The new `X-ArtifactKeeper-Signature` includes both, so receivers will need to update their verifier (not just the header name) when migrating. The receiver samples linked above implement the new format.
+
+## Events
+
+These are the event names a webhook can subscribe to. Creating a webhook with any other name fails with HTTP 400.
+
+| Event | Sent when | `entity_id` | `actor` |
+|---|---|---|---|
+| `artifact_uploaded` | An artifact is uploaded | Artifact ID | User ID of the uploader |
+| `artifact_deleted` | An artifact is deleted | Artifact ID | User ID of the original uploader, not of the user who deleted it |
+| `repository_created` | A repository is created | Repository ID | Username |
+| `repository_deleted` | A repository is deleted | Repository ID | `null` (the username on 1.11) |
+| `user_created` | A user is created | User ID | Username of the administrator |
+| `user_deleted` | A user is deleted | User ID | Username of the administrator |
+| `age_gate_queued` | A package version is held for [age gate](/docs/security/age-gate/) review | Review ID | `null` |
+| `age_gate_approved` | A review is approved | Review ID | User ID of the reviewer, or `null` if approved automatically |
+| `age_gate_rejected` | A review is rejected | Review ID | User ID of the reviewer |
+| `age_gate_reopened` | A decided review is reopened | Review ID | User ID of the reviewer |
+
+`build_started`, `build_completed` and `build_failed` are also accepted, but Artifact Keeper does not send them yet.
+
+A webhook created with a `repository_id` receives only the events of that repository. User events go only to webhooks without one.
 
 ## Event payload
 
-The body of every delivery is a JSON object with `event`, `timestamp`, and `data` fields. The shape of `data` is determined by the event type and is pinned to the webhook's `event_schema_version`. The canonical schema version for the examples below is `2026-04-01`.
-
-### artifact.uploaded
-
-Triggered when a new artifact is successfully uploaded.
+Every event has the same four fields:
 
 ```json
 {
-  "event": "artifact.uploaded",
-  "timestamp": "2026-04-30T12:34:56Z",
+  "event": "artifact_uploaded",
+  "entity_id": "0b9f6c1e-5a43-4d0e-8f43-6c2b7a1d9e55",
+  "actor": "c2a7d7f4-1f0b-4c55-9a3e-2d8e5b6f7a10",
+  "timestamp": "2026-04-30T12:34:56.123456+00:00"
+}
+```
+
+| Field | Value |
+|---|---|
+| `event` | The event name, the same as in `X-ArtifactKeeper-Event` |
+| `entity_id` | ID of the artifact, repository, user or review, as listed above |
+| `actor` | Who caused the event, as listed above. Can be `null`. |
+| `timestamp` | When the event happened (RFC 3339) |
+
+The payload does not contain names, versions or checksums. Look them up through the API with `entity_id`.
+
+A test delivery has a different body. Its event name is `test`, and it has a `data` object instead of `entity_id` and `actor`:
+
+```json
+{
+  "event": "test",
+  "timestamp": "2026-04-30T12:34:56.123456+00:00",
   "data": {
-    "artifact_id": "artifact-123",
-    "repository_id": "repo-456",
-    "repository_name": "my-maven-repo",
-    "package_name": "com.example:my-app",
-    "version": "1.2.3",
-    "format": "maven",
-    "size_bytes": 15728640,
-    "checksum_sha256": "a3b5c8...",
-    "uploader": {
-      "user_id": "user-789",
-      "username": "alice"
-    }
+    "message": "This is a test webhook delivery"
   }
 }
 ```
 
-### artifact.downloaded
-
-Triggered when an artifact is downloaded.
-
-```json
-{
-  "event": "artifact.downloaded",
-  "timestamp": "2026-04-30T12:35:00Z",
-  "data": {
-    "artifact_id": "artifact-123",
-    "repository_name": "my-maven-repo",
-    "package_name": "com.example:my-app",
-    "version": "1.2.3",
-    "downloader": {
-      "user_id": "user-890",
-      "username": "bob",
-      "ip_address": "203.0.113.42"
-    }
-  }
-}
-```
-
-### artifact.deleted
-
-Triggered when an artifact is deleted.
-
-```json
-{
-  "event": "artifact.deleted",
-  "timestamp": "2026-04-30T12:36:00Z",
-  "data": {
-    "artifact_id": "artifact-123",
-    "repository_name": "my-maven-repo",
-    "package_name": "com.example:my-app",
-    "version": "1.2.3",
-    "deleted_by": {
-      "user_id": "user-789",
-      "username": "alice"
-    }
-  }
-}
-```
-
-### scan.completed
-
-Triggered when a security scan completes.
-
-```json
-{
-  "event": "scan.completed",
-  "timestamp": "2026-04-30T12:37:00Z",
-  "data": {
-    "scan_id": "scan-456",
-    "artifact_id": "artifact-123",
-    "package_name": "com.example:my-app",
-    "version": "1.2.3",
-    "scanner": "trivy",
-    "status": "completed",
-    "vulnerabilities": {
-      "critical": 0,
-      "high": 2,
-      "medium": 5,
-      "low": 12
-    },
-    "report_url": "https://registry.example.com/scans/scan-456"
-  }
-}
-```
-
-### Other events
-
-The following events are emitted with a `data` object specific to each type. See `GET /api/v1/openapi.json` for the full schema.
-
-- `repository.created` and `repository.deleted`
-- `user.created`
-- `policy.violated` (for example, a vulnerable artifact upload blocked by policy)
+`payload_template` (`slack`, `discord` and so on) changes only the body of test deliveries. Events are always sent in the format above.
 
 ## Troubleshooting
+
+### Test delivery works but events never arrive
+
+Event delivery is off by default, and the test endpoint works without it. See [Turn on event delivery](#turn-on-event-delivery).
 
 ### Signature mismatch
 
@@ -250,14 +291,17 @@ The receiver samples linked above all do this correctly. Other common causes are
 
 ### Webhook silently stops firing
 
-Artifact Keeper auto-disables a webhook after 12 consecutive failed retries. Inspect the webhook record:
+Artifact Keeper auto-disables a webhook when a delivery has failed 12 times. Inspect the webhook record and its deliveries:
 
 ```bash
 curl https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID \
   -H "Authorization: Bearer $TOKEN"
+
+curl https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID/deliveries \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-If `is_enabled` is `false` and `disabled_reason` is set, the receiver was unreachable or returning non-2xx for too long. Fix the receiver, then PUT `is_enabled: true` to re-enable. The `ak_webhook_dead_letter_total{event="..."}` Prometheus counter increments on every auto-disable and is a good alerting target.
+If `is_enabled` is `false` and a delivery shows 12 `attempts` without `success`, the receiver was unreachable or returning non-2xx for too long. Its `response_status` and `response_body` show the last result. Fix the receiver, then [re-enable the webhook](#retry-policy). The `ak_webhook_dead_letter_total{event="..."}` Prometheus counter increments on every auto-disable and is a good alerting target.
 
 ### Receiver returns 200 but the request hits twice
 

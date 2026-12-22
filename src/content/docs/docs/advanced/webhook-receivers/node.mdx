@@ -5,6 +5,10 @@ description: "Verify Artifact Keeper webhook signatures in Node.js with Express,
 
 This page shows a minimal Node receiver that verifies the `X-ArtifactKeeper-Signature` header, enforces the 5 minute replay window, and handles the 24h secret rotation overlap. Signature verification is required for any production receiver, because without it any caller can forge an event payload that looks like Artifact Keeper.
 
+Event delivery is off by default. If your receiver gets test deliveries but no events, see [Turn on event delivery](/docs/advanced/webhooks/#turn-on-event-delivery).
+
+The sample verifies `v1=` signatures. It works with webhooks whose `signing_mode` is `hmac` (the default) or `both`, and rejects every delivery of an `asymmetric` webhook. See [Asymmetric signatures](/docs/advanced/webhooks/#asymmetric-signatures).
+
 ## Verifier
 
 The verifier parses the multi-value header, runs a constant-time HMAC compare, and accepts the request if any `v1=` token matches. During a rotation overlap the header carries both the new and the previous signature, so the receiver MUST iterate every token.
@@ -81,6 +85,7 @@ app.post(
   async (req, res) => {
     const sigHeader = req.get('X-ArtifactKeeper-Signature') ?? '';
     const rawBody = req.body; // Buffer, thanks to express.raw
+    if (!Buffer.isBuffer(rawBody)) return res.status(400).send('expected application/json');
 
     if (!verify(SECRET, sigHeader, rawBody)) {
       return res.status(401).send('invalid signature');
@@ -95,7 +100,6 @@ app.post(
     if (seenDeliveries.has(deliveryId)) {
       return res.status(200).json({ status: 'duplicate' });
     }
-    seenDeliveries.add(deliveryId);
 
     const payload = JSON.parse(rawBody.toString('utf8'));
 
@@ -106,6 +110,10 @@ app.post(
       return res.status(500).send('processing failed');
     }
 
+    // Record the delivery only now, so that a retry after a failure is
+    // processed instead of being answered as a duplicate.
+    seenDeliveries.add(deliveryId);
+
     // Return 200 only after processing succeeds. Returning 200 too early
     // (before the work is durable) defeats the retry guarantee.
     return res.status(200).json({ status: 'ok' });
@@ -113,6 +121,7 @@ app.post(
 );
 
 async function processEvent(event, schema, payload) {
+  // payload has event, entity_id, actor (may be null) and timestamp.
   // Your business logic.
 }
 

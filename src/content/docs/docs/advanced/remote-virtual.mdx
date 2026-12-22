@@ -38,9 +38,22 @@ For the PyPI example below, installations use `/pypi/pypi/simple/` and uploads t
 
 ## Supported Formats
 
-Remote proxy and virtual resolution is supported for **all** package formats:
+Most package formats support remote and virtual repositories:
 
-npm, PyPI, Maven, Cargo, Go, Hex, RubyGems, NuGet, Helm, Conan, Composer, CocoaPods, Swift SPM, Pub (Dart/Flutter), Sbt, CRAN, Conda, RPM, Debian, Alpine, Git LFS, Chef, Puppet, Ansible, Terraform, VS Code Extensions, JetBrains Plugins, Hugging Face, and Protobuf/BSR.
+npm, PyPI, Maven, Cargo, Go, Hex, RubyGems, NuGet, Helm, Conan, Composer, Pub (Dart/Flutter), Sbt, CRAN, Conda, RPM, Debian, Alpine, Puppet, Ansible, Terraform, VS Code Extensions, and Hugging Face.
+
+These formats have limits:
+
+- **Pacman and Incus**: hosted repositories only.
+- **CocoaPods**: a remote or virtual repository does not work with `pod install`.
+- **Hex**: a remote repository works as a mirror. `mix` cannot use a virtual repository.
+- **Chef**: a remote repository serves downloads of an exact version only.
+- **Git LFS**: hosted repositories only. `git lfs` first asks which objects exist, and that call looks only at files stored in the repository itself.
+- **Swift**: a remote repository serves source archives of an exact version only. Version lists and manifests are not proxied, so `swift package resolve` cannot use it as a mirror. A virtual repository lists versions from its hosted members only.
+- **JetBrains Plugins**: a remote repository serves downloads of an exact version only, and only from an upstream that uses Artifact Keeper's download path. JetBrains Marketplace does not. A virtual repository lists no plugins; it only serves downloads of an exact version.
+- **Protobuf/BSR**: a remote repository cannot proxy `buf.build`, and the `buf` CLI cannot use remote or virtual repositories. A virtual repository serves only JSON downloads by commit digest. See the [Protobuf guide](/docs/guides/protobuf/#repository-types).
+- **Terraform**: a virtual repository serves modules, but not providers. A remote repository serves providers through the network mirror only.
+- **Hugging Face**: a virtual repository serves single files, but not model info, so `hf download` of a whole model and `snapshot_download` do not work through it. Use the hosted or remote repository directly.
 
 Agent Plugins repositories support Remote with one rule: the upstream is a hosted Agent Plugins repository on another Artifact Keeper (`https://central.example.com/agentplugins/<key>`), not a GitHub-hosted marketplace, and every archive is checked against the SHA-256 the upstream lists before it is cached. Virtual Agent Plugins repositories are not supported yet: creating one is refused with `400`. See the [Agent Plugins guide](/docs/guides/agent-plugins/#remote-repositories).
 
@@ -75,23 +88,27 @@ The `upstream_url` field is required for remote repositories and should point to
 | PyPI | `https://pypi.org` |
 | npm | `https://registry.npmjs.org` |
 | Maven Central | `https://repo1.maven.org/maven2` |
-| Cargo (crates.io) | `https://crates.io` |
+| Cargo (crates.io) | `https://index.crates.io` |
 | Go (proxy.golang.org) | `https://proxy.golang.org` |
 | RubyGems | `https://rubygems.org` |
-| NuGet | `https://api.nuget.org` |
+| NuGet | `https://api.nuget.org/v3/index.json` |
 | Hex (Erlang/Elixir) | `https://repo.hex.pm` |
 | Packagist (Composer) | `https://repo.packagist.org` |
 | Helm (stable) | `https://charts.helm.sh/stable` |
-| CocoaPods | `https://cdn.cocoapods.org` |
 | CRAN | `https://cran.r-project.org` |
 | Conda (defaults) | `https://repo.anaconda.com/pkgs/main` |
 
 ### Cache Behavior
 
-- **Default TTL**: 24 hours — cached artifacts are re-validated against the upstream after this period
+- **Default TTL**: 5 minutes for content that can change upstream, such as package indexes and image tags. It is re-validated against the upstream after this period. Files that never change, such as a published package version, do not expire
 - **ETag support**: When the upstream supports ETags, Artifact Keeper uses conditional requests to avoid re-downloading unchanged content
 - **SHA-256 validation**: Cached content is checksummed on storage and validated on retrieval
-- **Cache invalidation**: You can manually invalidate cached artifacts via the API
+- **Cache invalidation**: A repository administrator can remove one path from the cache, so that the next request fetches it again:
+
+```bash
+curl -X POST "http://localhost:8080/api/v1/repositories/pypi-remote/cache/invalidate?path=simple/requests/" \
+  -H "Authorization: Bearer $TOKEN"
+```
 
 ### Configuring Cache TTL
 
@@ -119,22 +136,45 @@ Response:
 ```json
 {
   "repository_key": "pypi-remote",
-  "cache_ttl_seconds": 86400
+  "cache_ttl_seconds": 300
 }
 ```
 
 If no TTL has been set explicitly, the response reports the default the proxy
-will actually apply (`86400` seconds = 24 hours).
+will actually apply (`300` seconds = 5 minutes).
 
 ### Write Protection
 
 Remote repositories are **read-only**. Attempts to upload or publish to a remote repository return `405 Method Not Allowed`. This prevents accidentally pushing packages to a proxy mirror.
 
+### Generic Remotes: forwarding query parameters
+
+Since 1.13.0.
+
+By default a Generic Remote fetches its upstream with the path alone and caches the result under the path, so the client's query string is dropped. Some upstreams answer differently by query: `https://go.dev/dl/` is an HTML page, while `https://go.dev/dl/?mode=json` is the JSON release index. To proxy such an upstream, name the query parameters the Remote forwards in `generic_forwarded_query_params`, on create or with a `PATCH`:
+
+```bash
+curl -X PATCH http://localhost:8080/api/v1/repositories/go-dl-remote \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"generic_forwarded_query_params": ["mode", "include"]}'
+```
+
+With this setting, `dl/` and `dl/?mode=json` are fetched and cached as separate entries.
+
+- **Only the named parameters are forwarded.** Every other parameter in the client's query is dropped, so cache busters cannot multiply the cache. Names match exactly and case-sensitively (`mode` does not forward `Mode`).
+- **Forwarded parameters are part of the cache key.** They are sorted by name, so the key does not depend on the client's order. Each distinct value of a named parameter is its own upstream fetch and cache entry, so list only parameters with a small, fixed set of values.
+- **Credentials are never forwarded.** `version`, `ticket`, `token`, `access_token`, `sig`, `signature`, `api_key`, `apikey`, `key`, `auth`, `password`, `sv`, `se`, `sp`, and any name starting with `X-Amz-` or `X-Goog-` are refused in the list (`400`) and never sent upstream.
+- **Limits.** At most 16 names, each 1 to 64 characters of letters, digits, `.`, `_` and `-`. A forwarded query longer than 512 bytes is refused with `400`.
+- **Generic Remotes only.** Setting the list on any other repository is refused with `400`. The repository's details return the list on a Generic Remote (empty when not set). An empty list turns forwarding off again.
+
+With no list set nothing changes: no query is forwarded. Downloads through a Virtual repository do not forward the query to a Generic Remote member.
+
 ## Creating a Virtual Repository
 
-A virtual repository aggregates multiple repositories (local and/or remote) behind a single URL. When a client requests a package, Artifact Keeper searches each member repository in priority order and returns the first match.
+A virtual repository aggregates multiple repositories (local and/or remote) behind a single URL. When a client downloads a file, Artifact Keeper searches each member repository in priority order and returns the first match. Version lists work differently: see [Public Packages With the Same Name](#public-packages-with-the-same-name).
 
-This lets you give developers a single registry URL that transparently checks your internal packages first, then falls back to the public registry cache.
+This lets you give developers a single registry URL for your internal packages and the public registry cache.
 
 ### API
 
@@ -194,11 +234,52 @@ curl -X POST http://localhost:8080/api/v1/repositories/pypi/members \
 
 ### Priority
 
-Members with a **lower priority number** are checked first. If a package is found in the local repo (priority 1), the remote repo (priority 2) is never consulted.
+Members with a **lower priority number** are checked first. If a file is in the local repo (priority 1), it is served from there and not from the remote repo (priority 2).
+
+### Public Packages With the Same Name
+
+:::caution
+Priority does not protect the names of your internal packages in every format. Many formats list the versions of a package from **all** members. If someone publishes a higher version under the same name on the public registry, a client can install that one.
+:::
+
+| Format | When a hosted member has the name |
+|--------|-----------------------------------|
+| PyPI | Only the hosted member's versions are offered, if it has a lower priority number than the remote. Wheels for other platforms of those versions can still come from the remote. See the [PyPI guide](/docs/guides/pypi/#virtual-repository) |
+| RubyGems | Only hosted members serve the name |
+| MCP Registry | Only hosted members serve the name |
+| npm | Versions from all members are offered, unless you turn on the setting below |
+| Composer | The first member that has the package serves it |
+| Cargo, Go, Maven, NuGet, CRAN | Versions from all members are offered |
+
+For a format that is not in the table, test it with one of your own package names before you rely on priority.
+
+For npm, turn on isolation on the virtual repository (1.11.0 and later, off by default). npm clients then get a name that a hosted member has from hosted members only. A name that you have not published yet is not protected:
+
+```bash
+curl -X PATCH http://localhost:8080/api/v1/repositories/npm-virtual \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"npm_virtual_isolate_hosted_names": true}'
+```
+
+For the other formats, keep private packages out of virtual repositories that have a public remote member. From 1.11.0 you can also stop the remote from requesting your internal names, with an upstream filter. This one never asks Maven Central for anything under `com.acme`:
+
+```bash
+curl -X PUT http://localhost:8080/api/v1/repositories/maven-remote/upstream-filter \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"include_patterns": [], "exclude_patterns": ["^com/acme/"]}'
+```
+
+No filter is set by default. The patterns are regular expressions, matched against the path that is requested from the upstream, without a leading `/`. If the upstream serves a file from an address outside `upstream_url`, as NuGet and PyPI do, the pattern is matched against the full URL, so do not start it with `^`. Files that are already cached are still served: remove them with `cache/invalidate`.
 
 ### Write Protection
 
 Like remote repos, virtual repositories are **read-only**. Uploads must target a specific local repository directly.
+
+### Access
+
+Members keep their own permissions. **To read through a virtual, the principal needs read on each private member it should see.** Public and internal members need no grant for a signed-in user. If every member is private, a grant on the virtual alone yields an empty channel. For example, a group granted `read` on a Maven virtual whose only member is a private remote, but not on that remote, gets a 404 for every artifact requested through the virtual. See [Virtual Repositories](/docs/advanced/auth#virtual-repositories) for a group-grant example and the `X-AK-Virtual-Members-Notice` header the listing endpoints add in that case.
 
 ### npm scope policy (v1.5.1)
 
@@ -207,6 +288,8 @@ npm virtual repositories support an optional, admin-defined **scope allow-list**
 ## Client Configuration
 
 Once your repositories are set up, point your package manager at the virtual (or remote) repository URL. The URL pattern is the same as for local repositories — the format handler is determined by the repository's configured format.
+
+New repositories are private, so clients need credentials to install packages. The examples below show only the URL. See the authentication section of each guide: [PyPI](/docs/guides/pypi/#authentication), [npm](/docs/guides/npm/#authentication), [Cargo](/docs/guides/cargo/#authentication), [Maven](/docs/guides/maven), [Go](/docs/guides/go/#authentication).
 
 ### PyPI / pip
 
@@ -241,14 +324,18 @@ index = "sparse+http://localhost:8080/cargo/cargo-remote/"
 ### Go
 
 ```bash
-export GOPROXY=http://localhost:8080/go/go-remote/,direct
+export GOPROXY=http://localhost:8080/go/go-remote
 ```
+
+If you add `,direct`, Go fetches a module that the proxy answers with `404` straight from its source, without any check by Artifact Keeper.
 
 ### Hex (Elixir/Erlang)
 
 ```bash
-mix hex.repo add myrepo http://localhost:8080/hex/hex-remote/
+export HEX_MIRROR=http://localhost:8080/hex/hex-remote
 ```
+
+For a private repository, see the [Hex example](/docs/guides/more-languages/#example-hex-pull-through-cache).
 
 Replace `localhost:8080` with your Artifact Keeper instance URL and the repo key with your repository's key.
 
@@ -291,18 +378,22 @@ curl -s -X POST "$AK_URL/api/v1/repositories/python/members" \
 
 # 5. Configure pip to use it
 pip config set global.index-url "$AK_URL/pypi/python/simple/"
-pip config set global.trusted-host "$(echo $AK_URL | sed 's|https\?://||;s|:.*||')"
+pip config set global.trusted-host localhost   # Only for plain HTTP
 
-# 6. Install packages — internal packages resolve first, public ones are cached
+# 6. Install packages (pip asks for credentials) — internal packages resolve first, public ones are cached
 pip install requests    # Fetched from PyPI, cached locally
 pip install my-internal-lib  # Served from your local repo
 ```
 
 ## Monitoring
 
-Check cache status and upstream connectivity:
+Check repositories, members and the connection to the upstream:
 
 ```bash
+# Test the connection to the upstream (repository administrators)
+curl -s -X POST "$AK_URL/api/v1/repositories/pypi-cache/test-upstream" \
+  -H "Authorization: Bearer $TOKEN"
+
 # List all repositories with their types
 curl -s "$AK_URL/api/v1/repositories" \
   -H "Authorization: Bearer $TOKEN" | jq '.items[] | {key, repo_type, format}'

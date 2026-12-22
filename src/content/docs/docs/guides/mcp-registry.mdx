@@ -40,6 +40,7 @@ Every route below is also served under `/v0` with identical bodies. `{serverName
 | `PATCH /v0.1/servers/{serverName}/status` | write | The same for every version of the server |
 | `PUT /v0.1/servers/{serverName}/versions/{version}` | repository admin | Replace a version's document |
 | `DELETE /v0.1/servers/{serverName}/versions/{version}` | write | Soft delete (status `deleted`) |
+| `POST /v0.1/servers/{serverName}/versions/{version}/purge` | instance administrator | Move a soft-deleted version's document and bundles to the trash |
 | `PUT /v0.1/servers/{serverName}/versions/{version}/bundles/{file}.mcpb` | write | Upload an MCPB bundle before publishing the version (see [MCPB bundles](#mcpb-bundles)) |
 | `GET /v0.1/servers/{serverName}/versions/{version}/bundles/{file}.mcpb` | read | Download a bundle of a served version |
 | `GET /v0.1/servers/{serverName}/versions/{version}/capabilities` | read | Capability snapshots (tools, resources, prompts) of a version; `/capabilities/diff` compares two |
@@ -151,8 +152,13 @@ mkdir -p ~/.config/mcp-publisher
 cat > ~/.config/mcp-publisher/token.json <<EOF
 {"token": "$AK_TOKEN", "method": "none", "registry": "https://ak.example.com/mcp/mcp-local"}
 EOF
+chmod 600 ~/.config/mcp-publisher/token.json
 mcp-publisher publish
 ```
+
+:::caution[Without a registry URL, it publishes to the public registry]
+`mcp-publisher` uses `https://registry.modelcontextprotocol.io` when `token.json` has no `registry`, and when you run `mcp-publisher login` without `--registry`. `publish` prints `Publishing ... to <url>`; check that it is your server.
+:::
 
 ### From GitHub Actions
 
@@ -185,7 +191,7 @@ Every stored `name@version` is recorded in a tombstone ledger, written by a data
 
 `PATCH .../status` deprecates or deletes a version (`{"status": "deprecated", "statusMessage": "..."}`). A `deprecated` version is still listed and can still be `latest`. A `deleted` version answers `404` unless the request adds `include_deleted=true`.
 
-`DELETE .../versions/{version}` is the soft delete: it sets status `deleted` and keeps the artifact, its bytes and its tombstone. It is the only way to delete a server version. The generic `DELETE /api/v1/repositories/{key}/artifacts/...` refuses an MCP repository with `400`, administrators included (trusted peer replication excepted), because it would bypass the namespace gate.
+`DELETE .../versions/{version}` is the soft delete: it sets status `deleted` and keeps the artifact, its bytes and its tombstone. An instance administrator can then remove the stored files with `POST .../versions/{version}/purge`; the tombstone stays. The generic `DELETE /api/v1/repositories/{key}/artifacts/...` refuses an MCP repository with `400`, administrators included (trusted peer replication excepted), because it would bypass the namespace gate.
 
 ### MCPB bundles
 

@@ -1,38 +1,40 @@
 ---
 title: "Welcome to Artifact Keeper"
-description: "Open-source artifact registry supporting 39 native package formats (55 with client aliases). A free, MIT-licensed alternative to Artifactory."
+description: "Open-source artifact registry for Maven, npm, Docker, PyPI and dozens of other package formats. A free, MIT-licensed alternative to Artifactory."
 ---
+
+import { formats, clientAliases } from '../../../data/formats';
 
 Artifact Keeper is an open-source artifact registry built to be a powerful, cost-effective alternative to JFrog Artifactory. Built with Rust and React, it provides enterprise-grade artifact management without the enterprise price tag.
 
 ## Why Artifact Keeper?
 
 - **Free and Open Source**: MIT licensed, no hidden costs or feature gates
-- **39 Native Package Formats**: Native protocol support for Maven, npm, Docker, PyPI, NuGet, Cargo, Helm, and 32 more, plus 16 client aliases
-- **Built for Scale**: Efficient content-addressed storage with SHA-256 deduplication
-- **Modern Architecture**: Rust backend for performance, React frontend for usability
+- **{formats.length} Package Formats**: Maven, npm, Docker, PyPI, NuGet, Cargo, Helm, and {formats.length - 7} more, plus {clientAliases} client aliases
+- **Flexible Storage**: Filesystem, S3-compatible, Azure Blob or Google Cloud Storage
+- **Modern Architecture**: Rust backend for performance, Next.js and React frontend for usability
 - **Security First**: Dual vulnerability scanning with Trivy and Grype, policy engine, artifact signing
 - **Extensible**: WASM plugin system for custom format handlers
-- **Peer Replication**: Recursive peer mesh with P2P replication for global teams
-- **Migration Tooling**: Built-in migration from Artifactory
+- **Peer Replication**: Push artifacts to other instances for global teams
+- **Migration Tooling**: Built-in migration from Artifactory and Nexus
 
 ## Key Features
 
 - **Multi-Format Support**: Single registry for all your package types — languages, containers, cloud infrastructure, ML models, and system packages
-- **Security Scanning**: Automatic vulnerability detection with Trivy and Grype, A-F scoring, quarantine policies
-- **Advanced Search**: Fast, full-text search powered by OpenSearch
+- **Security Scanning**: Automatic vulnerability detection with Trivy and Grype, A-F scoring, and policies that block downloads
+- **Advanced Search**: Full-text search on PostgreSQL, with optional OpenSearch for typeahead and fuzzy matching
 - **Multi-Auth**: JWT, OIDC, LDAP, SAML 2.0, and API tokens with fine-grained RBAC
-- **Peer Replication**: Deploy full peers closer to your teams with Borg Replication
+- **Peer Replication**: Deploy full instances closer to your teams and choose which repositories each one receives
 - **WASM Plugins**: Extend with custom format handlers written in any WASM-compatible language
-- **Artifact Signing**: GPG and RSA signing for Debian, RPM, Alpine, and Conda packages
+- **Artifact Signing**: Signed repository metadata for formats such as Debian, RPM, Alpine, and Conda
 - **Migration API**: Seamless migration from Artifactory with zero downtime
-- **Modern UI**: Clean, intuitive interface built with React 19 and Ant Design 6
+- **Modern UI**: Clean, intuitive interface built with Next.js, React 19 and Radix UI
 
 ## Quick Links
 
 - [Architecture](/docs/getting-started/architecture/) - How the system is built and why
 - [Quickstart Guide](/docs/getting-started/quickstart/) - Get up and running in 5 minutes
-- [Package Formats](/docs/package-formats/) - See all 39 supported formats
+- [Package Formats](/docs/package-formats/) - See all {formats.length} supported formats
 - [Migrate from Artifactory](/docs/migration/from-artifactory/) - Switch and save thousands per year
 - [Configuration Reference](/docs/getting-started/configuration/) - Complete environment variable guide
 
@@ -42,8 +44,8 @@ Artifact Keeper is released under the MIT License. Use it freely in your project
 
 ## Technology Stack
 
-- **Backend**: Rust 1.75+ with Axum, SQLx, and Tokio
-- **Frontend**: React 19 with TypeScript 5.3, Ant Design 6, and TanStack Query 5
-- **Database**: PostgreSQL 16 with compile-time checked queries
-- **Storage**: Filesystem or S3 for artifacts (content-addressed by SHA-256)
+- **Backend**: Rust with Axum, SQLx, and Tokio
+- **Frontend**: Next.js and React 19 with TypeScript, Radix UI, Tailwind CSS, and TanStack Query 5
+- **Database**: PostgreSQL
+- **Storage**: Filesystem, S3-compatible, Azure Blob or Google Cloud Storage
 - **Optional**: Trivy + Grype for scanning, OpenSearch for search, MinIO for S3-compatible storage

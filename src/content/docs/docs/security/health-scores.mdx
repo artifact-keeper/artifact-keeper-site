@@ -1,9 +1,9 @@
 ---
 title: "Artifact Health Scores"
-description: "Unified health scoring system for artifacts and repositories combining security, license, quality, and metadata dimensions."
+description: "Health scores for artifacts, combining security, quality, and metadata checks."
 ---
 
-Artifact Keeper computes a unified **health score** for every artifact, combining security scanning results, license compliance, format-specific quality checks, and metadata completeness into a single 0-100 score with an A-F letter grade.
+Artifact Keeper computes a **health score** for artifacts, combining the repository's security score, format-specific quality checks, and metadata completeness into a single 0-100 score with an A-F letter grade.
 
 ## How Scores Work
 
@@ -13,16 +13,18 @@ The health score is a weighted composite of four dimensions:
 
 | Dimension | Weight | What It Measures |
 |-----------|--------|-----------------|
-| **Security** | 40% | CVE counts from Trivy, Grype, and Dependency-Track scans |
-| **Quality** | 25% | Format-specific lint results (e.g., Helm chart validation) |
-| **License** | 20% | SBOM-based license compliance (denied licenses, unknown licenses) |
-| **Metadata** | 15% | Completeness of artifact metadata (name, version, description, etc.) |
+| **Security** | 40% | The security score of the **repository** that holds the artifact, not the artifact's own findings |
+| **Quality** | 25% | Helm chart lint results. Other formats have no quality check. |
+| **License** | 20% | Not computed yet: `license_score` is always `null` |
+| **Metadata** | 15% | Completeness of artifact metadata (version, description, license, etc.) |
 
 ### Adaptive Weighting
 
-If a dimension has no data (e.g., no security scan has run yet), it is excluded from the calculation and its weight is redistributed proportionally across the remaining dimensions. This means an artifact with only metadata checks completed still gets a meaningful score rather than being penalized for missing scans.
+If a dimension has no data (e.g., no security scan has run yet), it is excluded from the calculation and its weight is redistributed proportionally across the remaining dimensions. The license weight is therefore always redistributed.
 
-If **no** dimensions have data, the health score defaults to 100 (healthy until proven otherwise).
+A good score does not show that an artifact is free of vulnerabilities. An artifact that was never scanned can get an A from its metadata alone, and one with a critical CVE can score well in a repository that is otherwise clean. Use [scan results](/docs/security/scanning) and [security policies](/docs/security/policies) to decide on vulnerabilities.
+
+If **no** dimensions have data, the artifact is unrated: `health_score` and `health_grade` are `null`. Before 1.13.0 such an artifact scored 100.
 
 ### Letter Grades
 
@@ -48,16 +50,16 @@ curl "https://registry.example.com/api/v1/quality/health/artifacts/{artifact_id}
 ```json
 {
   "artifact_id": "550e8400-...",
-  "health_score": 82,
+  "health_score": 76,
   "health_grade": "B",
   "security_score": 75,
-  "license_score": 100,
+  "license_score": null,
   "quality_score": 90,
   "metadata_score": 60,
   "total_issues": 4,
   "critical_issues": 0,
-  "checks_passed": 3,
-  "checks_total": 4,
+  "checks_passed": 2,
+  "checks_total": 2,
   "last_checked_at": "2026-02-10T15:30:00Z",
   "checks": [
     {
@@ -67,30 +69,22 @@ curl "https://registry.example.com/api/v1/quality/health/artifacts/{artifact_id}
       "status": "completed",
       "issues_count": 2,
       "completed_at": "2026-02-10T15:30:00Z"
+    },
+    {
+      "check_type": "helm_lint",
+      "score": 90,
+      "passed": true,
+      "status": "completed",
+      "issues_count": 2,
+      "completed_at": "2026-02-10T15:30:00Z"
     }
   ]
 }
 ```
 
-### Per-Repository
+### Repositories and Dashboard
 
-```bash
-curl "https://registry.example.com/api/v1/quality/health/repositories/{repo_key}" \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-Returns aggregate health across all artifacts in the repository, including average component scores and pass/fail artifact counts.
-
-### Organization Dashboard (Admin)
-
-```bash
-curl "https://registry.example.com/api/v1/quality/health/dashboard" \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-Returns organization-wide health metrics: total repositories and artifacts evaluated, average health score, and grade distribution across all repos. Requires admin privileges.
-
-The web UI provides this at **Administration > Health Dashboard** with visual grade distribution, key metric cards, and a sortable repository health table.
+The API also has `GET /api/v1/quality/health/repositories/{repo_key}` and, for administrators, `GET /api/v1/quality/health/dashboard`. Neither returns useful data in current releases, because the server does not compute repository health: the first always answers `404 Not Found`, and the dashboard reports zero repositories. The web UI's **Health Dashboard** page reads the same data and stays empty.
 
 ## Quality Checks
 
@@ -100,12 +94,12 @@ Quality checks are the individual evaluations that feed into the health score. E
 
 | Checker | Applies To | What It Checks |
 |---------|-----------|---------------|
-| **Metadata Completeness** | All formats | Presence of name, version, description, and format-specific fields |
-| **Helm Lint** | Helm charts | Chart.yaml validity, template rendering, deprecated API versions |
+| **Metadata Completeness** | All formats except `generic` | Presence of version, description, license, author or maintainer, and a documentation or home page link |
+| **Helm Lint** | Helm charts | `Chart.yaml` is present and valid and has the expected fields, and `values.yaml` and templates exist. Templates are not rendered, and Kubernetes API versions are not checked. |
 
 ### Triggering Checks
 
-Checks run automatically after artifact upload. You can also trigger them manually:
+Checks run automatically for PyPI, NuGet and Debian publishes, and for files uploaded in one request through the management API. Most other uploads, including charts pushed with a Helm client, npm, Maven, Cargo and Docker, get no score until an administrator triggers the checks. The score is not updated when a later scan changes the repository's security score, except for operating system packages. An administrator can trigger the checks to create or refresh the score:
 
 ```bash
 # Check a single artifact
@@ -137,7 +131,7 @@ curl "https://registry.example.com/api/v1/quality/checks/{check_id}/issues" \
 
 ### Suppressing Issues
 
-If a check flags an issue you've reviewed and accepted, you can suppress it:
+An administrator can mark an issue as reviewed and accepted:
 
 ```bash
 # Suppress an issue
@@ -151,25 +145,8 @@ curl -X DELETE "https://registry.example.com/api/v1/quality/issues/{issue_id}/su
   -H "Authorization: Bearer $TOKEN"
 ```
 
-Suppressions are recorded with the user ID and timestamp for audit purposes.
+A suppression records the user, time and reason on the issue. It does not change the score, the grade or the issue counts. The next run of the check creates new issues without the suppression. Removing a suppression deletes its record.
 
 ## Web UI
 
-### Health Dashboard (Admin)
-
-Navigate to **Administration > Health Dashboard** to see:
-
-- **Organization health score** with letter grade and circular progress indicator
-- **Grade distribution bar** showing how many repos fall into each grade
-- **Key metrics**: total repos, total artifacts evaluated, grade A count, failing artifacts count
-- **Repository table**: sortable by score, grade, or any component score, with artifact pass/fail counts
-
-### Artifact Health Tab
-
-On any artifact detail page, the **Health** tab shows:
-
-- Overall health score and grade
-- Component score breakdown with percentage weights
-- Progress bars for each dimension (security, quality, license, metadata)
-- List of checks run with pass/fail status
-- Individual issues with severity levels and suppression controls
+The **Health** tab in an artifact's details shows its overall score and the breakdown by dimension.

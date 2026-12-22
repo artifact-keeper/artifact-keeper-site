@@ -41,16 +41,13 @@ STORAGE_PATH=/var/lib/artifact-keeper/artifacts
 
 ```text
 /var/lib/artifact-keeper/artifacts/
-├── repositories/
-│   ├── repo-{id}/
-│   │   ├── packages/
-│   │   │   ├── {package-name}/
-│   │   │   │   ├── {version}/
-│   │   │   │   │   ├── {artifact-file}
-│   │   │   │   │   └── metadata.json
-├── temp/           # Temporary upload staging
-└── cache/          # Downloaded edge cache
+├── {repository-key}/   # One directory per repository
+└── proxy-cache/        # Content cached by remote repositories
 ```
+
+The file names inside these directories are internal. Do not add, rename or delete files by hand: the database records where each artifact is.
+
+Each repository records its full path when it is created. If you change `STORAGE_PATH` later, only new repositories use the new path.
 
 #### Permissions
 
@@ -61,6 +58,8 @@ sudo mkdir -p /var/lib/artifact-keeper/artifacts
 sudo chown -R artifact-keeper:artifact-keeper /var/lib/artifact-keeper
 sudo chmod -R 750 /var/lib/artifact-keeper/artifacts
 ```
+
+The container image runs as user ID 1001 and uses `STORAGE_PATH=/data/storage`. If you mount a host directory there, make it writable for that ID.
 
 ### S3-Compatible Storage
 
@@ -75,8 +74,10 @@ S3_REGION=us-east-1
 S3_ENDPOINT=https://s3.amazonaws.com  # Optional, for S3-compatible services
 S3_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
 S3_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
-S3_PREFIX=artifacts/  # Optional, prefix for all keys
+S3_PREFIX=artifacts/  # Optional, prefix for artifact keys
 ```
+
+Content cached by remote repositories is stored under `proxy-cache/` at the root of the bucket, outside `S3_PREFIX`. Include it in bucket policies and backups.
 
 #### AWS S3
 
@@ -95,10 +96,11 @@ STORAGE_BACKEND=s3
 S3_BUCKET=artifacts
 S3_REGION=us-east-1
 S3_ENDPOINT=https://minio.example.com
-S3_ACCESS_KEY_ID=minioadmin
-S3_SECRET_ACCESS_KEY=minioadmin
-S3_FORCE_PATH_STYLE=true  # Required for MinIO
+S3_ACCESS_KEY_ID=your-minio-access-key
+S3_SECRET_ACCESS_KEY=your-minio-secret-key
 ```
+
+MinIO needs path-style addressing, which is the default.
 
 #### DigitalOcean Spaces
 
@@ -110,6 +112,46 @@ S3_ENDPOINT=https://nyc3.digitaloceanspaces.com
 S3_ACCESS_KEY_ID=your-spaces-key
 S3_SECRET_ACCESS_KEY=your-spaces-secret
 ```
+
+#### Alibaba Cloud OSS
+
+:::caution[Not tested against Alibaba Cloud]
+The backend contains code written for OSS, described below. The project has not verified it against a real OSS bucket. Test uploads, downloads and deletes with your own bucket before you rely on it.
+:::
+
+```bash
+STORAGE_BACKEND=s3
+S3_BUCKET=my-oss-bucket
+S3_REGION=cn-hangzhou
+S3_ENDPOINT=https://oss-cn-hangzhou.aliyuncs.com
+S3_ACCESS_KEY_ID=your-access-key-id
+S3_SECRET_ACCESS_KEY=your-access-key-secret
+```
+
+Use the regional endpoint, without the bucket name. When the host in `S3_ENDPOINT` ends in `aliyuncs.com`, the backend changes three things:
+
+- **Addressing** (1.13.0 and later): requests go to `https://<bucket>.oss-<region>.aliyuncs.com`, because OSS rejects path-style requests.
+- **Copies**: an object is copied by reading it and uploading it again, because OSS ignores the S3 copy header. Copies therefore use bandwidth between the backend and OSS.
+- **Listings**: the backend uses its own parser for the OSS list response.
+
+Versions 1.11 and 1.12 always send path-style requests, so the regional endpoint does not work there.
+
+:::danger[Upgrading to 1.13 with the bucket name in the endpoint]
+If you run 1.11 or 1.12 with `S3_ENDPOINT=https://<bucket>.oss-<region>.aliyuncs.com`, your objects are stored under an extra `<bucket>/` prefix. From 1.13.0 the backend no longer looks there, so existing artifacts are not found. Before you upgrade, either set `S3_VIRTUAL_HOSTED_STYLE=false` to keep the old layout, or move the objects to the bucket root.
+:::
+
+#### Compatibility Settings
+
+Path-style addressing (`https://endpoint/bucket/key`) is the default for every endpoint except OSS, so MinIO needs no extra setting. Change these only if your provider needs it:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `S3_VIRTUAL_HOSTED_STYLE` | `true` for `aliyuncs.com` endpoints, otherwise `false` | Put the bucket in the hostname (1.13.0 and later). Except for a regional OSS endpoint, `S3_ENDPOINT`, if set, must then already include the bucket name |
+| `S3_PROVIDER` | detected from the endpoint | `oss` turns on the OSS copy and listing behaviour for an OSS-compatible gateway on another hostname. `generic` turns it off |
+| `S3_DISABLE_MULTI_DELETE` | `false` | Delete objects one at a time, for a provider that rejects the S3 multi-object delete request |
+| `S3_MAX_SINGLE_COPY_BYTES` | `5368709120` | Largest object copied in one request, for a provider with a lower limit than AWS |
+| `S3_MAX_PARTS` | `10000` | Most parts in one multipart upload (1.12.0 and later) |
+| `S3_CA_CERT_PATH` | none | PEM file with a custom CA certificate |
 
 #### Advantages
 
@@ -123,7 +165,6 @@ S3_SECRET_ACCESS_KEY=your-spaces-secret
 
 - Network latency for uploads/downloads
 - Data transfer costs
-- Requires internet connectivity
 - Credential management
 
 ### S3 Direct Downloads (302 Redirects)
@@ -133,7 +174,10 @@ By default, artifact downloads are proxied through the Artifact Keeper backend. 
 - **Reduces backend load** - clients download directly from S3
 - **Lowers egress costs** - no data transfer through your backend servers
 - **Improves performance** - S3's global infrastructure serves content faster
-- **Scales infinitely** - no backend bottleneck for downloads
+
+Redirects need two settings: `PRESIGNED_DOWNLOADS_ENABLED=true` and the setting of your storage backend (`S3_REDIRECT_DOWNLOADS`, `GCS_REDIRECT_DOWNLOADS` or `AZURE_REDIRECT_DOWNLOADS`). With only one of them, every download goes through the backend.
+
+Not every download is redirected. Package indexes and other metadata, `HEAD` requests, and the files of some formats always go through the backend.
 
 #### Configuration
 
@@ -141,15 +185,25 @@ By default, artifact downloads are proxied through the Artifact Keeper backend. 
 STORAGE_BACKEND=s3
 S3_BUCKET=artifact-keeper-prod
 S3_REGION=us-east-1
-S3_REDIRECT_DOWNLOADS=true        # Enable 302 redirects
-S3_PRESIGN_EXPIRY=3600            # URL expiry in seconds (default: 1 hour)
+PRESIGNED_DOWNLOADS_ENABLED=true    # Enable presigned downloads
+S3_REDIRECT_DOWNLOADS=true          # Enable 302 redirects for S3
+PRESIGNED_DOWNLOAD_EXPIRY_SECS=300  # URL expiry in seconds (default: 5 minutes)
 ```
+
+The URL points at `S3_ENDPOINT`. If clients cannot reach that address, for example because it is a service name inside your cluster, redirected downloads fail. Set the address that clients use:
+
+```bash
+S3_ENDPOINT=http://minio:9000                # Backend to object store
+S3_PUBLIC_ENDPOINT=https://s3.example.com    # Clients to object store
+```
+
+A reverse proxy at the public address must pass the `Host` header and the path on unchanged, because both are part of the signature.
 
 #### How It Works
 
 1. Client requests artifact download from Artifact Keeper
-2. Backend generates a presigned S3 URL (valid for `S3_PRESIGN_EXPIRY` seconds)
-3. Backend returns `302 Found` with `Location` header pointing to S3
+2. Backend generates a presigned S3 URL (valid for `PRESIGNED_DOWNLOAD_EXPIRY_SECS` seconds)
+3. Backend returns `302 Found` with `Location` header pointing to S3 (`307` for Docker and OCI blobs)
 4. Client downloads directly from S3 using the presigned URL
 
 ```text
@@ -157,9 +211,9 @@ Client                    Artifact Keeper              S3
   |                              |                      |
   |-- GET /artifacts/pkg.tar --> |                      |
   |                              |-- Generate URL -->   |
-  |<-- 302 Location: s3://... -- |                      |
+  |<-- 302 Location: https:// - |                      |
   |                                                     |
-  |------------------- GET s3://... -----------------> |
+  |------------------- GET https://... --------------> |
   |<------------------ [file content] ---------------- |
 ```
 
@@ -171,7 +225,7 @@ When redirect is enabled, responses include:
 HTTP/1.1 302 Found
 Location: https://bucket.s3.amazonaws.com/path?X-Amz-Signature=...
 X-Artifact-Storage: redirect-s3
-Cache-Control: private, max-age=3600
+Cache-Control: private, max-age=300
 ```
 
 The `X-Artifact-Storage` header indicates how the artifact was served:
@@ -181,8 +235,8 @@ The `X-Artifact-Storage` header indicates how the artifact was served:
 
 #### Security Considerations
 
-- Presigned URLs grant temporary access to the specific object
-- URLs expire after `S3_PRESIGN_EXPIRY` seconds
+- Presigned URLs grant temporary access to the specific object. Anyone who has the URL can download it until it expires
+- URLs expire after `PRESIGNED_DOWNLOAD_EXPIRY_SECS` seconds
 - Authentication is still enforced at the backend before generating URLs
 - S3 bucket should block public access; only presigned URLs work
 
@@ -190,9 +244,9 @@ The `X-Artifact-Storage` header indicates how the artifact was served:
 
 When using IAM roles (EC2, ECS, Lambda), AWS credentials are temporary (STS) and expire periodically. A presigned URL's effective lifetime is limited by the remaining lifetime of the credential that generated it — not just the configured expiry. For example, if your STS credentials expire in 60 seconds and you generate a 1-hour presigned URL, the URL is only valid for 60 seconds.
 
-Artifact Keeper automatically refreshes credentials before generating each presigned URL (Option A), ensuring URLs get the full requested lifetime. No configuration needed — this works transparently with any credential source.
+Artifact Keeper caches temporary credentials and refreshes them shortly before they expire (Option A). With the default expiry of 5 minutes this needs no configuration. If you set a much longer `PRESIGNED_DOWNLOAD_EXPIRY_SECS`, a URL can stop working earlier, when the credentials that signed it expire.
 
-For maximum reliability, you can also configure dedicated long-lived IAM credentials specifically for URL signing (Option B):
+For longer URL lifetimes, configure dedicated long-lived IAM credentials specifically for URL signing (Option B):
 
 ```bash
 S3_PRESIGN_ACCESS_KEY_ID=AKIAEXAMPLE...
@@ -203,7 +257,7 @@ The dedicated IAM user only needs `s3:GetObject` permission on your bucket. When
 
 | Approach | Pros | Cons |
 |----------|------|------|
-| Auto-refresh (default) | Zero config, works with any credential source | Adds ~1 metadata API call per redirect |
+| Auto-refresh (default) | Zero config, works with any credential source | A long URL lifetime can be cut short |
 | Dedicated credentials | No expiry concerns, predictable | Requires managing a separate IAM user |
 
 ### CloudFront Integration
@@ -223,15 +277,16 @@ For global distribution and even faster downloads, use CloudFront with signed UR
 STORAGE_BACKEND=s3
 S3_BUCKET=artifact-keeper-prod
 S3_REGION=us-east-1
+PRESIGNED_DOWNLOADS_ENABLED=true
 S3_REDIRECT_DOWNLOADS=true
 
 # CloudFront settings
 CLOUDFRONT_DISTRIBUTION_URL=https://d1234567890.cloudfront.net
 CLOUDFRONT_KEY_PAIR_ID=APKAEIBAERJR2EXAMPLE
 CLOUDFRONT_PRIVATE_KEY_PATH=/etc/artifact-keeper/cloudfront-private-key.pem
-# Or inline:
-# CLOUDFRONT_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n..."
 ```
+
+The key must be in PKCS#8 format: the file starts with `-----BEGIN PRIVATE KEY-----`. A file that starts with `-----BEGIN RSA PRIVATE KEY-----` does not work. You can pass the key in `CLOUDFRONT_PRIVATE_KEY` instead, with real line breaks, not `\n`.
 
 #### CloudFront Setup
 
@@ -243,7 +298,7 @@ CLOUDFRONT_PRIVATE_KEY_PATH=/etc/artifact-keeper/cloudfront-private-key.pem
 2. **Create CloudFront Key Pair**
    ```bash
    # Generate RSA key pair
-   openssl genrsa -out cloudfront-private-key.pem 2048
+   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out cloudfront-private-key.pem
    openssl rsa -in cloudfront-private-key.pem -pubout -out cloudfront-public-key.pem
    ```
 
@@ -288,16 +343,15 @@ When CloudFront is configured, downloads redirect to the CDN:
 
 ```http
 HTTP/1.1 302 Found
-Location: https://d1234567890.cloudfront.net/path?Policy=...&Signature=...&Key-Pair-Id=...
+Location: https://d1234567890.cloudfront.net/path?Expires=...&Signature=...&Key-Pair-Id=...
 X-Artifact-Storage: redirect-cloudfront
-Cache-Control: private, max-age=3600
+Cache-Control: private, max-age=300
 ```
 
 #### Fallback Behavior
 
-If CloudFront configuration is incomplete or fails:
-1. Falls back to S3 presigned URLs (if S3 redirect enabled)
-2. Falls back to proxied download (if all else fails)
+- If a CloudFront setting is missing or the key file cannot be read, downloads redirect to S3 presigned URLs.
+- If signing a URL fails, for example because the key has the wrong format, the download goes through the backend.
 
 ### Disabling Redirects
 
@@ -339,7 +393,7 @@ AZURE_CLIENT_ID=your-client-id
 AZURE_CLIENT_SECRET=your-client-secret
 ```
 
-**Managed Identity** (for workloads on Azure VMs, AKS, App Service):
+**Managed Identity** (for workloads that can reach the Azure Instance Metadata Service, such as Azure VMs and AKS):
 
 ```bash
 STORAGE_BACKEND=azure
@@ -365,14 +419,20 @@ az role assignment create \
 
 ```bash
 AZURE_STORAGE_ENDPOINT=https://custom.endpoint.com   # Azure Government/China clouds
-AZURE_REDIRECT_DOWNLOADS=true                        # Enable SAS URL redirects (Shared Key only)
-AZURE_SAS_EXPIRY=3600                               # SAS token lifetime in seconds (default: 1 hour)
-STORAGE_PATH_FORMAT=native                           # native, artifactory, or migration
+AZURE_PROXY_CACHE_ENABLED=true                       # Keep the proxy cache in Azure (1.12.0 and later)
 ```
+
+Without `AZURE_PROXY_CACHE_ENABLED=true`, content cached by remote repositories is kept on the local filesystem under `STORAGE_PATH`, even with `STORAGE_BACKEND=azure`. With more than one replica, `STORAGE_PATH` must then be shared storage. Turning the setting on starts with an empty cache.
 
 #### Direct Downloads with SAS URLs
 
-When `AZURE_REDIRECT_DOWNLOADS=true` and Shared Key auth is configured, artifact downloads redirect to a Shared Access Signature (SAS) URL:
+With Shared Key auth, artifact downloads can redirect to a Shared Access Signature (SAS) URL:
+
+```bash
+PRESIGNED_DOWNLOADS_ENABLED=true
+AZURE_REDIRECT_DOWNLOADS=true
+PRESIGNED_DOWNLOAD_EXPIRY_SECS=300   # URL expiry in seconds (default: 5 minutes)
+```
 
 ```http
 HTTP/1.1 302 Found
@@ -380,7 +440,7 @@ Location: https://myaccount.blob.core.windows.net/artifacts/path?sv=2021-06-08&s
 X-Artifact-Storage: redirect-azure
 ```
 
-SAS tokens are read-only and expire after `AZURE_SAS_EXPIRY` seconds.
+SAS tokens are read-only and expire after `PRESIGNED_DOWNLOAD_EXPIRY_SECS` seconds. `AZURE_SAS_EXPIRY` has no effect on downloads. If clients cannot reach `AZURE_STORAGE_ENDPOINT`, set the address they use in `AZURE_STORAGE_PUBLIC_ENDPOINT`.
 
 SAS URL generation requires Shared Key authentication. When using Azure RBAC, redirect downloads are automatically disabled and artifacts are proxied through the backend instead.
 
@@ -433,19 +493,15 @@ gcloud storage buckets add-iam-policy-binding gs://my-bucket \
   --role="roles/storage.objectAdmin"
 ```
 
-For read-only access (e.g., an edge node that only downloads), use `roles/storage.objectViewer` instead.
-
-#### Optional Settings
-
-```bash
-GCS_REDIRECT_DOWNLOADS=true        # Enable signed URL redirects (Service Account Key only)
-GCS_SIGNED_URL_EXPIRY=3600         # Signed URL lifetime in seconds (default: 1 hour, max: 7 days)
-STORAGE_PATH_FORMAT=native         # native, artifactory, or migration
-```
-
 #### Direct Downloads with V4 Signed URLs
 
-When `GCS_REDIRECT_DOWNLOADS=true`, artifact downloads redirect to a GCS V4 signed URL:
+With a service account key, artifact downloads can redirect to a GCS V4 signed URL:
+
+```bash
+PRESIGNED_DOWNLOADS_ENABLED=true
+GCS_REDIRECT_DOWNLOADS=true
+PRESIGNED_DOWNLOAD_EXPIRY_SECS=300   # URL expiry in seconds (default: 5 minutes)
+```
 
 ```http
 HTTP/1.1 302 Found
@@ -453,25 +509,15 @@ Location: https://storage.googleapis.com/my-bucket/path?X-Goog-Algorithm=GOOG4-R
 X-Artifact-Storage: redirect-gcs
 ```
 
-GCS enforces a maximum signed URL lifetime of 7 days (604800 seconds).
+GCS enforces a maximum signed URL lifetime of 7 days (604800 seconds). `GCS_SIGNED_URL_EXPIRY` has no effect on downloads.
 
 V4 signed URL generation requires Service Account Key authentication. When using ADC/Workload Identity, redirect downloads are automatically disabled and artifacts are proxied through the backend instead.
 
-### Artifactory Migration Mode
+### Moving From Artifactory
 
-All cloud backends (S3, Azure, GCS) support a migration mode for zero-downtime migration from Artifactory:
+Use the [Artifactory migration](/docs/migration/from-artifactory). It copies packages and their metadata.
 
-```bash
-STORAGE_PATH_FORMAT=migration
-```
-
-| Mode | Write Path | Read Path | Use Case |
-|------|-----------|-----------|----------|
-| `native` | `{sha[0:2]}/{sha[2:4]}/{sha}` | Native only | New deployments |
-| `artifactory` | `{sha[0:2]}/{sha}` | Artifactory only | Post-migration |
-| `migration` | Native format | Both native + artifactory fallback | During migration |
-
-Start with `migration` mode, then switch to `native` after confirming all artifacts are accessible.
+Leave `STORAGE_PATH_FORMAT` at `native`. The value `migration` only makes the backend look for a missing file under a second path in the same bucket. It does not import anything: packages that are only in an Artifactory bucket do not appear in Artifact Keeper.
 
 ## MinIO as S3 Alternative
 
@@ -479,36 +525,30 @@ MinIO provides S3-compatible object storage that you can self-host.
 
 ### Docker Compose Setup
 
+Add the MinIO service and these backend settings to your [Docker Compose file](/docs/deployment/docker). Set `MINIO_USER` and `MINIO_PASSWORD` in `.env`.
+
 ```yaml
-version: '3.8'
 services:
   minio:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
     ports:
       - "9000:9000"
       - "9001:9001"
     volumes:
       - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
 
-  artifact-keeper:
-    image: artifact-keeper-backend:latest
+  backend:
     environment:
       STORAGE_BACKEND: s3
       S3_BUCKET: artifacts
       S3_REGION: us-east-1
       S3_ENDPOINT: http://minio:9000
-      S3_ACCESS_KEY_ID: minioadmin
-      S3_SECRET_ACCESS_KEY: minioadmin
-      S3_FORCE_PATH_STYLE: "true"
+      S3_ACCESS_KEY_ID: ${MINIO_USER}
+      S3_SECRET_ACCESS_KEY: ${MINIO_PASSWORD}
     depends_on:
       - minio
 
@@ -521,10 +561,11 @@ volumes:
 Access MinIO console at http://localhost:9001 and create the `artifacts` bucket, or use the CLI:
 
 ```bash
-mc alias set local http://localhost:9000 minioadmin minioadmin
+mc alias set local http://localhost:9000 "$MINIO_USER" "$MINIO_PASSWORD"
 mc mb local/artifacts
-mc policy set download local/artifacts  # Optional: public read
 ```
+
+Keep the bucket private. With public read access, anyone who can reach MinIO can download artifacts from private repositories.
 
 ## Per-Repository Storage Backends
 
@@ -578,35 +619,17 @@ Response:
 
 At startup, Artifact Keeper initializes all backends whose credentials are present in the environment and registers them in an internal `StorageRegistry`. When a handler needs to read or write an artifact, it looks up the repository's `storage_backend` field and routes to the correct backend.
 
-For filesystem backends, each repository gets its own directory under `STORAGE_PATH`. For cloud backends (S3, Azure, GCS), all repositories share the same bucket with content-addressed keys (SHA-256 hashes). Identical artifacts uploaded to different repos are stored once (deduplication).
+For filesystem backends, each repository gets its own directory under `STORAGE_PATH`. For cloud backends (S3, Azure, GCS), all repositories share the same bucket. Some files are stored under their SHA-256 hash, so identical files in several repositories are stored once. Many package formats use path-based keys instead, and those files are not deduplicated.
 
 ### Operational Notes
 
 - **Credential rotation**: Static credentials (access keys, storage account keys) require a process restart. Token-based auth (Azure RBAC, GCS Workload Identity) refreshes automatically.
-- **Backup**: With mixed backends, a complete backup must cover all active storage locations. Use the `/admin/storage-backends` endpoint to inventory which backends are in use.
+- **Backup**: With mixed backends, a complete backup must cover all active storage locations. `GET /api/v1/admin/storage-backends` lists the backends that are available. The `storage_backend` field of each repository shows which one it uses.
 - **Garbage collection**: The GC service handles mixed backends correctly, resolving the correct storage backend for each orphaned artifact independently.
 
-## Storage Layout
+## Metadata Storage
 
-Regardless of backend, artifacts are organized hierarchically:
-
-### Key/Path Structure
-
-```text
-{repository_id}/packages/{package_name}/{version}/{artifact_filename}
-```
-
-Examples:
-
-```text
-repo-123/packages/my-app/1.0.0/my-app-1.0.0.tar.gz
-repo-456/packages/@scope/package/2.1.3/package-2.1.3.tgz
-repo-789/packages/my-image/latest/manifest.json
-```
-
-### Metadata Storage
-
-Artifact metadata is stored in PostgreSQL, not in the storage backend. The storage backend only contains the binary artifact files.
+Artifact metadata is stored in PostgreSQL. The storage backend holds the files, so neither is a complete backup without the other. The key or path of a file is internal, differs between formats, and can change between versions.
 
 ## Garbage Collection
 
@@ -768,7 +791,7 @@ Beyond garbage collection, Artifact Keeper exposes a deduplicated, per-prefix br
 
 ### Per-Prefix Storage Tree
 
-`GET /repositories/:key/storage/tree` returns a folder-level rollup of a repository's storage, read from a materialized cache rather than walking the artifact table:
+`GET /api/v1/repositories/{key}/storage/tree` returns a folder-level rollup of a repository's storage, read from a materialized cache rather than walking the artifact table:
 
 ```bash
 curl "https://registry.example.com/api/v1/repositories/my-repo/storage/tree?prefix=com/mycompany&depth=2" \
@@ -788,7 +811,7 @@ curl "https://registry.example.com/api/v1/repositories/my-repo/storage/tree?pref
   },
   "children": [],
   "truncated": false,
-  "max_materialized_depth": 5,
+  "max_materialized_depth": 16,
   "computed_at": "2026-02-01T12:00:00Z"
 }
 ```
@@ -797,81 +820,28 @@ curl "https://registry.example.com/api/v1/repositories/my-repo/storage/tree?pref
 
 ### Backend-Aware Dedup Accounting
 
-The repository- and instance-level storage totals (including the per-repo `storage_used_bytes` field returned by `GET /repositories`) are computed by a dedicated accounting pass over three physical sources: the `artifacts` table, `oci_blobs` (OCI layers), and `proxy_cache_artifacts`. Every physical object is identified by a dedup key, and how a key shared across repositories is counted depends on the storage backend:
+The repository- and instance-level storage totals (including the per-repo `storage_used_bytes` field returned by `GET /api/v1/repositories`) are computed by a dedicated accounting pass over three physical sources: the `artifacts` table, `oci_blobs` (OCI layers), and `proxy_cache_artifacts`. Every physical object is identified by a dedup key, and how a key shared across repositories is counted depends on the storage backend:
 
 - **Filesystem** (`DedupScope::PerRepo`): each repository has its own directory, so a digest present in two repositories is two physical files. `shared_bytes` is always 0 and the instance total sums every `(repository, key)` pair.
 - **Cloud backends** (S3/GCS/Azure, `DedupScope::Instance`): one physical object backs a digest across every repository that references it, so a key seen in more than one repository is counted as `shared`, and the instance total counts each global key once.
 
 This accounting is read-only and does not feed quota enforcement, which continues to check the live logical sum so that switching to the deduplicated figure never silently loosens an operator's configured limit.
 
-## Storage Migration
+## Changing the Storage Backend
 
-### From Filesystem to S3
+There is no tool that moves artifacts from one storage backend to another. If you change `STORAGE_BACKEND`, only new repositories use the new backend. Existing repositories stay on the backend they were created with, so keep its settings and its data.
 
-1. Configure S3 backend settings
-2. Run migration tool:
-
-```bash
-cargo run --bin migrate-storage -- \
-  --from filesystem \
-  --from-path /var/lib/artifact-keeper/artifacts \
-  --to s3 \
-  --s3-bucket artifact-keeper-prod
-```
-
-3. Verify migration:
-
-```bash
-cargo run --bin migrate-storage -- --verify
-```
-
-4. Update backend configuration to use S3
-5. Restart backend services
-
-### From S3 to Filesystem
-
-Same process in reverse:
-
-```bash
-cargo run --bin migrate-storage -- \
-  --from s3 \
-  --s3-bucket artifact-keeper-prod \
-  --to filesystem \
-  --to-path /var/lib/artifact-keeper/artifacts
-```
+To move the content, create a repository on the new backend and publish the artifacts to it again.
 
 ## Performance Tuning
 
-### Filesystem
-
-```bash
-# Use faster filesystem for metadata
-STORAGE_PATH=/mnt/ssd/artifacts
-
-# Enable direct I/O for large files
-STORAGE_DIRECT_IO=true
-
-# Adjust buffer sizes
-STORAGE_BUFFER_SIZE=1048576  # 1 MB
-```
-
 ### S3
 
-```bash
-# Multipart upload threshold
-S3_MULTIPART_THRESHOLD=104857600  # 100 MB
-
-# Chunk size for multipart uploads
-S3_MULTIPART_CHUNK_SIZE=10485760  # 10 MB
-
-# Connection pooling
-S3_MAX_CONNECTIONS=50
-
-# Enable transfer acceleration (AWS S3 only)
-S3_USE_TRANSFER_ACCELERATION=true
-```
+Multipart uploads are automatic; there is no threshold or chunk size to set. To take download traffic off the backend, use [S3 direct downloads](#s3-direct-downloads-302-redirects).
 
 ## Backup Considerations
+
+A copy of the files alone cannot be restored without the database. See [Backup and Restore](/docs/advanced/backup) for a complete backup.
 
 ### Filesystem Backend
 
@@ -887,7 +857,7 @@ tar -czf artifacts-backup.tar.gz /var/lib/artifact-keeper/artifacts
 
 ### S3 Backend
 
-Enable versioning and lifecycle policies:
+Enable versioning, and a lifecycle rule for old versions. The rule must act on noncurrent versions only: a rule that expires current objects deletes artifacts that are still in use.
 
 ```bash
 # Enable versioning
@@ -924,18 +894,21 @@ Monitor these metrics:
 ### Prometheus Metrics
 
 ```text
-artifact_keeper_storage_size_bytes
-artifact_keeper_storage_objects_total
-artifact_keeper_storage_upload_duration_seconds
-artifact_keeper_storage_download_duration_seconds
-artifact_keeper_storage_errors_total
+ak_storage_used_bytes
+ak_storage_disk_state
+ak_storage_disk_used_percent
+ak_storage_gc_bytes_freed_total
+ak_storage_gc_delete_failures_total
 ```
+
+The `ak_storage_gc_*` metrics exist since 1.12.0, the `ak_storage_disk_*` metrics since 1.13.0. See [Metrics](/docs/monitoring/metrics/) for how to collect them.
 
 ### Health Checks
 
+`GET /health` includes a check of the storage backend:
+
 ```bash
-# Check storage backend connectivity
-curl https://registry.example.com/api/v1/admin/health/storage
+curl https://registry.example.com/health
 ```
 
 ## Troubleshooting
@@ -962,8 +935,6 @@ curl -v https://s3.us-east-1.amazonaws.com
 
 ### High Storage Costs
 
-- Enable garbage collection
-- Set retention policies
-- Use S3 lifecycle rules to move to cheaper storage classes
-- Compress artifacts before upload
-- Deduplicate using content-addressable storage
+- Turn on [blob garbage collection](#scheduled-gc), which is off by default
+- Set up [lifecycle policies](/docs/advanced/lifecycle) to delete old artifacts
+- Use only S3 storage classes with immediate access. Artifact Keeper does not restore archived objects, so downloads of objects in an archive class fail

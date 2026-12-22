@@ -9,7 +9,43 @@ This page describes 1.2.x and later. The search backend changed from Meilisearch
 
 # Configuration
 
-Artifact Keeper is configured using environment variables. All configuration options are documented below.
+Settings the server needs to start, such as the database, storage and secrets, come from environment variables. Everything you manage in the web UI or through the API is stored in PostgreSQL. This page lists the most common variables. See the [environment variable reference](/docs/reference/environment/) for the rest.
+
+## Where Configuration Is Stored
+
+Artifact Keeper has no configuration file of its own. Configuration lives in two places:
+
+| Where | What | How you change it |
+|-------|------|-------------------|
+| **Environment variables** | Database URL, storage backend and credentials, `JWT_SECRET` and other encryption keys, bind address, search and scanner URLs, SMTP | Change the variable and restart the backend |
+| **PostgreSQL** | Repositories, users, groups, permissions, API tokens, SSO providers, lifecycle policies, webhooks, signing keys, plugins, peers, system settings | Web UI or REST API, no restart |
+
+The filesystem is also used for:
+
+- **An optional env file.** At startup the backend loads the file named in `AK_ENV_FILE`, or `.env` in its working directory. It only sets environment variables, and a variable that is already set wins.
+- **Mounted secrets.** Secrets such as `DATABASE_URL`, `JWT_SECRET` and `S3_SECRET_ACCESS_KEY` can be read from a file: set `JWT_SECRET_FILE=/run/secrets/jwt-secret` instead of `JWT_SECRET`.
+- **Artifacts.** With `STORAGE_BACKEND=filesystem`, artifact content is stored under `STORAGE_PATH`. That is data, not configuration.
+- **WASM plugins.** Plugin files are stored in `PLUGINS_DIR`. From 1.13.0 this is only a cache, and the database holds a copy. On 1.11 and 1.12 it is the only copy.
+
+OIDC and LDAP can be set in either place. If you set the `OIDC_*` or `LDAP_*` variables, the backend creates that provider in the database and writes the variables to it again at every start, so they win over changes made to the same settings in the web UI. If a provider with a different name already exists, the variables are ignored. If you later remove the variables, the backend disables that provider at the next start. To keep using it, enable it again in the web UI or through the API.
+
+### What to Back Up
+
+To rebuild an instance you need:
+
+1. The PostgreSQL database
+2. The artifact storage
+3. Your environment variables, above all `JWT_SECRET` and any other encryption key you set. SSO secrets in the database are encrypted with `SSO_ENCRYPTION_KEY`, or with `JWT_SECRET` if that is not set, and cannot be read without it
+4. On 1.11 and 1.12, the `PLUGINS_DIR` directory, if you installed WASM plugins
+
+### Export Repository Configuration
+
+From 1.12.0, an administrator can export repositories and their settings as JSON, to review them or apply them to another instance. Secrets are replaced by placeholders. Users, permissions, policies and system settings are not included.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  https://registry.example.com/api/v1/admin/config/export > ak-config.json
+```
 
 ## Core Configuration
 
@@ -17,8 +53,8 @@ Artifact Keeper is configured using environment variables. All configuration opt
 |----------|----------|---------|-------------|
 | `DATABASE_URL` | **Yes** | - | PostgreSQL connection string (e.g., `postgresql://user:pass@localhost/artifact_keeper`) |
 | `BIND_ADDRESS` | No | `0.0.0.0:8080` | Server bind address and port |
-| `LOG_LEVEL` | No | `info` | Logging level: `trace`, `debug`, `info`, `warn`, `error` |
-| `DEMO_MODE` | No | `false` | Enable read-only demo mode (disables writes) |
+| `RUST_LOG` | No | `info` in the container images | Logging level: `trace`, `debug`, `info`, `warn`, `error`. Without the images the default is verbose; set `info` in production. |
+| `DEMO_MODE` | No | `false` | Read-only demo mode: write requests are refused with 403, except for signing in |
 
 ## Storage Configuration
 
@@ -26,19 +62,19 @@ Artifact Keeper is configured using environment variables. All configuration opt
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `STORAGE_BACKEND` | No | `filesystem` | Storage backend: `filesystem` or `s3` |
-| `STORAGE_PATH` | No | `/var/lib/artifact-keeper/artifacts` | Local filesystem path for artifact storage |
+| `STORAGE_BACKEND` | No | `filesystem` | Storage backend: `filesystem`, `s3`, `gcs` or `azure`. The backend does not start with any other value |
+| `STORAGE_PATH` | No | `/var/lib/artifact-keeper/artifacts` | Local filesystem path for artifact storage. Must be absolute |
 
 ### S3-Compatible Storage
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `STORAGE_BACKEND` | No | `filesystem` | Set to `s3` to use S3-compatible storage |
-| `S3_BUCKET` | No | - | S3 bucket name for artifact storage |
-| `S3_REGION` | No | - | AWS region (e.g., `us-east-1`) |
+| `S3_BUCKET` | With `s3` | - | S3 bucket name for artifact storage |
+| `S3_REGION` | No | `us-east-1` | AWS region |
 | `S3_ENDPOINT` | No | - | Custom S3 endpoint URL (for MinIO, DigitalOcean Spaces, etc.) |
-| `AWS_ACCESS_KEY_ID` | No | - | AWS access key ID (can also be set via AWS SDK defaults) |
-| `AWS_SECRET_ACCESS_KEY` | No | - | AWS secret access key (can also be set via AWS SDK defaults) |
+| `S3_ACCESS_KEY_ID` | No | - | Access key ID. `AWS_ACCESS_KEY_ID` is used when this pair is not set |
+| `S3_SECRET_ACCESS_KEY` | No | - | Secret access key. `AWS_SECRET_ACCESS_KEY` is used when this pair is not set |
 
 ## Authentication & Security
 
@@ -46,8 +82,7 @@ Artifact Keeper is configured using environment variables. All configuration opt
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `JWT_SECRET` | **Yes** | - | Secret key for signing JWT tokens (use a secure random string) |
-| `JWT_EXPIRATION_SECS` | No | `86400` | JWT token expiration in seconds (default: 24 hours) |
+| `JWT_SECRET` | **Yes** | - | Secret key for signing JWT tokens. The backend does not start if it is shorter than 32 characters, easy to guess or a known placeholder |
 | `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` | No | `30` | Access token expiration in minutes |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | No | `7` | Refresh token expiration in days |
 
@@ -64,6 +99,8 @@ openssl rand -hex 32
 | `OIDC_CLIENT_ID` | No | - | OIDC client ID from your identity provider |
 | `OIDC_CLIENT_SECRET` | No | - | OIDC client secret from your identity provider |
 
+Set all three: the provider is created only when none of them is missing.
+
 Supported OIDC providers: Google, Okta, Auth0, Keycloak, Azure AD, and any OpenID Connect compliant provider.
 
 ### LDAP Authentication
@@ -73,21 +110,23 @@ Supported OIDC providers: Google, Okta, Auth0, Keycloak, Azure AD, and any OpenI
 | `LDAP_URL` | No | - | LDAP server URL (e.g., `ldap://ldap.example.com:389`) |
 | `LDAP_BASE_DN` | No | - | LDAP base DN for user searches (e.g., `dc=example,dc=com`) |
 
+Set both to create the provider.
+
 ## Security Scanning
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `TRIVY_URL` | No | - | Trivy server URL for vulnerability scanning (e.g., `http://trivy:8080`) |
-| `SCAN_WORKSPACE_PATH` | No | `/scan-workspace` | Temporary workspace directory for scanning artifacts |
+| `TRIVY_URL` | No | - | Trivy server URL for vulnerability scanning (e.g., `http://trivy:8090`) |
+| `SCAN_WORKSPACE_PATH` | No | `/scan-workspace` | Temporary workspace directory for scanning artifacts. Must be absolute when `STORAGE_BACKEND=filesystem` |
 
-When `TRIVY_URL` is set, Artifact Keeper automatically scans artifacts for vulnerabilities. Requires a running Trivy server.
+`TRIVY_URL` only tells the backend where Trivy runs. Nothing is scanned until you turn scanning on for a repository: it is off by default. See [Vulnerability Scanning](/docs/security/scanning/#configuration).
 
 **Docker Compose includes Trivy by default**:
 ```yaml
 services:
   trivy:
-    image: aquasec/trivy:latest
-    command: server --listen 0.0.0.0:8080
+    image: ghcr.io/aquasecurity/trivy:0.76.0
+    command: ["server", "--listen", "0.0.0.0:8090"]
 ```
 
 ## Search Integration
@@ -95,33 +134,40 @@ services:
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OPENSEARCH_URL` | No | - | OpenSearch server URL for full-text search (e.g., `http://opensearch:9200`) |
-| `OPENSEARCH_USERNAME` | No | - | OpenSearch username (required for the default security plugin) |
+| `OPENSEARCH_USERNAME` | No | - | OpenSearch username, when the cluster requires a login |
 | `OPENSEARCH_PASSWORD` | No | - | OpenSearch password |
 | `OPENSEARCH_ALLOW_INVALID_CERTS` | No | `false` | Skip TLS certificate verification. Only set to `true` for self-signed dev clusters. |
 
-When configured, enables fast full-text search across all artifacts, repositories, and metadata. On first boot the backend auto-reindexes from PostgreSQL, so no data migration step is required.
+When configured, enables fast full-text search across all artifacts, repositories, and metadata. If the index is empty when the backend starts, it is filled from PostgreSQL in the background. If OpenSearch cannot be reached at startup, the backend runs without it until you restart the backend.
 
 ## Example Configurations
+
+:::caution[Did you copy an example secret?]
+Earlier versions of this page showed an example `JWT_SECRET` that the backend accepts. If yours is readable text copied from here, replace it: anyone who knows the secret can sign in as any user. Generate a new one with `openssl rand -hex 32`, but read [Changing `JWT_SECRET`](#changing-jwt_secret) before you restart the backend. The change makes repository signing keys unreadable, and stored credentials too unless you follow the steps there. Afterwards, check for users and API tokens you do not recognize.
+:::
 
 ### Minimal Configuration (Development)
 
 ```bash
 # .env file
-DATABASE_URL=postgresql://postgres:postgres@localhost/artifact_keeper
-JWT_SECRET=dev-secret-change-in-production
+DATABASE_URL=postgresql://postgres:<db-password>@localhost/artifact_keeper
+# Generate with: openssl rand -hex 32
+JWT_SECRET=change-me
 STORAGE_BACKEND=filesystem
 STORAGE_PATH=/tmp/artifacts
-LOG_LEVEL=debug
+RUST_LOG=debug
 ```
 
 ### Production Configuration (AWS)
 
 ```bash
 # .env file
-DATABASE_URL=postgresql://artifact_keeper:secure_password@db.example.com/artifact_keeper
-JWT_SECRET=generated-with-openssl-rand-hex-32
+DATABASE_URL=postgresql://artifact_keeper:<db-password>@db.example.com/artifact_keeper
+# Generate with: openssl rand -hex 32
+JWT_SECRET=change-me
+ENVIRONMENT=production
 BIND_ADDRESS=0.0.0.0:8080
-LOG_LEVEL=info
+RUST_LOG=info
 
 # S3 storage
 STORAGE_BACKEND=s3
@@ -134,7 +180,7 @@ OIDC_CLIENT_ID=your-client-id.apps.googleusercontent.com
 OIDC_CLIENT_SECRET=your-client-secret
 
 # Security scanning
-TRIVY_URL=http://trivy.internal:8080
+TRIVY_URL=http://trivy.internal:8090
 SCAN_WORKSPACE_PATH=/var/lib/artifact-keeper/scan-workspace
 
 # Search
@@ -147,10 +193,12 @@ OPENSEARCH_PASSWORD=your-opensearch-password
 
 ```bash
 # .env file
-DATABASE_URL=postgresql://artifact_keeper:secure_password@postgres:5432/artifact_keeper
-JWT_SECRET=generated-with-openssl-rand-hex-32
+DATABASE_URL=postgresql://artifact_keeper:<db-password>@postgres:5432/artifact_keeper
+# Generate with: openssl rand -hex 32
+JWT_SECRET=change-me
+ENVIRONMENT=production
 BIND_ADDRESS=0.0.0.0:8080
-LOG_LEVEL=info
+RUST_LOG=info
 
 # Filesystem storage
 STORAGE_BACKEND=filesystem
@@ -161,44 +209,56 @@ LDAP_URL=ldap://ldap.corp.example.com:389
 LDAP_BASE_DN=dc=corp,dc=example,dc=com
 
 # Security scanning
-TRIVY_URL=http://trivy:8080
+TRIVY_URL=http://trivy:8090
 SCAN_WORKSPACE_PATH=/var/lib/artifact-keeper/scan-workspace
 ```
 
 ### Docker Compose Configuration
+
+The project's `docker-compose.yml` already sets the database, Trivy and OpenSearch addresses. An override file only needs what you change, here S3 storage on MinIO:
 
 ```yaml
 # docker-compose.override.yml
 services:
   backend:
     environment:
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/artifact_keeper
-      - JWT_SECRET=${JWT_SECRET:-change-this-in-production}
-      - LOG_LEVEL=info
       - STORAGE_BACKEND=s3
       - S3_BUCKET=artifacts
       - S3_REGION=us-east-1
       - S3_ENDPOINT=http://minio:9000
-      - AWS_ACCESS_KEY_ID=minioadmin
-      - AWS_SECRET_ACCESS_KEY=minioadmin
-      - TRIVY_URL=http://trivy:8080
-      - OPENSEARCH_URL=http://opensearch:9200
-      - OPENSEARCH_USERNAME=admin
-      - OPENSEARCH_PASSWORD=admin
-      - OPENSEARCH_ALLOW_INVALID_CERTS=true
+      - S3_ACCESS_KEY_ID=${S3_ACCESS_KEY_ID}
+      - S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY}
 ```
 
 ## Configuration Validation
 
-On startup, Artifact Keeper validates all required configuration and provides helpful error messages:
+The backend stops at startup when a required setting is missing or invalid, and the error names the variable:
 
 ```
-ERROR: DATABASE_URL is required but not set
-ERROR: JWT_SECRET is required but not set
-ERROR: S3_BUCKET is required when STORAGE_BACKEND=s3
+DATABASE_URL not set
+JWT_SECRET is unsuitable: it is shorter than 32 characters.
+S3_BUCKET not set
 ```
 
-Check logs after starting to ensure configuration is correct.
+Check the logs after starting to ensure configuration is correct.
+
+## Changing `JWT_SECRET`
+
+Changing `JWT_SECRET` has these effects:
+
+- Everyone has to sign in again. Passwords and API tokens keep working.
+- Repository signing keys can no longer be read, and there is no way to keep them. After the restart, [rotate each key](/docs/security/signing/) and have clients import the new public key. Until they do, they reject the repository's signatures. For a Hex repository, revoke the key instead: a new one is created.
+- If `SSO_ENCRYPTION_KEY` is not set, these can no longer be read either: OIDC client secrets, LDAP bind passwords, upstream repository credentials, egress proxy URLs and the API keys of saved remote instances. Enter them again, or keep them as described below.
+
+To keep those credentials, set `SSO_ENCRYPTION_KEY` to the **old** `JWT_SECRET` in the same restart that changes `JWT_SECRET`:
+
+1. Back up the database and write down the old `JWT_SECRET`.
+2. Set `SSO_ENCRYPTION_KEY` to exactly the old value, and `JWT_SECRET` to the new one, on every backend instance. Docker Compose does not pass `SSO_ENCRYPTION_KEY` on from `.env`: add `SSO_ENCRYPTION_KEY: ${SSO_ENCRYPTION_KEY:?}` to the backend's `environment` in `docker-compose.override.yml`. With the Helm chart, use `secrets.ssoEncryptionKey`.
+3. Restart all backend instances together, then test an SSO sign-in and a download through a Remote repository that uses credentials.
+
+Keep that `SSO_ENCRYPTION_KEY` from then on. If the old secret was a published example, anyone with a copy of your database can still decrypt these credentials. In that case set a new random `SSO_ENCRYPTION_KEY` instead and enter them again.
+
+If `SSO_ENCRYPTION_KEY` is already set, leave it as it is; the numbered steps do not apply.
 
 ## Security Best Practices
 
@@ -206,9 +266,9 @@ Check logs after starting to ensure configuration is correct.
 2. **Use environment-specific `.env` files**: Keep production secrets separate from development
 3. **Restrict database access**: Use dedicated database users with minimal required permissions
 4. **Enable HTTPS**: Always use TLS in production (configure via reverse proxy)
-5. **Rotate secrets regularly**: Update `JWT_SECRET` and API keys periodically
+5. **Rotate secrets with care**: Changing `JWT_SECRET` signs everyone out and makes repository signing keys unreadable. Without `SSO_ENCRYPTION_KEY`, stored credentials become unreadable too. See [Changing `JWT_SECRET`](#changing-jwt_secret)
 6. **Limit token expiration**: Keep `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` short (15-30 minutes)
-7. **Enable scanning**: Configure `TRIVY_URL` to scan all artifacts for vulnerabilities
+7. **Enable scanning**: Turn it on for each repository that needs it; it is off by default
 
 ## Next Steps
 

@@ -9,45 +9,88 @@ This page describes 1.2.x and later. The search backend changed from Meilisearch
 
 Configure Artifact Keeper using environment variables. This page provides a complete reference of all available configuration options.
 
+:::caution[Settings that have no effect]
+Earlier versions of this page listed settings that the backend does not read. It ignores them without a warning, so check your deployment for them, above all these, which look like security controls:
+
+- **Transport and access:** `REQUIRE_HTTPS`, `DB_SSL_MODE`, `CORS_ALLOWED_ORIGINS` and the other `CORS_ALLOWED_*` settings, `PEER_SECRET_KEY`, `DISABLE_AUTH`
+- **Tokens and SSO:** `JWT_EXPIRATION_SECS`, all `SAML_*` settings, including `SAML_REQUIRE_SIGNED_ASSERTIONS` and `SAML_ADMIN_GROUP`
+- **Scanning:** `TRIVY_ENABLED`, `SCAN_ON_UPLOAD`, `BLOCK_VULNERABLE_UPLOADS`, `VULNERABILITY_SEVERITY_THRESHOLD`
+- **Plugins:** `PLUGIN_REQUIRE_SIGNATURE`, `PLUGIN_TRUSTED_KEYS`, `PLUGIN_ALLOWED_SOURCES`, `PLUGIN_ALLOW_NETWORK`
+- **Backups and audit:** `BACKUP_ENABLED`, `BACKUP_ENCRYPTION`, `BACKUP_ENCRYPTION_KEY`, `AUDIT_LOG_ENABLED`, `AUDIT_LOG_PATH`
+
+The sections below give the setting or API call that does the job, where there is one. [High-Security Configuration](#high-security-configuration) puts them together.
+:::
+
 ## Core Settings
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `BIND_ADDRESS` | No | `0.0.0.0:8080` | HTTP server bind address in `host:port` form. (There is no separate `PORT`/`HOST` variable.) |
-| `RUST_LOG` | No | `info` | Log level (trace, debug, info, warn, error) |
-| `LOG_FORMAT` | No | `pretty` | Diagnostics stdout log format. Accepted values are `pretty` (human-readable multi-line) and `json` (one JSON object per line, for structured stdout collection). Unrecognized values fall back to `pretty`. |
+| `RUST_LOG` | No | `info` in the container images | Log level (trace, debug, info, warn, error), or a filter per module. When it is unset, as in an install without the images, the backend uses `artifact_keeper_backend=debug,tower_http=debug,sqlx::query=info`; set `info` there in production. |
+| `LOG_FORMAT` | No | `text` | Format of the log on stdout. `text` is human-readable, one line per event; `json` writes one JSON object per line, for log collectors. `pretty` is an older name for `text`, and any other value also gives `text`. |
 | `LOG_PROBE_REQUESTS` | No | `false` | Log the per-request "Request completed" line for health/readiness/liveness probe endpoints (`/health`, `/healthz`, `/ready`, `/readyz`, `/livez`). Off by default so probe polling does not bury real request logs; a non-2xx probe response is always logged. Read once at first request. |
-| `ENVIRONMENT` | No | `production` | Runtime environment. Set to `development` to disable the `Secure` flag on auth cookies, allowing cookie-based auth over plain HTTP. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy). |
+| `ENVIRONMENT` | No | behaves as `production` when unset | Runtime environment. The project's Docker Compose file and the Helm chart's default values set it to `development`, so set `production` yourself. `development` turns off the `Secure` flag on auth cookies, even with `AK_ENFORCE_HTTPS=true`, and allows browser requests from localhost and private-network origins. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy). |
 | `DEMO_MODE` | No | `false` | Enable demo mode (read-only) |
-| `BASE_URL` | No | - | Public base URL (e.g., https://registry.example.com) |
+| `AK_EXTERNAL_URL` | No | - | Public base URL (e.g., `https://registry.example.com`). See [Network Security](#network-security) for the full behavior. |
+| `SHUTDOWN_DRAIN_SECS` | No | `0` | Since 1.13.0. Seconds a stopping backend keeps serving after the stop signal (SIGTERM, Ctrl+C or a Windows service stop) before it closes its listeners. `/readyz` answers `503` from the signal on, so a load balancer takes the replica out of rotation while it still serves. `0` closes the listeners at once, as before. Values above `300` are capped. Behind a Kubernetes Service or ingress, 5 to 10 seconds is typical; keep `terminationGracePeriodSeconds` above the drain plus the longest request. See [Health Checks](/docs/monitoring/health-checks/#readyz--readiness-probe). |
+
+## Secrets from Files
+
+To keep a secret out of the environment, for example with Docker or Kubernetes secrets, put it in a file and set the variable's name with `_FILE` added to the path of that file:
+
+```bash
+DATABASE_URL_FILE=/run/secrets/database_url
+JWT_SECRET_FILE=/run/secrets/jwt_secret
+```
+
+This works for:
+
+- **Core and sign-in:** `DATABASE_URL`, `JWT_SECRET`, `ADMIN_PASSWORD`, `SSO_ENCRYPTION_KEY`, `OIDC_CLIENT_SECRET`, `LDAP_BIND_PASSWORD`
+- **Storage:** `S3_SECRET_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `S3_PRESIGN_SECRET_ACCESS_KEY`, `AZURE_STORAGE_ACCESS_KEY`, `AZURE_CLIENT_SECRET`
+- **Integrations:** `SMTP_PASSWORD`, `OPENSEARCH_PASSWORD`, `PEER_API_KEY`, `GITHUB_TOKEN`, `DEPENDENCY_TRACK_API_KEY`, `TRIVY_ADAPTER_TOKEN`, `TRIVY_ADAPTER_VULNDB_TOKEN`
+- **Encryption keys:** `AK_WEBHOOK_SECRET_KEY`, `MIGRATION_ENCRYPTION_KEY`
+
+If both variables are set, the one without `_FILE` is used. Spaces and line breaks around the secret in the file are ignored. A file that is missing or empty is an error, not an unset secret: for `DATABASE_URL`, `JWT_SECRET`, `ADMIN_PASSWORD`, `OIDC_CLIENT_SECRET`, `OPENSEARCH_PASSWORD`, `PEER_API_KEY` and `SMTP_PASSWORD` the backend does not start. For `LDAP_BIND_PASSWORD` and `GITHUB_TOKEN` it logs an error and goes on without the secret. `DEPENDENCY_TRACK_API_KEY_FILE` is an exception: it is read when the key is needed, and until the file exists Dependency-Track is only reported as not ready.
 
 ## Database
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `DATABASE_URL` | Yes | - | PostgreSQL connection string (postgres://user:pass@host:port/db) |
+| `DATABASE_URL` | Yes | - | PostgreSQL connection string (postgres://user:pass@host:port/db). Set TLS with the `sslmode` parameter: `?sslmode=require` encrypts the connection, `?sslmode=verify-full&sslrootcert=/path/to/ca.pem` also checks the server certificate and hostname. |
 | `DATABASE_MAX_CONNECTIONS` | No | `50` | Maximum open connections in the pool. Increase for higher concurrency, decrease for databases with restricted connection budgets (shared RDS, PgBouncer). |
 | `DATABASE_MIN_CONNECTIONS` | No | `5` | Minimum idle connections kept warm. Set to 0 to allow the pool to scale down completely. |
 | `DATABASE_ACQUIRE_TIMEOUT_SECS` | No | `5` | Timeout in seconds for acquiring a connection from the pool before returning an error |
 | `DATABASE_IDLE_TIMEOUT_SECS` | No | `600` | Close connections idle longer than this many seconds (10 minutes) |
 | `DATABASE_MAX_LIFETIME_SECS` | No | `1800` | Recycle connections older than this, even if healthy (30 minutes). Useful behind TCP load balancers with an idle disconnect. |
-| `DB_SSL_MODE` | No | `prefer` | PostgreSQL SSL mode (disable, allow, prefer, require) |
 | `SKIP_MIGRATIONS` | No | `false` | Skip automatic database migrations on startup. Use when migrations are applied out-of-band (e.g., via a CI job or init container). |
+| `MIGRATIONS_IGNORE_MISSING` | No | `false` | Since 1.13.0. Lets a backend start on a database that a newer release has already migrated, as long as the newer migrations are backward compatible (an "expand"), or are a "contract" whose matching expand this binary already contains. It still refuses to start past a contract whose expand is newer than the binary. Use it during rolling upgrades so a pod of the previous release can restart mid-rollout. Accepts `true`, `1`, `yes` or `on`. |
+| `DATABASE_REQUEST_CONCURRENCY` | No | 4 x `DATABASE_MAX_CONNECTIONS` | Since 1.13.0. While the connection pool is busy, at most this many requests run their handler at once; the rest queue at an admission gate. Nothing is queued or shed while the pool has room, and health, readiness and liveness probes are never gated. `0` turns the gate off. |
+| `DATABASE_REQUEST_ACQUIRE_WAIT_MS` | No | `DATABASE_ACQUIRE_TIMEOUT_SECS` x 1000 | Since 1.13.0. Longest a request queues at the admission gate. A request that would wait longer is answered `503 POOL_EXHAUSTED` at once, with a `Retry-After` header. `0` turns the gate off. |
+| `DATABASE_REQUEST_CREDENTIALED_RESERVE_PERCENT` | No | `25` | Since 1.13.0. Share of the admission slots that only requests presenting a credential (an `Authorization` header, an API key header, the session cookie or a `/t/<token>/` path) may take while the pool is busy, so an anonymous flood cannot shed authenticated clients. `0` turns the reserve off. |
+| `DATABASE_REQUEST_CLIENT_SHARE_PERCENT` | No | `25` | Since 1.13.0. Share of the admission slots one client (by client IP) may hold or wait for while another client is waiting. A client alone on a busy pool is not limited. `0` turns the share off. |
+| `DATABASE_PROBE_CONNECTIONS` | No | `1` | Since 1.13.0. Size of a separate connection pool used by `/health` and `/readyz`, so a saturated request pool does not fail readiness. It counts toward the PostgreSQL connection budget (one more connection per replica by default). `0` makes the probes share the request pool, as before 1.13.0. |
 
 ## Authentication
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `JWT_SECRET` | Yes | - | Secret key for signing JWT tokens (generate with `openssl rand -base64 64`) |
-| `JWT_EXPIRATION_SECS` | No | `86400` | Legacy JWT token expiration in seconds (24 hours). Prefer the two settings below. |
+| `JWT_SECRET` | Yes | - | Secret key for signing JWT tokens (generate with `openssl rand -base64 48`) |
 | `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` | No | `30` | Access token expiration in minutes |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | No | `7` | Refresh token expiration in days |
+| `SESSION_REVOCATION_CACHE_TTL_SECS` | No | `5` | Since 1.12.0. How long, in seconds, each replica caches a "session still signed in" verdict. A signed-out access token is refused on every replica within this bound (at once on the replica that handled the logout). Each cache miss costs one indexed lookup; `0` looks up on every request. Values above `300` are clamped. |
 | `ADMIN_PASSWORD` | No | auto-generated | Admin password for first-time setup. If not set, a random password is generated and written to `{STORAGE_PATH}/admin.password` (default: `/data/storage/admin.password`). The API is locked until the admin changes this password. Set this env var to skip the setup lock entirely. |
 | `SKIP_ADMIN_PROVISIONING` | No | `false` | Skip built-in admin user creation on first boot. Use for SSO-only deployments where admin roles are assigned via OIDC/LDAP/SAML group mapping. |
-| `SSO_ENCRYPTION_KEY` | No | - | Encryption key for storing OIDC/LDAP/SAML client secrets in the database |
-| `REQUIRE_HTTPS` | No | `false` | Require HTTPS for all connections |
-| `ALLOW_LOCAL_ADMIN_LOGIN` | No | `false` | When SSO is enabled, local login is disabled by default. Set to `true` to allow the built-in admin account to log in with local credentials even when SSO providers are configured. Intended as a break-glass recovery mechanism. See [Authentication Security](/docs/security/authentication). |
+| `SSO_ENCRYPTION_KEY` | No | `JWT_SECRET` | Encryption key for storing OIDC/LDAP/SAML client secrets in the database. When unset, `JWT_SECRET` is used. |
+| `ALLOW_LOCAL_ADMIN_LOGIN` | No | `false` | While an SSO provider is enabled, the login page hides the username and password form. `true` shows it. This setting changes the login page only: in the web UI and the API, local administrators can log in with their password and other local users cannot, whether it is set or not. To refuse local administrator logins too, use `SSO_DISABLE_ADMIN_BREAK_GLASS` under [Security Hardening](#security-hardening). |
 | `SETUP_PASSWORD_HINT` | No | - | Free-text hint shown alongside the setup lock, telling operators how to retrieve the generated admin password (e.g. a `kubectl exec` command or a link to internal documentation). Leave unset to keep the built-in Docker Compose default. Whitespace-only values are ignored. |
+| `MIGRATION_ENCRYPTION_KEY` | No | built-in key | Encrypts the credentials of saved [migration](/docs/migration/from-nexus) source connections. The built-in key is the same in every installation, so set your own before you save a connection. |
+| `API_TOKEN_EXPIRATION_REQUIRED` | No | - | Fixes the expiration policy for new API tokens. `true` makes every new token expire, `false` does not. When it is set, the policy comes from these `API_TOKEN_EXPIRATION_*` variables and cannot be changed through the API. When it is unset, the other four are ignored and the policy is the one set with `PUT /api/v1/admin/settings/token-policy`. Tokens that already exist are never changed. |
+| `API_TOKEN_EXPIRATION_DAYS_MIN` | No | `1` | Shortest lifetime a new token may have, in days |
+| `API_TOKEN_EXPIRATION_DAYS_MAX` | No | `90` | Longest lifetime a new token may have, in days |
+| `API_TOKEN_EXPIRATION_DAYS_DEFAULT` | No | `90` | Lifetime given to a token that is requested without one. `none` refuses such requests instead. It must lie between the minimum and the maximum, or the backend ignores all five variables and logs a warning. |
+| `API_TOKEN_EXPIRATION_INCLUDE_SERVICE_ACCOUNTS` | No | `false` | `true` applies the policy to service account tokens too. By default they may still be created without an expiration. |
+
+No setting makes the backend refuse plain HTTP. Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy), and set `ENVIRONMENT=production` and `AK_ENFORCE_HTTPS=true` (see [Network Security](#network-security)) so auth cookies are always marked `Secure`. With `ENVIRONMENT=development`, the default in the Docker Compose file and the Helm chart, `AK_ENFORCE_HTTPS` has no effect.
 
 Login attempt limits are configured in the [Rate Limiting](#rate-limiting) section, and brute-force lockout in [Account Lockout](#account-lockout) below.
 
@@ -55,8 +98,24 @@ Login attempt limits are configured in the [Rate Limiting](#rate-limiting) secti
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `ACCOUNT_LOCKOUT_THRESHOLD` | No | `5` | Number of consecutive failed login attempts before a local account is locked. Set to 0 to disable account lockout. |
-| `ACCOUNT_LOCKOUT_DURATION_MINUTES` | No | `30` | Duration in minutes that a locked account remains locked before the user can try again |
+| `ACCOUNT_LOCKOUT_THRESHOLD` | No | `5` | Number of consecutive failed logins after which a local account is marked as locked. Only a successful login resets the count. Set to 0 to turn lockout off. |
+| `ACCOUNT_LOCKOUT_DURATION_MINUTES` | No | `30` | How long the lock lasts after the most recent wrong password, in minutes. Every further wrong password starts it again. |
+
+A lock does not stop the correct password: that login succeeds and clears the lock, so nobody can lock a user out by guessing. What slows guessing down is the [login limiter](#login-and-password-change-limiter). See [Authentication Security](/docs/security/authentication).
+
+## Browser Sign-In for the CLI
+
+Since 1.12.0. With this on, a client without a browser, such as the `ak` CLI, shows a short code that the user approves in the web UI. See [CLI login](/docs/cli/core-commands/).
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `DEVICE_AUTH_ENABLED` | No | `false` | Turn on sign-in with a device code. While it is off, the endpoints answer `404`. |
+| `DEVICE_AUTH_CODE_TTL_SECS` | No | `600` | How long a code can be approved, in seconds (`60` to `1800`) |
+| `DEVICE_AUTH_POLL_INTERVAL_SECS` | No | `5` | How long a client must wait between two checks, in seconds (`1` to `60`) |
+| `DEVICE_AUTH_CODE_REQUESTS_PER_WINDOW` | No | `10` | Codes one client IP may request per `RATE_LIMIT_WINDOW_SECS` |
+| `DEVICE_AUTH_MAX_FAILED_ATTEMPTS_PER_USER` | No | `5` | Wrong codes one user may enter per window before further attempts get `429` |
+| `DEVICE_AUTH_MAX_FAILED_ATTEMPTS_PER_IP` | No | `20` | The same limit per client IP |
+| `DEVICE_AUTH_FAILED_ATTEMPT_WINDOW_SECS` | No | `900` | Window for the two limits above, in seconds (`60` to `86400`) |
 
 ## Password Policy
 
@@ -73,12 +132,14 @@ These settings apply to local users only. SSO users authenticate through their i
 | `PASSWORD_MIN_STRENGTH` | No | `0` | Minimum zxcvbn strength score. 0 disables the check. Values 1 through 4 are increasingly strict. |
 | `PASSWORD_HISTORY_COUNT` | No | `0` | Number of previous passwords to remember. New passwords are rejected if they match any of the last N hashes. Set to 0 to disable (max 24). |
 | `PASSWORD_EXPIRY_DAYS` | No | `0` | Number of days after which a local user's password expires and must be changed. Set to 0 to disable (max 3650). |
+| `PASSWORD_EXPIRY_WARNING_DAYS` | No | `14,7,1` | Days before expiry on which the user gets a warning email. Needs `PASSWORD_EXPIRY_DAYS` and [SMTP](#smtp-email-delivery). |
+| `PASSWORD_EXPIRY_CHECK_INTERVAL_SECS` | No | `3600` | How often the backend looks for passwords that are about to expire |
 
 ## Quarantine
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `QUARANTINE_ENABLED` | No | `false` | Hold newly uploaded artifacts in quarantine until security scanning completes or the hold period expires. Downloads return 409 while an artifact is quarantined. |
+| `QUARANTINE_ENABLED` | No | `false` | Hold newly uploaded artifacts until a security scan completes or the hold period expires. Downloads return 409 during the hold. A scan with no findings releases the artifact. A scan with any finding, even a low one, rejects it: downloads then return 403, and neither an administrator's release nor a later clean scan clears the rejection. If the findings violate a scan policy, the artifact is held under that policy instead. |
 | `QUARANTINE_DURATION_MINUTES` | No | `60` | Default quarantine hold period in minutes. Per-repository overrides are available via the `repository_config` table keys `quarantine_enabled` and `quarantine_duration_minutes`. |
 
 ## Repository Metadata Signing
@@ -86,6 +147,8 @@ These settings apply to local users only. SSO users authenticate through their i
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `SIGNATURE_EXPIRY_SECONDS` | No | `604800` | Validity window (seconds) stamped on OpenPGP repository-metadata signatures (Debian `InRelease` / `Release.gpg`, RPM `repomd.xml.asc`). The registry re-signs on request; mirrors that copy a signature once must refresh within this window. Clamped to 7200-31536000; `0` disables the expiry. See [Signing](/docs/security/signing/#signature-expiry-and-mirrors). |
+| `SIGNING_KEY_ROTATION_OVERLAP_SECS` | No | `1209600` | After you rotate a signing key, Debian and RPM metadata is signed with both the old and the new key for this long (14 days), so clients that only trust the old key keep working. `0` retires the old key at once. |
+| `SIGNING_AUTO_MIGRATE_LEGACY_KEYS` | No | `false` | At startup the backend warns about signing keys that cannot sign the Debian or RPM metadata they are bound to. `true` also replaces them with new `gpg` keys. Clients must then import the new public key. |
 
 ## LDAP Integration
 
@@ -95,48 +158,122 @@ These settings apply to local users only. SSO users authenticate through their i
 | `LDAP_BASE_DN` | No | - | LDAP base DN (e.g., dc=example,dc=com) |
 | `LDAP_BIND_DN` | No | - | LDAP bind DN for authentication |
 | `LDAP_BIND_PASSWORD` | No | - | LDAP bind password |
-| `LDAP_USER_FILTER` | No | `(uid={username})` | LDAP user search filter |
-| `LDAP_SYNC_INTERVAL` | No | `3600` | LDAP sync interval in seconds (1 hour) |
+| `LDAP_USER_FILTER` | No | `(uid={username})` | LDAP user search filter. For Active Directory, use `(sAMAccountName={username})`. |
+| `LDAP_SYNC_INTERVAL` | No | `3600` | How often the backend looks up its active LDAP users in the directory and updates their group memberships and admin rights, in seconds (minimum `60`). `0` turns it off. |
 | `LDAP_GROUP_FILTER` | No | - | LDAP group search filter |
 | `LDAP_GROUP_BASE_DN` | No | - | LDAP group base DN |
 | `LDAP_GROUP_ATTRIBUTE` | No | `cn` | LDAP group name attribute |
+| `LDAP_NAME` | No | `default` | Name of the provider that these variables create. At every start, the provider with this name is updated from the variables that are set. |
+| `LDAP_USERNAME_ATTR` | No | `uid` | Attribute with the username. For Active Directory, use `sAMAccountName`. |
+| `LDAP_EMAIL_ATTR` | No | `mail` | Attribute with the email address |
+| `LDAP_DISPLAY_NAME_ATTR` | No | `cn` | Attribute with the display name |
+| `LDAP_GROUPS_ATTR` | No | `memberOf` | Attribute that lists the user's groups |
+| `LDAP_ADMIN_GROUP_DN` | No | - | DN of the group whose members are administrators. Unsetting it also removes an admin group that was set on this provider through the API. |
+| `LDAP_USE_STARTTLS` | No | `false` | Upgrade an `ldap://` connection to TLS with STARTTLS |
+| `LDAP_CA_CERT_PATH` | No | `CUSTOM_CA_CERT_PATH` | PEM file with the CA certificate for the LDAP server |
+| `LDAP_INSECURE_TLS` | No | `false` | `true` accepts any certificate from the LDAP server, for every LDAP provider. **For testing only:** anyone on the network path can then read the passwords users log in with, or pretend to be the directory and log in as any LDAP user, including an administrator. Use `LDAP_CA_CERT_PATH` for a private CA. |
+| `LDAP_SYNC_DEACTIVATE` | No | `false` | `true` deactivates users who are gone from the directory, or no longer match `LDAP_USER_FILTER`, and revokes their tokens and sessions. By default the sync only logs them, so **their API tokens keep working** until you deactivate them. |
+| `LDAP_SYNC_MAX_DEACTIVATE` | No | `25` | Safety limit: if one sync would deactivate more users of a provider than this, it deactivates none and logs an error |
+| `LDAP_SYNC_MAX_DEACTIVATE_PERCENT` | No | `10` | The same limit as a percentage of the provider's users. It does not apply to a single user. |
 
-## OIDC/SSO Integration
+### Directory Passwords in Package Clients
+
+Since 1.12.0. By default, npm, Maven, pip and other package clients cannot log in with an LDAP password. Users create an API token instead.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OIDC_ISSUER` | No | - | OIDC provider issuer URL |
-| `OIDC_CLIENT_ID` | No | - | OIDC client ID |
-| `OIDC_CLIENT_SECRET` | No | - | OIDC client secret |
-| `OIDC_REDIRECT_URI` | No | - | OIDC redirect URI |
-| `OIDC_SCOPES` | No | `openid,email,profile` | OIDC scopes (comma-separated) |
+| `LDAP_BASIC_AUTH_PASSTHROUGH` | No | `false` | Accept LDAP usernames and passwords from package clients. Docker and other OCI clients are not affected. |
+| `LDAP_BASIC_AUTH_CACHE_TTL_SECS` | No | `300` | How long an accepted password is reused without asking the directory. `0` asks every time. |
+| `LDAP_BASIC_AUTH_FAILURE_TTL_SECS` | No | `60` | The same for a refused password |
+| `LDAP_BASIC_AUTH_MAX_FAILED_PASSWORDS` | No | `3` | Different wrong passwords for one username that are passed on to the directory per window. After that, every password that is not already cached is refused until the window ends. Each backend instance counts for itself, so keep this number times the number of instances below the lockout threshold of your directory. `0` removes the limit. |
+| `LDAP_BASIC_AUTH_FAILED_WINDOW_SECS` | No | `1800` | That window, in seconds. Make it at least as long as the lockout window of your directory. |
+
+:::caution
+With the passthrough on, people store their directory password, often in plain text, in files such as `.npmrc` and `settings.xml`. That password usually opens much more than the registry, and it cannot be limited to one repository or revoked by itself the way an API token can. Prefer API tokens, and use the passthrough only over HTTPS. A password changed in the directory can keep working for the length of `LDAP_BASIC_AUTH_CACHE_TTL_SECS`.
+:::
+
+## OIDC/SSO Integration
+
+Setting `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` together bootstraps
+an OIDC provider from environment variables on every startup — no admin API call
+needed. All three are required together to activate env-based bootstrap; the rest of
+the `OIDC_*` variables below are optional and only take effect once those three are
+set.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `OIDC_ISSUER` | No* | - | OIDC provider issuer URL |
+| `OIDC_CLIENT_ID` | No* | - | OIDC client ID |
+| `OIDC_CLIENT_SECRET` | No* | - | OIDC client secret |
+| `OIDC_NAME` | No | `default` | Provider name and login-button label — see below |
+| `OIDC_REDIRECT_URI` | No | auto-computed — see below | Redirect URI to register with your identity provider |
+| `OIDC_SCOPES` | No | `openid profile email` | OIDC scopes, space-separated |
 | `OIDC_USERNAME_CLAIM` | No | `preferred_username` | OIDC claim for username |
 | `OIDC_EMAIL_CLAIM` | No | `email` | OIDC claim for email |
-| `OIDC_NAME_CLAIM` | No | `name` | OIDC claim for full name |
+| `OIDC_DISPLAY_NAME_CLAIM` | No | - | Since 1.13.0. OIDC claim for the user's display name. When unset, or when the token does not carry it, the display name comes from `name`, then from `given_name` and `family_name`. Refreshed on every login. |
 | `OIDC_GROUPS_CLAIM` | No | `groups` | OIDC claim for groups |
 | `OIDC_MAP_GROUPS_TO_GROUPS` | No | `false` | Reflect OIDC group claims as local Artifact Keeper groups. Accepts `true`/`1` or `false`/`0`. |
 | `OIDC_AUTO_CREATE_USERS` | No | `true` | Auto-provision users on first OIDC login. Accepts `true`/`1` or `false`/`0`. |
 | `OIDC_PKCE_ENABLED` | No | `true` | Enable PKCE (S256) on the authorization request. Accepts `true`/`1` or `false`/`0`. |
+| `OIDC_ADMIN_GROUP` | No | - | OIDC group that decides admin rights. While it is set, each OIDC login grants admin to members of the group and removes it from everyone else. It applies to every OIDC provider that has no admin group of its own. When neither is set, logins leave admin rights unchanged. To turn it off, unset it: an empty value matches no group, so it removes admin from everyone who signs in through those providers. |
+
+\* `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` are individually optional,
+but all three are required together to activate env-based OIDC bootstrap.
+
+**`OIDC_NAME`** sets both the provider's internal name and the login page's button
+label: **"Sign in with `{OIDC_NAME}`"** (e.g. `OIDC_NAME=Apps-SSO` → "Sign in with
+Apps-SSO"). If left unset, the login page shows a generic "Sign in with SSO (OIDC)"
+label rather than the literal word "default". This same value is also the key used
+to match the provider on every restart — see "Env-bootstrap reconciliation" below
+before changing it on an existing deployment.
+
+**`OIDC_REDIRECT_URI`** defaults to `{external-url}/api/v1/auth/sso/oidc/callback`,
+where `{external-url}` is `AK_EXTERNAL_URL` if you've set it, otherwise it's
+auto-detected from the incoming request (reverse-proxy headers, then the `Host`
+header). If `RATE_LIMIT_TRUSTED_PROXY_CIDRS` is set, the reverse-proxy headers count
+only when the request comes from one of those ranges. Set `AK_EXTERNAL_URL`
+explicitly for a stable, spoof-proof value rather than relying on auto-detection.
+Only set `OIDC_REDIRECT_URI` itself if you need to override that computed value. Every OIDC provider, whether bootstrapped from the
+environment or created through the admin API, uses this callback path by default.
+
+**`OIDC_GROUPS_CLAIM`**, when unset, falls back to trying `groups_direct` and then
+`roles` (useful for IdPs like GitLab that publish direct group membership under
+`groups_direct` rather than `groups`).
+
+### Env-bootstrap reconciliation
+
+The env-bootstrapped provider is reconciled against `OIDC_*` on every backend
+restart, matched by `OIDC_NAME` (or `default` if unset):
+
+- **No provider is named `OIDC_NAME` yet, and no other OIDC providers exist** — one
+  is created from the current `OIDC_*` values.
+- **A provider named `OIDC_NAME` already exists** — it's updated in place from the
+  current `OIDC_*` values on every restart. Changing `OIDC_ISSUER`, scopes, claims,
+  etc. and restarting is enough to apply the change — no admin API call needed.
+  Unsetting an optional variable does not always restore its default: scopes, PKCE and
+  group mapping keep their stored value, `OIDC_AUTO_CREATE_USERS` returns to `true`,
+  `OIDC_ADMIN_GROUP` is cleared, and a claim name or redirect URI is removed if the
+  environment had set it. Claim settings made only through the admin API are kept.
+- **One or more OIDC providers exist, but none is named `OIDC_NAME`** — for example,
+  a provider was created by hand through the Admin UI under a different name, or
+  `OIDC_NAME` was just changed to a new value. Bootstrap skips creating or updating
+  anything and logs a warning, rather than silently creating a duplicate provider.
+  To let env vars take over an existing provider, set `OIDC_NAME` to that provider's
+  exact name (or rename the provider to match `OIDC_NAME` via the Admin UI).
+- **Any of `OIDC_ISSUER`, `OIDC_CLIENT_ID` or `OIDC_CLIENT_SECRET` is later removed or
+  left empty** — every provider the environment still manages is disabled, not deleted, so it stops
+  appearing on the login page. Setting all three again and restarting
+  re-enables the provider named `OIDC_NAME`.
+  Editing or toggling a provider through the Admin UI/API takes it over, and it is
+  then left enabled when the variables are removed. While the variables are set, the
+  next restart takes it back.
+
+The match is by name only, so a provider created through the Admin UI/API is updated
+too if its name equals `OIDC_NAME`. Providers with any other name are not updated.
 
 ## SAML Integration
 
-SSO via SAML is primarily configured through the Admin API (`/api/v1/admin/sso/saml`), but these environment variables provide bootstrap configuration. Read by the **backend** process.
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `SAML_SP_ENTITY_ID` | No | - | Service Provider entity ID |
-| `SAML_ACS_URL` | No | - | Assertion Consumer Service URL |
-| `SAML_IDP_ISSUER` | No | - | Identity Provider issuer |
-| `SAML_IDP_SSO_URL` | No | - | IdP Single Sign-On URL |
-| `SAML_IDP_CERTIFICATE` | No | - | IdP X.509 certificate (PEM format) |
-| `SAML_IDP_METADATA_URL` | No | - | IdP metadata URL (alternative to manual config) |
-| `SAML_SIGN_REQUESTS` | No | `false` | Sign SAML AuthnRequests |
-| `SAML_REQUIRE_SIGNED_ASSERTIONS` | No | `true` | Require signed SAML assertions |
-| `SAML_USERNAME_ATTR` | No | - | SAML attribute for username |
-| `SAML_EMAIL_ATTR` | No | - | SAML attribute for email |
-| `SAML_DISPLAY_NAME_ATTR` | No | - | SAML attribute for display name |
-| `SAML_GROUPS_ATTR` | No | - | SAML attribute for groups |
-| `SAML_ADMIN_GROUP` | No | - | SAML group that grants admin access |
+SAML has no environment variables. Configure each provider through the Admin API (`/api/v1/admin/sso/saml`), including its attribute mapping, admin group and `require_signed_assertions`. See [SAML 2.0 SSO](/docs/advanced/auth/#saml-20-sso).
 
 ## Storage Backend
 
@@ -146,10 +283,39 @@ All storage variables are read by the **backend** process.
 |----------|----------|---------|-------------|
 | `STORAGE_BACKEND` | No | `filesystem` | Storage backend type (`filesystem`, `s3`, `gcs`, `azure`) |
 | `STORAGE_PATH` | No | `/var/lib/artifact-keeper/artifacts` | Filesystem storage path |
-| `STORAGE_PATH_FORMAT` | No | `native` | Path layout: `native`, `artifactory` (JFrog-compatible), or `migration` (reads both during migration) |
+| `STORAGE_PATH_FORMAT` | No | `native` | Leave this at `native`. `migration` makes S3, GCS and Azure look for a missing file under a second path. It does not import artifacts. `artifactory` changes nothing. |
 | `STORAGE_KEY_SCHEME` | No | `repo-scoped` | Storage key scheme for path-addressed format objects (Maven/sbt) on shared cloud backends (S3/GCS/Azure): `repo-scoped` writes `{format}/{repository_id}/{path}` so keys can never collide across repositories; `flat` keeps the legacy `{format}/{path}` layout. Reads fall back to the flat key, so existing objects stay readable either way. Filesystem storage is unaffected (already isolated per repository). |
-| `STORAGE_DIRECT_IO` | No | `false` | Enable direct I/O for large files |
-| `STORAGE_BUFFER_SIZE` | No | `1048576` | Buffer size in bytes (1 MB) |
+| `STORAGE_DISK_WARN_PERCENT` | No | `95` | Since 1.13.0. Measures the volume under `STORAGE_PATH` with filesystem storage, and the volume under `AK_UPLOAD_STAGING_DIR` when that is set (with any storage backend); the fullest one counts. When it is this full, the backend logs a rate-limited warning and sets the `ak_storage_disk_state` gauge. Nothing is refused. `0` turns the warning off. |
+| `STORAGE_DISK_BLOCK_PERCENT` | No | `0` (off) | Since 1.13.0. Measured on the same volumes as `STORAGE_DISK_WARN_PERCENT`. When the fullest is this full, writes that store new bytes are refused with `403 DISK_THRESHOLD_EXCEEDED` before the body is read. Downloads, deletes, lifecycle and garbage collection keep working. |
+| `STORAGE_DISK_CHECK_INTERVAL_SECS` | No | `5` | Since 1.13.0. How often the volume's usage is measured, in seconds (minimum `1`). Requests read the cached measurement. |
+| `DOWNLOAD_VERIFY_SKIP_CLIENT_VERIFIED` | No | - | Since 1.13.0. Set to `oci` to skip serve-time SHA-256 verification of OCI blob pulls, where the client checks the digest itself. Saves backend CPU on large pulls. Other values are logged and ignored; every other route keeps verifying. |
+| `DOWNLOAD_VERIFY_CHECKSUMS` | No | `true` | Check the SHA-256 of a stored file while it is downloaded, and refuse or abort the download if it does not match. Downloads redirected to a presigned URL are not checked, because they do not pass through the backend. `false` turns the check off: **a file that was damaged or changed in storage is then served without a warning.** Leave it on unless your clients check every file themselves. |
+| `STORAGE_SCRUB_INTERVAL_SECS` | No | `0` (off) | How often a background job reads stored files again and records the ones that are corrupt or missing, in seconds (minimum `60`). It only reports; it changes nothing. `POST /api/v1/admin/storage-scrub` starts a pass by hand. |
+| `STORAGE_SCRUB_MAX_OBJECTS` | No | `500` | Files checked per pass |
+| `STORAGE_SCRUB_MAX_BYTES` | No | `2147483648` | Bytes read per pass (2 GiB) |
+
+### Timeouts for S3, GCS and Azure
+
+These bound how long a request waits when the object store cannot be reached. The backend then answers `503 STORAGE_UNAVAILABLE`.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `STORAGE_CONNECT_TIMEOUT_SECS` | No | `3` | Longest wait for one connection attempt |
+| `STORAGE_OPERATION_TIMEOUT_SECS` | No | `15` | S3 only. How long a failing check, list or delete request is retried |
+| `STORAGE_BULK_RETRY_TIMEOUT_SECS` | No | `180` | S3 only. How long a failing upload or download of an object is retried, counted from its start. Keep it longer than your slowest transfer, or that transfer gets no retry. |
+
+### Instance Quotas
+
+Limits for the whole instance, for example when storage or traffic is metered. All are off by default.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `STORAGE_QUOTA_BYTES` | No | `0` (off) | Total bytes the instance may store. At the limit, uploads are refused with `403 STORAGE_QUOTA_EXCEEDED`; downloads and deletes keep working. |
+| `STORAGE_QUOTA_WARN_PERCENT` | No | `80` | Warning level, as a percentage of the storage quota |
+| `TRANSFER_QUOTA_BYTES` | No | `0` (off) | Bytes that may be downloaded per calendar month (UTC). At the limit, downloads are refused with `429 TRANSFER_QUOTA_EXCEEDED` until the next month. |
+| `TRANSFER_QUOTA_WARN_PERCENT` | No | `80` | Warning level, as a percentage of the transfer quota |
+| `TRANSFER_QUOTA_GRACE_PERCENT` | No | `0` | How far downloads may go over the transfer quota before they are refused, in percent (up to `1000`) |
+| `QUOTA_HELP_URL` | No | - | An `http` or `https` link added to every refusal and shown in the web UI |
 
 ## S3 Storage
 
@@ -163,17 +329,19 @@ When `STORAGE_BACKEND=s3`. Read by the **backend** process.
 | `S3_PREFIX` | No | - | Prefix for all S3 keys |
 | `AWS_ACCESS_KEY_ID` | No | - | S3 access key ID (uses standard AWS SDK env var) |
 | `AWS_SECRET_ACCESS_KEY` | No | - | S3 secret access key |
+| `AWS_SESSION_TOKEN` | No | - | Session token, for temporary AWS credentials. It goes with the two `AWS_*` keys above. |
 | `S3_REDIRECT_DOWNLOADS` | No | `false` | Redirect downloads to presigned S3 URLs instead of proxying |
-| `S3_PRESIGN_EXPIRY_SECS` | No | `3600` | Presigned URL expiry in seconds |
+| `S3_PRESIGN_EXPIRY_SECS` | No | - | Deprecated: use `PRESIGNED_DOWNLOAD_EXPIRY_SECS`. Since 1.13.0 this value is used for downloads when that one is unset; earlier versions ignore it for downloads. |
+| `S3_VIRTUAL_HOSTED_STYLE` | No | `false` | Since 1.13.0. `true` puts the bucket in the hostname (`https://<bucket>.s3.<region>.amazonaws.com/<key>`) for the backend's requests and presigned URLs, so presigned redirects can be allow-listed by host. Default is path-style, except that an Alibaba Cloud OSS endpoint defaults to virtual-hosted style. |
+| `S3_READ_TIMEOUT_SECS` | No | `10` | Since 1.13.0. Read-inactivity timeout for object reads: a read that receives nothing for this long is retried on a new connection. The timer restarts on every byte, so long downloads are not cut. `0` turns it off. |
 | `S3_PRESIGN_ACCESS_KEY_ID` | No | - | Separate credentials for presigned URLs (optional) |
 | `S3_PRESIGN_SECRET_ACCESS_KEY` | No | - | Separate credentials for presigned URLs (optional) |
-| `S3_FORCE_PATH_STYLE` | No | `false` | Use path-style addressing (required for MinIO) |
-| `S3_MULTIPART_THRESHOLD` | No | `104857600` | Multipart upload threshold in bytes (100 MB) |
-| `S3_MULTIPART_CHUNK_SIZE` | No | `10485760` | Multipart chunk size in bytes (10 MB) |
-| `S3_MAX_CONNECTIONS` | No | `50` | Maximum S3 connections |
-| `S3_USE_TRANSFER_ACCELERATION` | No | `false` | Enable S3 transfer acceleration (AWS only) |
 | `S3_CA_CERT_PATH` | No | - | PEM file with custom CA certificate(s) for the S3 endpoint |
 | `S3_INSECURE_TLS` | No | `false` | Disable TLS verification for S3 (development/testing only) |
+
+Requests use path-style addressing by default, which is what MinIO needs. Since 1.13.0, `S3_VIRTUAL_HOSTED_STYLE=true` puts the bucket in the hostname instead; that is already the default for Alibaba Cloud OSS endpoints (`*.aliyuncs.com`). With it on, a custom `S3_ENDPOINT` must already contain the bucket name, except for a regional OSS endpoint.
+
+On AWS you can leave out the keys. The backend also takes credentials from an ECS task role, EKS Pod Identity or IRSA. AWS sets the variables for these in the container (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`), so you do not set them yourself.
 
 ### CloudFront CDN (optional, for S3 backends)
 
@@ -198,7 +366,6 @@ Two authentication modes are supported. If `GCS_PRIVATE_KEY` or `GCS_PRIVATE_KEY
 | `GCS_PRIVATE_KEY_PATH` | No | - | Path to service account PEM private key file. When set, enables Service Account Key mode. |
 | `GCS_PRIVATE_KEY` | No | - | Inline private key (alternative to path). When set, enables Service Account Key mode. |
 | `GCS_REDIRECT_DOWNLOADS` | No | `false` | Redirect downloads to signed GCS URLs instead of proxying (Service Account Key only) |
-| `GCS_SIGNED_URL_EXPIRY` | No | `3600` | Signed URL expiry in seconds (max 7 days) |
 
 ## Azure Blob Storage
 
@@ -216,30 +383,15 @@ Two authentication modes are supported. If `AZURE_STORAGE_ACCESS_KEY` is set, th
 | `AZURE_CLIENT_SECRET` | RBAC (SP) | - | Service principal client secret |
 | `AZURE_STORAGE_ENDPOINT` | No | - | Custom endpoint URL (for Azure Government, China, or emulators) |
 | `AZURE_REDIRECT_DOWNLOADS` | No | `false` | Redirect downloads to SAS URLs instead of proxying. Requires Shared Key auth. |
-| `AZURE_SAS_EXPIRY` | No | `3600` | SAS URL expiry in seconds |
 
 ## Backup
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `BACKUP_ENABLED` | No | `false` | Enable scheduled backups |
-| `BACKUP_SCHEDULE` | No | `0 2 * * *` | Backup schedule (cron format) |
-| `BACKUP_RETENTION_DAYS` | No | `30` | Backup retention in days |
-| `BACKUP_PATH` | No | `/var/backups/artifact-keeper` | Backup storage path |
-| `BACKUP_INCLUDE_ARTIFACTS` | No | `true` | Include artifacts in backups |
-| `BACKUP_COMPRESSION` | No | `gzip` | Compression method (gzip, zstd, none) |
-| `BACKUP_STORAGE` | No | `filesystem` | Backup storage backend (filesystem, s3) |
-| `BACKUP_S3_BUCKET` | No | - | S3 bucket for backups |
-| `BACKUP_S3_REGION` | No | `us-east-1` | S3 region for backups |
-| `BACKUP_S3_PREFIX` | No | `backups/` | S3 prefix for backups |
-| `BACKUP_ENCRYPTION` | No | `false` | Enable backup encryption |
-| `BACKUP_ENCRYPTION_KEY` | No | - | Path to encryption key file |
-| `BACKUP_TYPE` | No | `full` | Backup type (full, incremental) |
-| `BACKUP_FULL_SCHEDULE` | No | `0 2 * * 0` | Full backup schedule (cron) |
-| `BACKUP_INCREMENTAL_SCHEDULE` | No | `0 2 * * 1-6` | Incremental backup schedule (cron) |
-| `BACKUP_RETENTION_DAILY` | No | `7` | Daily backups to keep |
-| `BACKUP_RETENTION_WEEKLY` | No | `4` | Weekly backups to keep |
-| `BACKUP_RETENTION_MONTHLY` | No | `12` | Monthly backups to keep |
+| `BACKUP_S3_BUCKET` | No | - | Separate S3 bucket for backup archives. Used only with `STORAGE_BACKEND=s3`; region, endpoint and credentials are those of the main [S3 storage](#s3-storage). |
+| `BACKUP_S3_PREFIX` | No | - | Prefix added before the `backups/...` keys of the archives |
+
+No environment variable enables, schedules, encrypts or expires backups. Archives are gzip-compressed tar files and are not encrypted by Artifact Keeper, so use encryption at rest on the storage that holds them. Backups are created and run through the Admin API. See [Backup & Restore](/docs/advanced/backup/).
 
 ## Lifecycle Policies (Garbage Collection)
 
@@ -253,64 +405,72 @@ Read by the **backend** process.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `PEER_ENABLED` | No | `false` | Enable peer replication |
-| `PEER_SECRET_KEY` | No | - | Secret key for peer authentication |
-| `PEER_AUTO_REGISTER` | No | `true` | Allow automatic peer registration |
-| `PEER_API_KEY` | No | - | API key for peer-to-peer auth |
-| `PEER_REGION` | No | - | Peer region identifier |
-| `PEER_CACHE_SIZE_MB` | No | `102400` | Peer cache size in MB (100 GB) |
-| `PEER_HEARTBEAT_INTERVAL` | No | `60` | Heartbeat interval in seconds |
-| `PEER_P2P_ENABLED` | No | `false` | Enable P2P chunk transfers |
-| `PEER_P2P_MAX_PEERS` | No | `5` | Maximum P2P peers |
-| `PEER_REPLICATION_BANDWIDTH_MBPS` | No | - | Replication bandwidth limit |
-| `PEER_REPLICATION_SCHEDULE` | No | - | Replication schedule (cron) |
-| `PEER_MIN_ARTIFACT_SIZE_MB` | No | - | Minimum artifact size to replicate |
-| `PEER_SYNC_STRATEGY` | No | `lru` | Sync strategy (lru, all, popular) |
-| `PEER_MAX_ARTIFACT_AGE_DAYS` | No | - | Maximum artifact age to replicate |
-| `PEER_CACHE_HIGH_WATER_MARK` | No | `90` | Start eviction at N% capacity |
-| `PEER_EVICTION_POLICY` | No | `lru` | Eviction policy (lru, lfu, fifo) |
+| `PEER_INSTANCE_NAME` | No | `artifact-keeper-local` | Name of this instance in the peer mesh |
+| `PEER_PUBLIC_ENDPOINT` | No | `http://localhost:8080` | URL at which other peers reach this instance |
+| `PEER_API_KEY` | No | random | API key for peer-to-peer auth. When unset, a new random key is generated at every start, so set it for stable peer authentication. |
+| `PEER_HEARTBEAT_INTERVAL_SECS` | No | `60` | Heartbeat interval in seconds |
+| `SYNC_TASK_UNREACHABLE_MAX_SECS` | No | `86400` | Since 1.13.0. A sync push that never connects to its peer (connection refused, connect timeout, name resolution failure) no longer uses up one of the task's retries. Instead, a task that has not reached its peer for longer than this many seconds is failed for good on its next attempt (minimum `60`). |
+
+Peers are registered through the API (`POST /api/v1/peers`), not through environment variables.
 
 ## Plugins
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `PLUGINS_ENABLED` | No | `false` | Enable plugin system |
-| `PLUGINS_PATH` | No | `/var/lib/artifact-keeper/plugins` | Plugin storage path |
-| `PLUGIN_MAX_MEMORY_MB` | No | `256` | Max memory per plugin (MB) |
-| `PLUGIN_MAX_CPU_MS` | No | `5000` | Max CPU time per plugin (ms) |
-| `PLUGIN_MAX_EXECUTION_TIME_MS` | No | `30000` | Max execution time per plugin (ms) |
-| `PLUGIN_ALLOW_NETWORK` | No | `false` | Allow plugins network access |
-| `PLUGIN_REQUIRE_SIGNATURE` | No | `false` | Require plugin signature verification |
-| `PLUGIN_TRUSTED_KEYS` | No | - | Path to trusted signature keys |
-| `PLUGIN_ALLOWED_SOURCES` | No | - | Allowed plugin sources (comma-separated) |
-| `PLUGIN_LOG_LEVEL` | No | `info` | Plugin log level |
+| `PLUGINS_ENABLED` | No | `true` | Enable the WASM plugin system. Only `false` or `0` turns it off. |
+| `PLUGINS_DIR` | No | `./plugins` | Local directory for plugin modules. Since 1.13.0 the module of an installed plugin is stored in the database and this directory is only a per-replica cache; it does not need to be shared between replicas or survive a restart. |
+| `PLUGINS_REQUIRE_SIGNED` | No | `true` | Require a valid signature to install or reload a plugin. Only `false` or `0` turns it off. With it on and no trusted key configured, every install is refused. |
+| `PLUGINS_TRUSTED_PUBKEY` | No | - | Base64-encoded Ed25519 public key used to verify plugin signatures |
+
+Memory and time limits are set per plugin, in the plugin's manifest.
 
 ## Webhooks
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `WEBHOOKS_ENABLED` | No | `true` | Enable webhooks |
-| `WEBHOOK_TIMEOUT_SECONDS` | No | `30` | Webhook delivery timeout |
-| `WEBHOOK_MAX_RETRIES` | No | `5` | Maximum delivery retries |
-| `WEBHOOK_RETRY_BACKOFF` | No | `exponential` | Retry backoff strategy (exponential, linear) |
-| `WEBHOOK_CONCURRENCY` | No | `10` | Concurrent webhook deliveries |
-| `WEBHOOK_QUEUE_SIZE` | No | `1000` | Webhook queue size |
-| `WEBHOOK_RATE_LIMIT` | No | `100` | Max deliveries per minute per webhook |
+| `WEBHOOKS_V2_PRODUCER_ENABLED` | No | `false` | Send webhooks when events happen. **Off by default:** until it is `true` or `1`, configured webhooks receive no events. See [Turn on event delivery](/docs/advanced/webhooks/#turn-on-event-delivery). |
+| `AK_WEBHOOK_SECRET_KEY` | No | - | Encrypts webhook signing secrets. 32 bytes, base64-encoded (`openssl rand -base64 32`). Without it, deliveries are unsigned; with an invalid value, the backend does not start. See [Webhooks](/docs/advanced/webhooks/). |
+| `WEBHOOK_DELIVERY_POLL_SECS` | No | `5` | Since 1.13.0. How often the delivery worker looks for retries that have come due when nothing wakes it (minimum `1`). New deliveries are sent as soon as they are queued. Also the shortest endpoint backoff. |
+| `WEBHOOK_ENDPOINT_BACKOFF_MAX_SECS` | No | `300` | Since 1.13.0. Cap on the per-endpoint backoff after an endpoint is unavailable (no response, 3xx, 5xx or most 4xx). `0` leaves only the poll interval, one attempt per poll. For the pre-1.13.0 cadence set `WEBHOOK_DELIVERY_POLL_SECS=30` and this to `0`. |
+| `WEBHOOK_RESPONSE_BODY_MAX_BYTES` | No | `4096` | Since 1.13.0. How many bytes of a receiver's response body are kept with a delivery for troubleshooting. Success depends only on the status code. |
+
+Delivery timeout and retry count are built in: each attempt times out after 30 seconds, and a failed delivery is tried up to 12 times with growing delays. See [Webhooks](/docs/advanced/webhooks/). Webhooks are created through the API or the web UI. To deliver to private addresses, see `WEBHOOK_ALLOW_PRIVATE_IPS` under [Outbound Request / SSRF Controls](#outbound-request--ssrf-controls).
 
 ## Security Scanning
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `TRIVY_ENABLED` | No | `false` | Enable Trivy security scanning |
-| `TRIVY_URL` | No | `http://localhost:8090` | Trivy server URL |
-| `TRIVY_TIMEOUT_SECONDS` | No | `300` | Trivy scan timeout (5 minutes) |
-| `SCAN_ON_UPLOAD` | No | `false` | Automatically scan artifacts on upload |
-| `BLOCK_VULNERABLE_UPLOADS` | No | `false` | Block uploads with critical vulnerabilities |
-| `VULNERABILITY_SEVERITY_THRESHOLD` | No | `HIGH` | Severity threshold (CRITICAL, HIGH, MEDIUM, LOW) |
+| `TRIVY_ADAPTER_URL` | No | - | URL of the scanner-adapter that runs Trivy scans (e.g., `http://scanner-adapter:8080`). See [Security Scanning](/docs/security/scanning/). |
+| `TRIVY_URL` | No | - | Legacy Trivy server URL. Used only when `TRIVY_ADAPTER_URL` is unset. |
+| `TRIVY_ADAPTER_TOKEN` | No | - | Since 1.12.0. Token sent to the scanner-adapter with every scan. Set it to the adapter's `SCANNER_SCAN_TOKEN` when the adapter requires one. |
+| `TRIVY_ADAPTER_VULNDB_TOKEN` | No | `TRIVY_ADAPTER_TOKEN` | Since 1.13.0. Token for reading the age of the adapter's vulnerability database. Must match the adapter's `SCANNER_ADAPTER_TOKEN`. |
+| `TRIVY_ADAPTER_REGISTRY_URL` | No | derived | URL at which the scanner-adapter reaches this registry to pull the images it scans. Set it when image scans fail because the adapter cannot find the image. When unset, `AK_GRYPE_REGISTRY_HOST` or `PEER_PUBLIC_ENDPOINT` is used, then this backend's own address. |
+| `AK_GRYPE_REGISTRY_HOST` | No | `PEER_PUBLIC_ENDPOINT` | Host and port from which Grype pulls the images it scans. Falls back to `localhost:8080`. |
+| `SCAN_TOKEN_TTL_SECONDS` | No | `300` | Lifetime of the token that a scanner gets to pull an image from a private repository. It is valid for that repository only. Raise it only if pulls of large images run out of time. |
+| `SCANNER_ADAPTER_READY_TIMEOUT_SECS` | No | about 16 seconds | Since 1.12.0. How long a scan waits for the scanner-adapter to become ready (maximum `3600`). Set it when the adapter is started on demand. |
 | `OPENSCAP_URL` | No | - | OpenSCAP wrapper URL for compliance scanning |
-| `OPENSCAP_PROFILE` | No | `xccdf_org.ssgproject.content_profile_standard` | OpenSCAP SCAP profile to evaluate |
+| `OPENSCAP_PROFILE` | No | `xccdf_org.ssgproject.content_profile_cis_server_l1` | OpenSCAP SCAP profile to evaluate. Before 1.12.0 the default was `xccdf_org.ssgproject.content_profile_standard`. |
 | `SCAN_WORKSPACE_PATH` | No | `/scan-workspace` | Temporary workspace directory for scanning artifacts |
+| `MAX_CONCURRENT_SCAN_EXTRACTIONS` | No | `4` | Archives unpacked for scanning at once. The workspace needs room for this number times `MAX_SCAN_EXTRACTED_BYTES`. |
+| `MAX_SCAN_EXTRACTED_BYTES` | No | `2147483648` | Largest unpacked size of one archive (2 GiB). It protects the disk against archives that expand enormously. |
+| `STUCK_SCAN_THRESHOLD_SECS` | No | `1800` | A scan that has been running for longer than this is marked as failed (minimum `60`). Set it higher than your slowest scan takes. |
+| `TRIVY_IGNORE_EMBEDDED_POM_DECLARATIONS` | No | `false` | Since 1.12.3. `true` stops Trivy from reporting dependencies that a JAR's embedded POM only declares and the JAR may not contain. It removes false positives, but a vulnerable library shaded into the JAR without its own Maven metadata is then missed. |
+| `SCAN_QUEUE_ENABLED` | No | `false` | Since 1.12.0. Keep scan jobs in a database queue, so they survive a restart and can run on separate worker instances. |
+| `SCAN_WORKER_ENABLED` | No | `true` | Since 1.12.0. With the queue on, whether this instance runs scan jobs. Set `false` on instances that should only serve requests, and keep at least one with `true`. |
+| `SCAN_WORKER_CONCURRENCY` | No | `4` | Since 1.12.0. Queued scan jobs this instance runs at once. The default is lower if `MAX_CONCURRENT_SCAN_EXTRACTIONS` is; raise both together. |
+| `SCAN_WORKER_TRIVY_ADAPTER_URL` | No | `TRIVY_ADAPTER_URL` | Since 1.12.0. A different scanner-adapter for the queued scans of this instance |
+| `AK_PROXY_SCAN_QUEUE_WAIT_SECS` | No | `60` | Since 1.12.0. How long a download from a remote repository that must be scanned first waits for its scan to start |
 | `GITHUB_TOKEN` | No | - | GitHub token for downloading advisory databases during scanning |
+| `SCAN_VULN_DB_MAX_AGE_HOURS` | No | - (off) | Since 1.13.0. Marks a scanner's vulnerability database stale, with a warning and the `ak_scanner_vuln_db_stale` gauge, when it is older than this many hours. Unset or `0`: never stale. A stale database only reports; verdicts are unchanged. |
+| `PROXY_SCAN_DB_GRACE_HOURS` | No | `6` | Since 1.13.0. After a vulnerability database update, how long a cached proxy package's previous verdict still decides pulls on `fail_open` and `record_only` repositories while it is re-graded in the background (maximum `72`). `0` re-scans on the next pull, as before. |
+| `PROXY_SCAN_DB_GRACE_HOURS_FAIL_CLOSED` | No | `0` (off) | Since 1.13.0. The same grace window for `fail_closed` repositories (maximum `24`). Off by default. |
+
+Scanning on upload and blocking are not environment settings:
+
+- **Scan on upload** is set per repository with `PUT /api/v1/repositories/{key}/security`. It is off by default.
+- **Blocking** is done by scan policies (`POST /api/v1/security/policies`). A policy refuses the **download** of an artifact that violates it; the upload itself is accepted.
+
+[High-Security Configuration](#high-security-configuration) shows both calls.
 
 ## Dependency-Track Integration
 
@@ -318,27 +478,30 @@ Read by the **backend** process.
 |----------|----------|---------|-------------|
 | `DEPENDENCY_TRACK_URL` | No | - | Dependency-Track API URL for vulnerability management |
 | `DEPENDENCY_TRACK_API_KEY` | No | - | Dependency-Track API key |
-| `DEPENDENCY_TRACK_ENABLED` | No | `true` | Enable Dependency-Track integration (takes effect only when the URL is set) |
+| `DEPENDENCY_TRACK_API_KEY_FILE` | No | - | Path to a file with the API key. Used when `DEPENDENCY_TRACK_API_KEY` is not set. The file is read when the key is needed, not at startup, so it may be created after the backend has started. |
+| `DEPENDENCY_TRACK_ENABLED` | No | `false` | Enable Dependency-Track integration. Also needs the URL and an API key. |
+| `DEPENDENCY_TRACK_MAVEN_EXCLUDED_CLASSIFIERS` | No | - | Since 1.13.0. Comma-separated Maven classifiers that are not sent to Dependency-Track, for example `sources,javadoc,tests`. Other scanners still scan them. |
+| `DEPENDENCY_TRACK_AUTO_COLLECTIONS` | No | `false` | Since 1.13.0. `true` groups the versions of a Maven artifact under one collection project. Needs Dependency-Track 4.14. |
 
 ## Monitoring & Observability
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `METRICS_ENABLED` | No | `true` | Enable Prometheus metrics |
-| `METRICS_PATH` | No | `/metrics` | Metrics endpoint path |
 | `METRICS_PORT` | No | - | Port for an unauthenticated Prometheus metrics-only listener. When set, a second TCP listener serves only `GET /metrics` with no authentication. Intended for internal Prometheus scraping where the scraper cannot present credentials. Ensure this port is not reachable from untrusted networks. |
+| `METRICS_BIND_IP` | No | `0.0.0.0` | IP address the `METRICS_PORT` listener binds to. The default is every interface. Use `127.0.0.1` to keep it off the network. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | No | - | OTLP endpoint (e.g., `http://jaeger:4317`). Setting it turns on OpenTelemetry export; when unset, or set to an empty value, nothing is exported and logging is stdout-only. With `http/protobuf`, give the full traces URL ending in `/v1/traces`. Only traces are exported by default; see `OTEL_LOGS_EXPORTER` and `OTEL_METRICS_EXPORTER`. |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `grpc` | Type of exporter for [OpenTelemetry](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/) (either `grpc` or `http/protobuf`). Logs and metrics use the same protocol as traces. |
 | `OTEL_SERVICE_NAME` | No | `artifact-keeper` | Service name reported on every exported signal |
 | `OTEL_TRACES_EXPORTER` | No | `otlp` | `none` stops span export while the endpoint is set. Only `otlp` and `none` are recognised; any other value keeps the default and logs a startup warning. |
+| `OTEL_TRACES_SAMPLER_ARG` | No | `1.0` | Share of traces to keep, from `0` to `1`. Used only when `OTEL_TRACES_SAMPLER` is `traceidratio` or `parentbased_traceidratio`. |
 | `OTEL_LOGS_EXPORTER` | No | `none` | **Off by default.** `otlp` also exports the diagnostics log as OpenTelemetry log records (with `trace_id`/`span_id`) to the collector; stdout is unchanged. Leave it off when the endpoint is a traces-only backend such as Tempo or Jaeger. Since 1.12.0. |
 | `OTEL_METRICS_EXPORTER` | No | `none` | **Off by default.** `otlp` pushes the `/metrics` instruments as OTLP metrics every `OTEL_METRIC_EXPORT_INTERVAL` ms (default `60000`); `/metrics` is unchanged. Leave it off when the endpoint is a traces-only backend. Since 1.12.0. |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | No | derived | Full URL for log records, used verbatim. Default: the shared endpoint with gRPC; with `http/protobuf`, the traces URL with `/v1/traces` replaced by `/v1/logs`. Since 1.12.0. |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | No | derived | Full URL for metrics, used verbatim. Default: as above, with `/v1/metrics`. Since 1.12.0. |
 | `OTEL_RESOURCE_ATTRIBUTES` | No | - | Extra resource attributes (`k=v,...`). Every signal carries `service.instance.id`, taken from here when set, else `HOSTNAME`, else a random id per process. |
-| `AUDIT_LOG_ENABLED` | No | `true` | Enable audit logging |
-| `AUDIT_LOG_PATH` | No | `/var/log/artifact-keeper/audit.log` | Audit log file path |
 | `AUDIT_STREAM` | No | `off` | Emit every recorded audit action as a self-contained NDJSON record on stdout, so it can be shipped to a SIEM by collecting stdout without polling the admin API or reading Postgres. `off` emits nothing; `stdout` emits one NDJSON audit record per line, matching the published schema at `backend/schemas/audit-event.v1.schema.json`. Independent of `LOG_FORMAT`, though pairing with `LOG_FORMAT=json` gives fully structured stdout. See the [audit log export reference](/docs/security/audit-log/#exporting-audit-events) for the schema. |
+
+Prometheus metrics are always available to administrators at `/api/v1/admin/metrics`; `METRICS_PORT` adds the unauthenticated listener. The audit log is always written to the database and cannot be turned off. There is no audit log file: use `AUDIT_STREAM=stdout` to ship audit records elsewhere.
 
 ## Rate Limiting
 
@@ -349,9 +512,14 @@ The built-in rate limiter is per-instance (in-memory). For multi-instance deploy
 | `RATE_LIMIT_ENABLED` | No | `true` | Master switch for the built-in rate limiter. Set to `false` to disable it entirely. |
 | `RATE_LIMIT_AUTH_PER_MIN` | No | `120` | Maximum authentication requests per window |
 | `RATE_LIMIT_API_PER_MIN` | No | `10000` | Maximum API requests per window |
+| `RATE_LIMIT_REGISTRY_PER_MIN` | No | `100000` | Since 1.13.0. Requests per window on package and Docker/OCI routes, per user or token owner |
+| `RATE_LIMIT_REGISTRY_PER_IP_PER_MIN` | No | `50000` | Since 1.13.0. The same per client IP. It applies to anonymous clients, and to signed-in ones only when `RATE_LIMIT_TRUSTED_PROXY_CIDRS` is set. |
+| `RATE_LIMIT_SEARCH_PER_MIN` | No | `300` | Search requests per window |
+| `RATE_LIMIT_PRESIGN_PER_MIN` | No | `30` | Downloads through `/api/v1/repositories/{key}/download/` per window and client IP, for signed-in users too and whether or not presigned URLs are on. Further downloads get `429`. Raise it if clients fetch many files this way, for example from an Eclipse update site. |
 | `RATE_LIMIT_WINDOW_SECS` | No | `60` | Window duration in seconds for the auth/API buckets |
 | `RATE_LIMIT_EXEMPT_USERNAMES` | No | - | Comma-separated list of usernames exempt from rate limiting. Useful for CI/CD pipelines, automation bots, and build systems. |
 | `RATE_LIMIT_EXEMPT_SERVICE_ACCOUNTS` | No | `false` | Exempt all service accounts from rate limiting |
+| `RATE_LIMIT_TRUSTED_CIDRS` | No | - | Comma-separated CIDRs that are exempt from the request and login rate limits. **This includes the login limiter, so passwords can be guessed without limit from these addresses.** List only single hosts or small ranges that you control, never a range that contains your reverse proxy or your users. Not to be confused with `RATE_LIMIT_TRUSTED_PROXY_CIDRS` below. |
 
 ### Login and Password-Change Limiter
 
@@ -370,15 +538,14 @@ A dedicated limiter protects the login and password-change endpoints against bru
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `WORKER_THREADS` | No | `4` | Number of worker threads |
+| `TOKIO_WORKER_THREADS` | No | one per CPU core | Number of worker threads of the async runtime |
 | `MAX_UPLOAD_SIZE` | No | `10737418240` | Maximum upload size in bytes (10 GB). Set to 0 to disable the limit. |
-| `MAX_CONCURRENT_UPLOADS` | No | `10` | Maximum concurrent uploads |
-| `CHUNK_SIZE_MB` | No | `10` | Upload chunk size (MB) |
-| `CACHE_ENABLED` | No | `true` | Enable metadata caching |
-| `CACHE_SIZE_MB` | No | `1024` | Cache size (1 GB) |
+| `GLOBAL_MAX_CONCURRENCY` | No | `512` | Requests the backend handles at once. Further requests get `503`. `0` removes the limit. |
+| `AUTH_MAX_CONCURRENCY` | No | 8 per CPU core, at least `32` | Password and token checks that run at once. Others wait briefly and then get `503`. `0` removes the limit, so a flood of logins can then use up the CPU. |
+| `QUOTA_PRECHECK_BUDGET_MS` | No | `500` | Since 1.13.0. Time budget, in milliseconds, for the quota lookups made before an upload body is read. When it runs out the upload is admitted with a warning, and quotas are still enforced after the body is read. |
 
 :::note[Proxy cache TTL]
-There is no `CACHE_TTL_SECONDS` environment variable. The **remote/proxy repository cache** has a default TTL of **86400 seconds (24 hours)** and is configured **per repository** via the repository's `cache-ttl` endpoint — not globally through an environment variable.
+There is no `CACHE_TTL_SECONDS` environment variable. In a **remote/proxy repository cache**, content that can change, such as package indexes and mutable tags, has a default TTL of **300 seconds (5 minutes)**. Content that cannot change, such as a released package file, does not expire. The TTL is configured **per repository** via the repository's `cache-ttl` endpoint, not globally through an environment variable.
 :::
 
 ## Scheduled Tasks
@@ -387,7 +554,61 @@ There is no `CACHE_TTL_SECONDS` environment variable. The **remote/proxy reposit
 |----------|----------|---------|-------------|
 | `GC_SCHEDULE` | No | `0 0 * * * *` | Cron schedule for storage garbage collection (6-field: sec min hour day month weekday). Default: hourly. |
 | `BLOB_GC_ENABLED` | No | `false` | Opt in to live blob deletion during the GC pass. When `false` (default) the pass dry-runs and only logs what it would remove. |
+| `STORAGE_STATS_SCHEDULE` | No | `0 0 */4 * * *` | Cron schedule (6-field) for recalculating the storage statistics. Default: every 4 hours. |
+| `RPM_VERSION_RETENTION_KEEP` | No | `0` (off) | Number of published versions of a curated RPM repository to keep. **An hourly job permanently deletes the older ones**, and drafts older than the newest published version, so clients pinned to such a version (`@N`) stop working. The active version is always kept. |
 | `LIFECYCLE_CHECK_INTERVAL_SECS` | No | `60` | How often (in seconds) the lifecycle scheduler checks for due policies |
+| `HEALTH_LOG_RETENTION_DAYS` | No | `30` | Since 1.13.0. Health monitor log rows older than this are deleted by an hourly pass. `0` keeps every row. Rows older than 30 days are deleted on the first passes after upgrading; set `0` before upgrading to keep them. |
+| `METRICS_SNAPSHOT_RETENTION_DAYS` | No | `400` | Since 1.13.0. Daily storage and repository metric snapshots older than this are deleted by a daily pass. `0` keeps every snapshot. |
+| `SSO_SESSION_CLEANUP_INTERVAL_SECS` | No | `600` | Since 1.13.0. How often expired SSO login state (from OIDC and SAML logins that were started and never finished) is deleted. `0` turns the pass off. |
+| `SSO_EXCHANGE_CODE_CLEANUP_INTERVAL_SECS` | No | `60` | Since 1.13.0. How often expired, unredeemed SSO exchange codes are deleted. `0` turns the pass off. |
+
+## Remote Repositories
+
+Read by the **backend** process. Since 1.13.0.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `AK_UPSTREAM_CIRCUIT_FAILURES` | No | `5` | Consecutive upstream failures (connect errors, timeouts, `502`, `503`, `504`) after which a Remote stops contacting that upstream host for a while. Each failure must come within `AK_UPSTREAM_CIRCUIT_WINDOW_SECS` of the previous one. |
+| `AK_UPSTREAM_CIRCUIT_WINDOW_SECS` | No | `120` | Longest gap between two failures that still counts them as consecutive |
+| `AK_UPSTREAM_CIRCUIT_OPEN_SECS` | No | `10` | How long the upstream is skipped once the circuit opens, before one request probes it. While it is open, a Remote serves an expired cached copy only within the stale-if-error grace (`PROXY_STALE_IF_ERROR_GRACE_SECS`, `3600` by default), and a virtual repository moves on to its next member unless its `virtual_member_fallback` is `strict`. `0` turns the circuit breaker off and contacts the upstream on every request, as before 1.13.0. |
+| `AK_UPSTREAM_CIRCUIT_MAX_OPEN_SECS` | No | `300` | Each failed probe doubles the open period, up to this cap |
+| `AK_UPSTREAM_CIRCUIT_SLOW_CALL_SECS` | No | `10` | A request that waited this long for response headers before the server gave up counts as a failure. `0` turns this off. |
+| `PROXY_CACHE_CATALOG_SYNC_COMMIT` | No | `false` | `true` makes the catalog write of a proxy cache fill commit synchronously. By default it commits without waiting for the WAL flush, so concurrent cold fills into one Remote do not queue; a database crash or failover can then lose the catalog rows of the last fraction of a second of fills (the cached files stay, and the recatalog sweep below restores the rows). |
+| `PROXY_CACHE_RECATALOG_INTERVAL_SECS` | No | `21600` | How often a background sweep restores missing catalog rows for cached proxy files (6 hours). `0` turns the sweep off. |
+| `PROXY_CACHE_RECATALOG_BUDGET` | No | `100000` | Cache keys the sweep examines per chunk |
+| `PROXY_CACHE_RECATALOG_MIN_AGE_SECS` | No | `600` | The sweep leaves cache entries younger than this alone |
+
+### Upstream Timeouts
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `PROXY_UPSTREAM_CONNECT_TIMEOUT_SECS` | No | `10` | Longest wait for a connection to an upstream (`1` to `300`) |
+| `PROXY_UPSTREAM_READ_TIMEOUT_SECS` | No | `60` | Longest wait for the response headers or for the next part of the body (`1` to `3600`) |
+| `PROXY_UPSTREAM_FETCH_DEADLINE_SECS` | No | `600` | Longest time for a file that is fetched completely before it is served. Raise it for large files from a slow upstream. |
+| `PROXY_UPSTREAM_STREAM_DEADLINE_SECS` | No | `0` (off) | Since 1.13.0. Longest time for a file that is passed on while it is fetched. A slow client counts against it too. |
+| `PROXY_UPSTREAM_FINISH_FILL_ON_DISCONNECT` | No | `true` | Since 1.13.0. Finish fetching a file into the cache after the client has gone. `false` saves upstream traffic, but the next client starts again from zero. |
+| `PROXY_UPSTREAM_MAX_DETACHED_FILLS` | No | `16` | How many such fetches may go on without a client at once (up to `1024`). `0` ends each one with its request. |
+
+### Virtual Repository Members
+
+Since 1.12.0. These keep one slow or broken remote member from delaying every download through a virtual repository.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `AK_VIRTUAL_MEMBER_DOWNLOAD_DEADLINE_SECS` | No | `20` | How long a remote member may take to start answering before the next member is tried. `0` turns this off. |
+| `AK_VIRTUAL_MEMBER_BREAKER_FAILURES` | No | `3` | Failures in a row after which a member is skipped for a while |
+| `AK_VIRTUAL_MEMBER_BREAKER_OPEN_SECS` | No | `30` | How long it is skipped before it is tried again. `0` never skips a member. |
+
+### Remote Instances
+
+These apply when the web UI reaches another Artifact Keeper instance through this one.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `REMOTE_PROXY_CONNECT_TIMEOUT_SECS` | No | `10` | Longest wait for a connection to the other instance |
+| `REMOTE_PROXY_READ_TIMEOUT_SECS` | No | `30` | Longest wait for the next part of its answer |
+| `REMOTE_PROXY_TOTAL_TIMEOUT_SECS` | No | `300` | Longest time for the whole request |
+| `REMOTE_PROXY_BODY_LIMIT_BYTES` | No | `33554432` | Largest request body (32 MiB) |
 
 ## Presigned Download Redirects
 
@@ -412,6 +633,8 @@ Email delivery is disabled when `SMTP_HOST` is not set. Used for password expira
 | `SMTP_TLS_MODE` | No | `starttls` | `starttls`: plaintext, then STARTTLS; fails if the server does not offer it. `starttls-opportunistic`: STARTTLS when the server offers it, otherwise unencrypted (like Forgejo's `smtp+starttls` and Nexus's "enable STARTTLS"); a STARTTLS that is offered but fails is still an error. `tls`: TLS from the first byte (SMTPS, usually port 465). `none`: plaintext only. |
 | `SMTP_TLS_CA_CERT` | No | - | Extra CA certificate(s) trusted for the SMTP server, as a PEM file path or the PEM text itself. Added to the system trust store. When unset, `CUSTOM_CA_CERT_PATH` applies to SMTP as well. |
 | `SMTP_TLS_SKIP_VERIFY` | No | `false` | `true` accepts any certificate and hostname from the SMTP server and logs a warning at startup. For testing only: it exposes the SMTP password to anyone on the network path. |
+| `AK_EMAIL_RATE_LIMIT_PER_RECIPIENT_PER_MIN` | No | `100` | Emails per minute to one recipient of an event subscription. Emails over the limit are dropped, not delayed. |
+| `AK_EMAIL_RATE_LIMIT_PER_DOMAIN_PER_MIN` | No | `1000` | The same per recipient domain |
 
 Without any SMTP-specific setting, a private CA can also be trusted through OpenSSL's `SSL_CERT_FILE` (a PEM bundle that includes the CA; it replaces the system bundle, so include the public CAs you still need) or by mounting a bundle over `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` in the UBI image.
 
@@ -424,6 +647,7 @@ For on-prem Microsoft Exchange: the default client connector offers `AUTH LOGIN`
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `GRPC_PORT` | No | `9090` | Port for the gRPC server |
+| `GRPC_BIND_IP` | No | `0.0.0.0` | IP address the gRPC server binds to. The default is every interface. Use `127.0.0.1` to keep it off the network, for example behind a sidecar. |
 | `GRPC_REFLECTION_ENABLED` | No | `false` | Enable gRPC server reflection. Off by default because reflection exposes the full service catalog and schemas to unauthenticated peers; enable only for local dev/CI `grpcurl` tooling. |
 
 ## Docker / OCI Registry
@@ -431,6 +655,12 @@ For on-prem Microsoft Exchange: the default client connector offers `AUTH LOGIN`
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `AK_DEFAULT_DOCKER_MIRROR_REPO` | No | - | Repository key used to resolve bare `/v2/<image>/...` OCI pulls that omit a repository segment. Set this to make dockerd's `registry-mirrors` config work against Artifact Keeper; without it, only `/v2/<repo-key>/<image>/...` paths resolve. |
+
+## Terraform / OpenTofu
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `TERRAFORM_DEFAULT_REPO` | No | - | Since 1.12.0. Key of the hosted repository that answers for the whole host, so that a module address such as `registry.example.com/<namespace>/<name>/<provider>` works. Your reverse proxy must send `/.well-known/terraform.json` to the backend. When unset, that path answers `404`. |
 
 ## Search (OpenSearch)
 
@@ -442,24 +672,15 @@ The enhanced search layer is powered by [OpenSearch](https://opensearch.org/). O
 | `OPENSEARCH_USERNAME` | No | - | OpenSearch username (required when the security plugin is enabled, which is the default) |
 | `OPENSEARCH_PASSWORD` | No | - | OpenSearch password |
 | `OPENSEARCH_ALLOW_INVALID_CERTS` | No | `false` | Skip TLS certificate verification. Only set to `true` for self-signed dev clusters. |
+| `READYZ_REQUIRE_SEARCH` | No | `false` | `true` makes [`/readyz`](/docs/monitoring/health-checks/) return `503` while OpenSearch is unhealthy or not configured. By default its state is reported but does not affect readiness. |
 
 ## CORS
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `CORS_ENABLED` | No | `true` | Enable CORS |
-| `CORS_ALLOWED_ORIGINS` | No | `*` | Allowed origins (comma-separated) |
-| `CORS_ALLOWED_METHODS` | No | `GET,POST,PUT,DELETE,OPTIONS` | Allowed methods |
-| `CORS_ALLOWED_HEADERS` | No | `*` | Allowed headers |
-| `CORS_MAX_AGE` | No | `3600` | Preflight cache duration (seconds) |
+| `CORS_ORIGINS` | No | - | Comma-separated origins allowed to call the API from a browser (e.g., `https://portal.example.com`). When unset, only same-origin requests are allowed. The backend does not start if an origin is not a valid header value. |
 
-## PostgreSQL WAL Archiving
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `POSTGRES_WAL_ARCHIVING` | No | `false` | Enable WAL archiving for PITR |
-| `POSTGRES_WAL_ARCHIVE_PATH` | No | `/var/lib/postgres/wal_archive` | WAL archive path |
-| `POSTGRES_WAL_RETENTION_DAYS` | No | `7` | WAL retention in days |
+With `ENVIRONMENT=development`, the default is `http://localhost:3000`, and localhost and private-network origins are always allowed. Allowed methods and headers are built in.
 
 ## Network Security
 
@@ -468,6 +689,8 @@ The enhanced search layer is powered by [OpenSearch](https://opensearch.org/). O
 | `ALLOW_HTTP_INTEGRATIONS` | No | `false` | Allow HTTP (non-TLS) connections for remote repository proxying, Artifactory migration, and Dependency-Track integration. Required when upstream services use plain HTTP, which is common in air-gapped or development environments. When `false`, all outbound connections to external services enforce HTTPS. |
 | `CUSTOM_CA_CERT_PATH` | No | - | Path to a PEM file containing one or more custom CA certificates. Used for HTTPS connections to internal services (Artifactory, Nexus, remote repositories) and for the SMTP server (unless `SMTP_TLS_CA_CERT` is set) when they use certificates signed by a private CA. Mount the cert file into the container and set this path (e.g., `/etc/ssl/certs/custom-ca.pem`). The file can contain multiple certificates for CA bundles. |
 | `AK_ENFORCE_HTTPS` | No | `false` | Force the `Secure` flag on auth cookies (and treat requests as HTTPS) even when the direct connection is plain HTTP. Set to `true` when terminating TLS at a proxy. Ignored when `ENVIRONMENT=development`. |
+| `AK_TLS_PROVIDER` | No | `aws-lc-rs` | Since 1.13.0. rustls crypto provider for Redis and sigstore/TUF connections. `ring` returns to the pre-1.13.0 provider. See [Post-Quantum Cryptography](/docs/security/post-quantum/#turning-it-off). |
+| `AK_TLS_PQ` | No | `on` | Since 1.13.0. Under `aws-lc-rs`, `on` offers hybrid post-quantum key exchange (X25519MLKEM768) first; `off` offers classical groups only. Ignored under `ring`. |
 | `AK_EXTERNAL_URL` | No | - | The trusted public base URL of the deployment (e.g., `https://registry.example.com`). Used to build absolute callback/ACS URLs (SAML, OIDC) instead of trusting request headers, which closes a host-header spoofing vector. |
 | `AK_GUEST_ACCESS_ENABLED` | No | `true` | Allow unauthenticated read of public repositories. Set to `false` (or `0`) to require authentication for all access. |
 
@@ -489,18 +712,7 @@ Every server-initiated outbound request (remote/proxy upstreams, peer replicatio
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `EXPOSE_DETAILED_HEALTH` | No | `false` | When `false`, the public `/health` response hides the git commit SHA and live DB-pool internals. Enable only for trusted internal monitoring. |
-| `SSO_DISABLE_ADMIN_BREAK_GLASS` | No | `false` | Hard-disable the local-admin break-glass login path entirely, even if `ALLOW_LOCAL_ADMIN_LOGIN=true`. Set to `true` to remove the SSO bypass in high-assurance deployments. |
-| `PLUGINS_REQUIRE_SIGNED` | No | `true` | Require a valid signature before a WASM plugin can be installed. Fail-closed: only an explicit `false`/`0` opts out. |
-| `PLUGINS_TRUSTED_PUBKEY` | No | - | Trusted public key used to verify plugin signatures when `PLUGINS_REQUIRE_SIGNED` is in effect. |
-
-## Development/Testing
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `DEV_MODE` | No | `false` | Enable development mode (hot reload, verbose logs) |
-| `MOCK_LDAP` | No | `false` | Use mock LDAP for testing |
-| `MOCK_OIDC` | No | `false` | Use mock OIDC for testing |
-| `DISABLE_AUTH` | No | `false` | Disable authentication (testing only) |
+| `SSO_DISABLE_ADMIN_BREAK_GLASS` | No | `false` | By default, local administrators can still log in with their password while an SSO provider is enabled. `true` refuses those logins to the web UI and the API too. To recover from an SSO outage you then have to restart the backend without it. |
 
 ## Example Configuration Files
 
@@ -508,8 +720,8 @@ Every server-initiated outbound request (remote/proxy upstreams, peer replicatio
 
 ```bash
 # Required
-DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
-JWT_SECRET=generate-secure-secret-here
+DATABASE_URL=postgres://registry:<db-password>@localhost:5432/artifact_registry
+JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 
 # Storage
 STORAGE_BACKEND=filesystem
@@ -517,16 +729,14 @@ STORAGE_PATH=/var/lib/artifact-keeper/artifacts
 
 # Recommended
 RUST_LOG=info
-BACKUP_ENABLED=true
-BACKUP_SCHEDULE="0 2 * * *"
 ```
 
 ### S3 Storage with Peer Replication
 
 ```bash
 # Database
-DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
-JWT_SECRET=generate-secure-secret-here
+DATABASE_URL=postgres://registry:<db-password>@localhost:5432/artifact_registry
+JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 
 # S3 Storage
 STORAGE_BACKEND=s3
@@ -536,12 +746,12 @@ S3_ACCESS_KEY_ID=your-access-key
 S3_SECRET_ACCESS_KEY=your-secret-key
 
 # Peer Replication
-PEER_ENABLED=true
-PEER_SECRET_KEY=peer-secret-key
+PEER_INSTANCE_NAME=us-east
+PEER_PUBLIC_ENDPOINT=https://registry.example.com
+# Generate with: openssl rand -hex 32
+# PEER_API_KEY=
 
 # Backups
-BACKUP_ENABLED=true
-BACKUP_STORAGE=s3
 BACKUP_S3_BUCKET=artifact-keeper-backups
 ```
 
@@ -549,8 +759,8 @@ BACKUP_S3_BUCKET=artifact-keeper-backups
 
 ```bash
 # Database & JWT
-DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
-JWT_SECRET=generate-secure-secret-here
+DATABASE_URL=postgres://registry:<db-password>@localhost:5432/artifact_registry
+JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 
 # LDAP
 LDAP_URL=ldap://ldap.example.com:389
@@ -562,20 +772,24 @@ LDAP_BIND_PASSWORD=ldap-password
 OIDC_ISSUER=https://accounts.google.com
 OIDC_CLIENT_ID=your-client-id
 OIDC_CLIENT_SECRET=your-client-secret
-OIDC_REDIRECT_URI=https://registry.example.com/api/v1/auth/oidc/callback
+OIDC_REDIRECT_URI=https://registry.example.com/api/v1/auth/sso/oidc/callback
 ```
 
 ### High-Security Configuration
 
 ```bash
 # Database & JWT
-DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
-JWT_SECRET=generate-secure-secret-here
+DATABASE_URL=postgres://registry:<db-password>@db.example.com:5432/artifact_registry?sslmode=verify-full&sslrootcert=/path/to/ca.pem
+JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 JWT_ACCESS_TOKEN_EXPIRY_MINUTES=15
 
-# Security
-REQUIRE_HTTPS=true
+# Network and access
+# AK_ENFORCE_HTTPS has no effect with ENVIRONMENT=development,
+# the default in the Docker Compose file and the Helm chart
+ENVIRONMENT=production
 AK_ENFORCE_HTTPS=true
+AK_EXTERNAL_URL=https://registry.example.com
+AK_GUEST_ACCESS_ENABLED=false
 
 # Account lockout
 ACCOUNT_LOCKOUT_THRESHOLD=3
@@ -592,21 +806,46 @@ PASSWORD_HISTORY_COUNT=12
 PASSWORD_EXPIRY_DAYS=90
 
 # Scanning
-TRIVY_ENABLED=true
-SCAN_ON_UPLOAD=true
-BLOCK_VULNERABLE_UPLOADS=true
-VULNERABILITY_SEVERITY_THRESHOLD=HIGH
+TRIVY_ADAPTER_URL=http://scanner-adapter:8080
 QUARANTINE_ENABLED=true
 
-# Backups
-BACKUP_ENABLED=true
-BACKUP_ENCRYPTION=true
-BACKUP_ENCRYPTION_KEY=/etc/artifact-keeper/backup.key
+# Audit records on stdout, for your SIEM
+AUDIT_STREAM=stdout
 
-# Audit
-AUDIT_LOG_ENABLED=true
-
-# Plugins
-PLUGINS_ENABLED=true
-PLUGIN_REQUIRE_SIGNATURE=true
+# Plugins: signed only
+PLUGINS_REQUIRE_SIGNED=true
+PLUGINS_TRUSTED_PUBKEY=your-base64-ed25519-public-key
 ```
+
+With Docker Compose, a line in `.env` reaches the backend only if the `environment:` list of the `backend` service names that variable. Add the missing ones there.
+
+Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy).
+
+With `QUARANTINE_ENABLED`, a new artifact cannot be downloaded until its scan finishes or the hold ends (60 minutes by default). If the scan finishes during the hold and reports any finding, even a low one, the artifact is blocked. Unless the findings violate a scan policy, which holds the artifact under that policy, this is a rejection, and neither an administrator's release nor a later clean scan clears it. If the scanners are not all done in time, the hold ends without a verdict and the artifact can be downloaded, unless a scan policy refuses it. Findings reported after that still block it. Leave the setting out if only the severity in the scan policy below should decide.
+
+To scan every upload and block vulnerable artifacts, make these two calls for each hosted repository:
+
+```bash
+# Scan every upload to the repository
+curl -X PUT https://registry.example.com/api/v1/repositories/my-repo/security \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"scan_enabled": true, "scan_on_upload": true}'
+
+# Refuse downloads of artifacts with high or critical findings, that no
+# scanner has finished scanning, or on which a scanner failed. Files that no scanner supports are still served.
+curl -X POST https://registry.example.com/api/v1/security/policies \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "block-high",
+    "repository_id": "REPOSITORY_UUID",
+    "max_severity": "high",
+    "block_unscanned": true,
+    "block_on_fail": true
+  }'
+```
+
+Leave out `repository_id` to apply the policy to every repository. With `block_unscanned`, that also blocks downloads of hosted artifacts from repositories where scanning is off. Artifacts uploaded before you turned scanning on are blocked too, until they are scanned: start that with `POST /api/v1/security/scan` and a `repository_id`.
+
+A scan policy does not check the findings or scan state of files that a remote repository proxies from upstream. For those, set `scan_on_proxy` to `true` on the remote repository with the same `PUT .../security` call. It is off by default and not enforced for every format; `GET /api/v1/formats` shows which formats enforce it.

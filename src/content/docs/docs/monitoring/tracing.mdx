@@ -20,8 +20,8 @@ Tracing is controlled entirely through environment variables. No code changes or
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | No | derived | Log endpoint, used verbatim. |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | No | derived | Metric endpoint, used verbatim. |
 | `OTEL_RESOURCE_ATTRIBUTES` | No | _(unset)_ | Extra resource attributes (`k=v,...`), including `service.instance.id`. |
-| `DB_QUERY_SPANS` | No | `log` | Which SQL statements become database spans: `log` (those `RUST_LOG` lets through), `all`, or `off`. See [Database Queries](#database-queries). |
-| `RUST_LOG` | No | `info,sqlx::query=info` | Log and trace filter directive. |
+| `DB_QUERY_SPANS` | No | `log` | Since 1.12.0. Which SQL statements become database spans: `log` (those `RUST_LOG` lets through), `all`, or `off`. See [Database Queries](#database-queries). |
+| `RUST_LOG` | No | `info` in the container images | Log and trace filter directive. |
 
 :::tip
 Setting `OTEL_EXPORTER_OTLP_ENDPOINT` is the only variable required to activate tracing. Leave it unset (or empty) to keep tracing fully disabled with no runtime cost. With `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, set it to the full traces URL, for example `http://collector:4318/v1/traces`.
@@ -60,30 +60,32 @@ The fastest way to get tracing working locally is with Jaeger's all-in-one image
 Add the following service to your `docker-compose.yml` (or a `docker-compose.override.yml`):
 
 ```yaml
-jaeger:
-  image: jaegertracing/all-in-one:1.62
-  ports:
-    - "16686:16686"   # Jaeger UI
-    - "4317:4317"     # OTLP gRPC
-    - "4318:4318"     # OTLP HTTP
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    ports:
+      - "127.0.0.1:16686:16686"   # Jaeger UI, which has no login
 ```
+
+The backend reaches Jaeger over the Compose network, so the OTLP ports do not need to be published.
 
 ### 2. Configure the Backend
 
 Point the backend at the Jaeger OTLP endpoint:
 
 ```yaml
-backend:
-  environment:
-    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
-    OTEL_SERVICE_NAME: artifact-keeper
+services:
+  backend:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_SERVICE_NAME: artifact-keeper
 ```
 
 ### 3. View Traces
 
 Start the stack, then open the Jaeger UI at [http://localhost:16686](http://localhost:16686). Select service **artifact-keeper** from the dropdown and click **Find Traces**.
 
-Each trace shows the full lifecycle of an HTTP request, including nested database queries, giving you a waterfall view of where time is spent.
+Each trace shows one HTTP request. By default only slow database queries appear in it; see [Database Queries](#database-queries).
 
 ## What Gets Traced
 
@@ -95,10 +97,14 @@ Every incoming HTTP request creates an `http_request` span containing:
 
 | Attribute | Description |
 |-----------|-------------|
-| `http.method` | HTTP method (`GET`, `POST`, `PUT`, `DELETE`, etc.) |
+| `method` | HTTP method (`GET`, `POST`, `PUT`, `DELETE`, etc.) |
+| `uri` | Requested path and query, with secrets redacted |
 | `http.route` | Matched route path (e.g., `/api/v1/artifacts/:id`) |
-| `http.status_code` | Response status code |
-| `correlation_id` | Unique request correlation ID |
+| `http.response.status_code` | Response status code |
+| `http.response.body.size` | Response size in bytes, when known |
+| `artifact_keeper.repository.key` | Repository key, on requests to a repository |
+| `artifact_keeper.cache.outcome` | Proxy cache outcome, on proxied requests |
+| `correlation_id` | Request correlation ID |
 
 ### Database Queries
 
@@ -112,10 +118,10 @@ SQL statements become `CLIENT` spans under the span they ran in, carrying the da
 
 ### Nested Span Tree
 
-Database query spans appear as children of the HTTP request span that triggered them. This gives you full request waterfall visibility -- you can see exactly which queries a handler executes and how long each one takes.
+Database query spans appear as children of the HTTP request span that triggered them. With `DB_QUERY_SPANS=all` you can see which queries a handler executes and how long each one takes. For example:
 
 ```
-http_request GET /api/v1/artifacts/search?q=openssl  [45ms]
+http_request GET /api/v1/search/quick?q=openssl      [45ms]
   SELECT artifacts                                    [12ms]
   SELECT scan_results                                  [8ms]
   SELECT artifact_tags                                 [3ms]
@@ -132,21 +138,24 @@ When determining the correlation ID for a request, the following priority order 
 | Priority | Source | Description |
 |----------|--------|-------------|
 | 1 (highest) | `X-Correlation-ID` header | Explicit correlation ID set by the caller |
-| 2 | `traceparent` header | Trace ID extracted from W3C Trace Context |
-| 3 (lowest) | Auto-generated | A new UUID is generated if no header is present |
+| 2 | `X-Request-ID` header | Since 1.11.2. Used only when the request comes from a proxy listed in `RATE_LIMIT_TRUSTED_PROXY_CIDRS` |
+| 3 | `traceparent` header | Trace ID extracted from W3C Trace Context |
+| 4 (lowest) | Auto-generated | A new UUID is generated if no header is present |
 
 ### Cross-Service Propagation
 
-If an upstream service (such as an API gateway or load balancer) sets a `traceparent` header, Artifact Keeper will extract the trace ID and use it as the correlation ID. This means the same trace ID appears in both the upstream service's spans and Artifact Keeper's spans, linking them together in your tracing backend.
+If an upstream service (such as an API gateway or load balancer) sets a `traceparent` header, Artifact Keeper joins that trace: its spans carry the same trace ID and appear under the upstream service's span.
+
+If `RATE_LIMIT_TRUSTED_PROXY_CIDRS` is set, as it is in the project's Docker Compose file, this works only for requests that come from an address in that list. Other requests start a new trace, and their trace ID is used only as the correlation ID. If the list is empty, a `traceparent` from any client is accepted.
 
 ```bash
 # Example: calling Artifact Keeper with an existing trace context
 curl -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" \
-  http://localhost:8080/api/v1/artifacts
+  http://localhost:8080/api/v1/repositories
 ```
 
 :::tip
-If you are already using a service mesh or API gateway that propagates W3C Trace Context, Artifact Keeper will automatically participate in your existing distributed traces with no additional configuration.
+If you are already using a service mesh or API gateway that propagates W3C Trace Context, add its addresses to `RATE_LIMIT_TRUSTED_PROXY_CIDRS` if that list is set. Nothing else is needed.
 :::
 
 ## Production Backends
@@ -177,13 +186,13 @@ Ensure your collector is reachable from the Artifact Keeper backend container. I
 
 ## Graceful Shutdown
 
-The OpenTelemetry providers are wrapped in a guard (`OtelGuard`) that flushes pending spans, and the log records and metrics when those are exported, when the Artifact Keeper process shuts down. This ensures no telemetry is lost during rolling deployments or container restarts.
+The OpenTelemetry providers are wrapped in a guard (`OtelGuard`) that flushes pending spans, and the log records and metrics when those are exported, when the Artifact Keeper process shuts down.
 
 The flush happens automatically as part of the server's graceful shutdown sequence, so there is nothing to configure. If the process receives a `SIGTERM` (the standard signal used by Docker and Kubernetes), the signals are flushed together, waiting at most about 5 seconds in all for the collector, well inside the 10 seconds a container runtime grants before it kills the process.
 
 ## Local Development
 
-The local development Docker Compose file includes Jaeger pre-configured and ready to use. No additional setup is needed.
+The local development Docker Compose file in the [backend repository](https://github.com/artifact-keeper/artifact-keeper) includes Jaeger. Run it from a clone:
 
 ```bash
 docker compose -f docker-compose.local-dev.yml up -d
@@ -194,7 +203,7 @@ Once the stack is running, the Jaeger UI is available at [http://localhost:16686
 The backend in the local dev compose is already configured with `OTEL_EXPORTER_OTLP_ENDPOINT` pointing at the local Jaeger instance. Make a few requests to the API or web UI, then open Jaeger and select the **artifact-keeper** service to see traces.
 
 :::tip
-To see database query detail in your traces, make sure `RUST_LOG` includes `sqlx::query=info` (this is the default). If you override `RUST_LOG`, add `sqlx::query=info` to your custom filter to preserve database span visibility.
+To see every database query in your traces, set `DB_QUERY_SPANS=all` on the backend (1.12.0 or later).
 :::
 
 ## See Also

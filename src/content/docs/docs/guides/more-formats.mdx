@@ -162,28 +162,27 @@ for how filters work in every format.
 
 ### ML Model (Generic)
 
-For models not using HuggingFace format, use the generic ML model endpoint.
+For models that do not use the HuggingFace layout, create a repository with the format `mlmodel`. It has no protocol of its own: you upload and download through the repository REST API, as with a [generic](#generic) repository.
 
-**Endpoint Format:** `/mlmodel/{repo}`
+**Upload:** `PUT /api/v1/repositories/{key}/artifacts/{path}` (raw request body)
+**Download:** `GET /api/v1/repositories/{key}/download/{path}`
 **Repository Key:** `mlmodel`
 
 :::tip
 Enable [artifact versioning](/docs/advanced/versioning) on an `mlmodel` repository to keep an immutable revision history of each model path — re-uploads append a new revision instead of overwriting, so you can retrieve and roll back to any prior version.
 :::
 
-Upload models via HTTP API:
-
 ```bash
 # Upload model file
-curl -X POST \
+curl -fsS -X PUT \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@model.onnx" \
-  -F "metadata={\"framework\":\"onnx\",\"version\":\"1.0.0\"}" \
-  https://artifacts.example.com/mlmodel/main/models/my-model/1.0.0
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @model.onnx \
+  https://artifacts.example.com/api/v1/repositories/models/artifacts/my-model/1.0.0/model.onnx
 
 # Download model
-curl -H "Authorization: Bearer $TOKEN" \
-  https://artifacts.example.com/mlmodel/main/models/my-model/1.0.0/model.onnx \
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://artifacts.example.com/api/v1/repositories/models/download/my-model/1.0.0/model.onnx \
   -o model.onnx
 ```
 
@@ -192,20 +191,21 @@ Python example:
 ```python
 import requests
 
+base = "https://artifacts.example.com/api/v1/repositories/models"
+headers = {"Authorization": f"Bearer {token}"}
+
 # Upload
 with open("model.onnx", "rb") as f:
-    response = requests.post(
-        "https://artifacts.example.com/mlmodel/main/models/my-model/1.0.0",
-        headers={"Authorization": f"Bearer {token}"},
-        files={"file": f},
-        data={"metadata": '{"framework":"onnx","version":"1.0.0"}'},
+    response = requests.put(
+        f"{base}/artifacts/my-model/1.0.0/model.onnx",
+        headers={**headers, "Content-Type": "application/octet-stream"},
+        data=f,
     )
+response.raise_for_status()  # 409 if the path already exists and versioning is off
 
 # Download
-response = requests.get(
-    "https://artifacts.example.com/mlmodel/main/models/my-model/1.0.0/model.onnx",
-    headers={"Authorization": f"Bearer {token}"},
-)
+response = requests.get(f"{base}/download/my-model/1.0.0/model.onnx", headers=headers)
+response.raise_for_status()
 with open("model.onnx", "wb") as f:
     f.write(response.content)
 ```
@@ -229,13 +229,16 @@ a supported `settings.json` key for replacing the Microsoft Marketplace.
 ```json
 {
   "extensionsGallery": {
-    "serviceUrl": "https://artifacts.example.com/vscode/main",
+    "serviceUrl": "https://artifacts.example.com/vscode/main/gallery",
     "itemUrl": "https://artifacts.example.com/vscode/main/item",
-    "resourceUrlTemplate": "https://artifacts.example.com/vscode/main/{publisher}/{name}/{version}",
-    "extensionUrlTemplate": "https://artifacts.example.com/vscode/main/{publisher}/{name}/latest"
+    "extensionUrlTemplate": "https://artifacts.example.com/vscode/main/gallery/{publisher}/{name}/latest"
   }
 }
 ```
+
+:::caution[The gallery needs a public repository]
+Editors cannot send a credential to a gallery, so the gallery routes answer `403` unless the repository is public. New repositories are private. If yours has to stay private, download the `.vsix` with a token and install it from the file, as shown [below](#installing-private-extensions).
+:::
 
 For VSCodium, edit `product.json` as documented in its custom extension gallery
 guide. For editors that do not support `product.json` edits, use a gallery
@@ -255,19 +258,25 @@ vsce package
 # Publish to Artifact Keeper
 curl -X POST \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@my-extension-1.0.0.vsix" \
-  https://artifacts.example.com/vscode/main/extensions
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @my-extension-1.0.0.vsix \
+  https://artifacts.example.com/vscode/main/api/extensions
 ```
+
+The publisher, name and version are read from the package. A version that already exists answers `409`.
 
 #### Installing Private Extensions
 
 Install extensions from your private marketplace:
 
-```bash
-# Via command line
-code --install-extension myorg.my-extension
+With the gallery configured, search in the Extensions view. Without it, download the package and install the file:
 
-# Or search in Extensions view (if marketplace is configured)
+```bash
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://artifacts.example.com/vscode/main/extensions/myorg/my-extension/1.0.0/download \
+  -o my-extension-1.0.0.vsix
+
+code --install-extension my-extension-1.0.0.vsix
 ```
 
 ### JetBrains Plugins
@@ -276,21 +285,6 @@ Host private IntelliJ IDEA, PyCharm, WebStorm, and other JetBrains IDE plugins.
 
 **Endpoint Format:** `/jetbrains/{repo}`
 **Repository Key:** `jetbrains`
-
-#### Custom Plugin Repository Configuration
-
-Add your custom repository in JetBrains IDE:
-
-1. Open Settings/Preferences
-2. Go to Plugins
-3. Click the gear icon → Manage Plugin Repositories
-4. Add: `https://artifacts.example.com/jetbrains/main/updatePlugins.xml`
-
-Or configure via `idea.properties`:
-
-```properties
-idea.plugins.host=https://artifacts.example.com/jetbrains/main
-```
 
 #### Publishing Plugins
 
@@ -303,22 +297,22 @@ Build and publish your plugin:
 # Upload to Artifact Keeper
 curl -X POST \
   -H "Authorization: Bearer $TOKEN" \
+  -F "name=my-plugin" \
+  -F "version=1.0.0" \
   -F "file=@build/distributions/my-plugin-1.0.0.zip" \
-  https://artifacts.example.com/jetbrains/main/plugins
+  https://artifacts.example.com/jetbrains/main/plugin/uploadPlugin
 ```
 
-Or use Gradle plugin:
+A version that already exists answers `409`.
 
-```kotlin
-// build.gradle.kts
-publishPlugin {
-    host.set("https://artifacts.example.com/jetbrains/main")
-    token.set(System.getenv("ARTIFACT_KEEPER_TOKEN"))
-}
-```
+#### Installing Plugins
+
+Artifact Keeper does not serve the `updatePlugins.xml` file that JetBrains IDEs expect from a custom plugin repository, so you cannot add it under **Manage Plugin Repositories**. Download the plugin, then choose **Install Plugin from Disk** under **Settings > Plugins** in the IDE:
 
 ```bash
-./gradlew publishPlugin
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://artifacts.example.com/jetbrains/main/plugin/download/my-plugin/1.0.0 \
+  -o my-plugin-1.0.0.zip
 ```
 
 ### Agent Plugins
@@ -346,23 +340,29 @@ pip install --index-url https://artifacts.example.com/pypi/main/simple/ jupyterl
 ```
 
 **Source extensions:** any npm repository. JupyterLab 4 rebuilds itself with
-its bundled Yarn 3, which does not read `.npmrc`; set the registry for the
-build instead:
+its bundled Yarn 3, which does not read `.npmrc`, but it fetches the extension
+itself with `npm pack`, which does. Set the registry for both. With only one of
+them, the other part goes to the public registry:
 
 ```bash
+npm config set registry https://artifacts.example.com/npm/main/
 export YARN_NPM_REGISTRY_SERVER=https://artifacts.example.com/npm/main/
 jupyter labextension install @myorg/my-extension   # deprecated in JupyterLab 4, requires Node.js
 ```
 
-Prefer publishing extensions as prebuilt wheels to a PyPI repository; the
-`.npmrc` `registry=` line only affects `npm`/`yarn` 1 clients that fetch the
-package directly.
+The build also needs public packages, so `main` must be a virtual repository
+that includes an npm remote. A scope mapping such as `@myorg:registry=` in
+`.npmrc` wins over `registry`. Prefer publishing extensions as prebuilt wheels to
+a PyPI repository.
 
 **Classic nbextensions:** the same PyPI or npm repository, or a conda repository
 
 ```bash
-conda install -c https://artifacts.example.com/conda/main jupyter_contrib_nbextensions
+conda install --override-channels -c https://artifacts.example.com/conda/main jupyter_contrib_nbextensions
 ```
+
+Without `--override-channels`, conda also searches the channels in your
+configuration, public ones included.
 
 See the [PyPI](/docs/guides/pypi), [npm](/docs/guides/npm), and
 [Conda](/docs/guides/more-languages#conda) guides for authentication and
@@ -436,11 +436,13 @@ Configure Git LFS to use Artifact Keeper:
     url = https://artifacts.example.com/lfs/main
 ```
 
-Or configure globally:
+Or configure one clone:
 
 ```bash
-git config --global lfs.url https://artifacts.example.com/lfs/main
+git config lfs.url https://artifacts.example.com/lfs/main
 ```
+
+With `git config --global`, the LFS files of every repository you push go to this server.
 
 ### Git LFS Configuration
 
@@ -450,17 +452,11 @@ Install and configure Git LFS:
 # Install Git LFS
 git lfs install
 
-# Set credentials
-git config lfs.https://artifacts.example.com/lfs/main.access token
-# Enter your Artifact Keeper token when prompted
+# Optional: keep the token in the system keychain (macOS)
+git config --global credential.helper osxkeychain
 ```
 
-Or use credential helper:
-
-```bash
-git config --global credential.helper store
-echo "https://username:token@artifacts.example.com" >> ~/.git-credentials
-```
+Git LFS asks Git for credentials when the server needs them. Enter your Artifact Keeper username, and an API token as the password. Uploads always need credentials, and so do downloads from a private repository. Avoid `credential.helper store`: it writes the token to `~/.git-credentials` in plain text.
 
 ### Tracking and Pushing Large Files
 
@@ -524,49 +520,44 @@ git lfs prune
 
 ## Eclipse P2
 
-Host Eclipse IDE plugins and update sites.
+Host the files of an Eclipse update site in a repository with the format `p2`. It has no protocol of its own: you upload and download the files through the repository REST API, as with a [generic](#generic) repository.
 
-**Endpoint Format:** `/p2/{repo}`
+**Upload:** `PUT /api/v1/repositories/{key}/artifacts/{path}` (raw request body)
+**Download:** `GET /api/v1/repositories/{key}/download/{path}`
 **Repository Key:** `p2`
-
-### Eclipse IDE Update Site Configuration
-
-Add your P2 repository in Eclipse:
-
-1. Help → Install New Software
-2. Click "Add..."
-3. Enter:
-   - Name: `My Private Plugins`
-   - Location: `https://artifacts.example.com/p2/main`
-
-Or configure via `p2.inf`:
-
-```ini
-# p2.inf
-instructions.configure=\
-  addRepository(type:0,location:https${#58}//artifacts.example.com/p2/main);\
-  addRepository(type:1,location:https${#58}//artifacts.example.com/p2/main);
-```
 
 ### Publishing P2 Content
 
-Upload update site content:
+Build the site, then upload every file under its own path:
 
 ```bash
 # Build P2 repository with Tycho
 mvn clean package
 
-# Upload content
-curl -X POST \
-  -H "Authorization: Bearer $TOKEN" \
-  -F "file=@target/repository/content.xml" \
-  https://artifacts.example.com/p2/main/
-
-curl -X POST \
-  -H "Authorization: Bearer $TOKEN" \
-  -F "file=@target/repository/artifacts.xml" \
-  https://artifacts.example.com/p2/main/
+# Upload the whole site
+cd target/repository
+find . -type f | sed 's|^\./||' | while read -r f; do
+  curl -fsS -X PUT \
+    -H "Authorization: Bearer $TOKEN" \
+    -H "Content-Type: application/octet-stream" \
+    --data-binary "@$f" \
+    "https://artifacts.example.com/api/v1/repositories/eclipse/artifacts/1.0.0/$f" || exit 1
+done
 ```
+
+Paths are write-once: a second upload of `content.jar` or `artifacts.jar` answers `409`. Put each release of the site in its own directory, as `1.0.0` here.
+
+### Eclipse IDE Update Site Configuration
+
+The address of the site is the download address of its directory. In Eclipse, open **Help > Install New Software**, click **Add...** and enter it as **Location**:
+
+```
+https://artifacts.example.com/api/v1/repositories/eclipse/download/1.0.0/
+```
+
+This works without a login only if the repository is public. New repositories are private.
+
+By default one client IP can download 30 files per minute from this address. Installing a larger feature then fails with `429`; raise [`RATE_LIMIT_PRESIGN_PER_MIN`](/docs/reference/environment/) on the backend.
 
 ## Generic
 
@@ -584,7 +575,7 @@ Uploading to a path that already holds an artifact returns **HTTP 409** (`Artifa
 :::
 
 :::note
-The backend also serves read-only downloads at `GET /general/{key}/{path}`, but the stock Docker Compose Caddyfile in 1.10.x does not route `/general/`, so behind it requests to that path reach the web UI instead. Use the `/api/v1/repositories/{key}/download/{path}` route unless you expose the backend directly.
+The backend also serves read-only downloads at `GET /general/{key}/{path}`, but the stock Docker Compose Caddyfile in 1.10.x does not route `/general/`, so behind that version requests to the path reach the web UI instead. Use the `/api/v1/repositories/{key}/download/{path}` route unless you expose the backend directly.
 :::
 
 ### Upload Examples
@@ -722,6 +713,8 @@ curl -fsS -X PUT \
 
 ## CI/CD Integration
 
+A repository has one format, so these examples use a `generic` repository (`main`) and a `huggingface` repository (`models`).
+
 ### GitHub Actions Example
 
 ```yaml
@@ -757,9 +750,42 @@ jobs:
               -H "Authorization: Bearer ${{ secrets.ARTIFACT_KEEPER_TOKEN }}" \
               -H "X-Filename: $f" \
               --data-binary "@$f" \
-              https://artifacts.example.com/huggingface/main/api/models/myorg/model/upload/${{ github.ref_name }}
+              https://artifacts.example.com/huggingface/models/api/models/myorg/model/upload/${{ github.ref_name }} || exit 1
           done
 ```
+
+### GitLab CI Example
+
+Store the token as a masked CI/CD variable named `ARTIFACT_KEEPER_TOKEN`. If you also mark it protected, protect your `v*` tags, or tag pipelines cannot read it.
+
+```yaml
+upload:
+  stage: deploy
+  image: alpine:3.20
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  before_script:
+    - apk add --no-cache curl make
+  script:
+    - make build
+    - |
+      curl -fsS -X PUT \
+        -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+        -H "Content-Type: application/gzip" \
+        --data-binary @dist/output.tar.gz \
+        "https://artifacts.example.com/api/v1/repositories/main/artifacts/releases/${CI_COMMIT_TAG}/output.tar.gz"
+    - |
+      cd models
+      find . -type f | sed 's|^\./||' | while read -r f; do
+        curl -fsS -X POST \
+          -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+          -H "X-Filename: $f" \
+          --data-binary "@$f" \
+          "https://artifacts.example.com/huggingface/models/api/models/myorg/model/upload/${CI_COMMIT_TAG}" || exit 1
+      done
+```
+
+Both uploads are write-once by default: re-running the job for the same tag fails with HTTP 409.
 
 ## Best Practices
 
@@ -790,31 +816,35 @@ jobs:
 
 ## Remote & Virtual Repositories
 
-All formats on this page support remote proxy and virtual repository aggregation, except Agent Plugins: an Agent Plugins remote proxies only another Artifact Keeper's hosted Agent Plugins repository, and virtual Agent Plugins repositories are not supported yet.
+How far remote and virtual repositories work depends on the format:
+
+- **Git LFS:** use a hosted repository. The batch call that `git lfs pull` starts with looks only at objects stored in the repository itself, so remote and virtual repositories answer `Object not found`.
+- **JetBrains plugins:** a remote repository asks its upstream for `/plugin/download/<name>/<version>`. JetBrains Marketplace does not serve plugins under that path.
+- **Agent Plugins:** a remote proxies only another Artifact Keeper's hosted Agent Plugins repository. Virtual repositories are not supported yet.
+- **MCP Registry:** see [its own rules](/docs/guides/mcp-registry/#remote-and-virtual-repositories).
 
 ### Common Upstream URLs
 
 | Format | Upstream URL |
 |--------|-------------|
-| CocoaPods | `https://cdn.cocoapods.org` |
-| Pub (Dart/Flutter) | `https://pub.dev` |
+| HuggingFace | `https://huggingface.co` |
 
-### Example: CocoaPods Pull-Through Cache
+### Example: HuggingFace Pull-Through Cache
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/repositories \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{
-    "key": "cocoapods-remote",
-    "name": "CocoaPods Remote",
-    "format": "cocoapods",
+    "key": "hf-remote",
+    "name": "HuggingFace Remote",
+    "format": "huggingface",
     "repo_type": "remote",
-    "upstream_url": "https://cdn.cocoapods.org"
+    "upstream_url": "https://huggingface.co"
   }'
 ```
 
-Virtual repositories can combine internal and cached packages for any of these formats. See the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide for full setup instructions.
+See the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide for full setup instructions.
 
 ## Next Steps
 
