@@ -88,7 +88,7 @@ The `upstream_url` field is required for remote repositories and should point to
 
 ### Cache Behavior
 
-- **Default TTL**: 24 hours — cached artifacts are re-validated against the upstream after this period
+- **Default TTL**: 5 minutes for content that can change upstream, such as package indexes and image tags. It is re-validated against the upstream after this period. Files that never change, such as a published package version, do not expire
 - **ETag support**: When the upstream supports ETags, Artifact Keeper uses conditional requests to avoid re-downloading unchanged content
 - **SHA-256 validation**: Cached content is checksummed on storage and validated on retrieval
 - **Cache invalidation**: You can manually invalidate cached artifacts via the API
@@ -119,12 +119,12 @@ Response:
 ```json
 {
   "repository_key": "pypi-remote",
-  "cache_ttl_seconds": 86400
+  "cache_ttl_seconds": 300
 }
 ```
 
 If no TTL has been set explicitly, the response reports the default the proxy
-will actually apply (`86400` seconds = 24 hours).
+will actually apply (`300` seconds = 5 minutes).
 
 ### Write Protection
 

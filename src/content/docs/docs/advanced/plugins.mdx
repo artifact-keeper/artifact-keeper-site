@@ -30,8 +30,8 @@ Plugin Source (Git/ZIP) → Manifest Validation → Wasmtime Load & Link → For
 Every plugin execution is sandboxed:
 
 - **Fuel-based CPU limits**: Each call is given a configurable fuel budget. If the plugin exceeds its budget, the call is terminated.
-- **Memory cap**: Configurable per plugin (default 16 MB). The WASM module cannot allocate beyond this limit.
-- **Execution timeout**: Configurable per plugin (default 10 seconds). Long-running calls are killed.
+- **Memory cap**: Configurable per plugin (default 64 MB). The WASM module cannot allocate beyond this limit.
+- **Execution timeout**: Configurable per plugin (default 5 seconds). Long-running calls are killed.
 - **No filesystem access**: Plugins cannot read or write the host filesystem.
 - **No network access**: Plugins cannot make outbound network connections.
 - **Isolation**: Each plugin runs in its own WASM instance with no shared state between plugins.
@@ -144,10 +144,9 @@ validate_artifact = true
 generate_index = true
 # handle_request = true  # Add this for v2 plugins that serve native protocols
 
-[resources]
-max_memory_bytes = 16777216   # 16 MB
-max_fuel = 100000000          # 100M cycles
-max_execution_ms = 10000      # 10 seconds
+[requirements]
+max_memory_mb = 64   # default
+timeout_secs = 10    # default 5
 ```
 
 ### Manifest fields
@@ -169,9 +168,8 @@ max_execution_ms = 10000      # 10 seconds
 | | `validate_artifact` | Whether the plugin implements `validate` |
 | | `generate_index` | Whether the plugin implements `generate-index` |
 | | `handle_request` | Whether the plugin implements `handle-request` (v2 only) |
-| `[resources]` | `max_memory_bytes` | Maximum WASM memory allocation |
-| | `max_fuel` | Maximum CPU fuel per call |
-| | `max_execution_ms` | Maximum wall-clock time per call |
+| `[requirements]` | `max_memory_mb` | Maximum WASM memory in MB (default 64, at least 32 unless you also lower `min_memory_mb`) |
+| | `timeout_secs` | Time limit per call in seconds, 1 to 300 (default 5). The CPU fuel limit is derived from it. |
 
 ## Developing a plugin
 
@@ -231,10 +229,12 @@ cargo test --target $(rustc -vV | grep host | awk '{print $2}')
 ```bash
 # ZIP a plugin for upload
 cd plugins/unity-format
-zip unity-format.zip \
+zip -j unity-format.zip \
   ../../target/wasm32-wasip1/release/unity_format_plugin.wasm \
   plugin.toml
 ```
+
+By default the package also needs a detached Ed25519 signature of the module in the same folder, Base64-encoded, named `<module>.wasm.sig`, that verifies with `PLUGINS_TRUSTED_PUBKEY`. For the package above, add `unity_format_plugin.wasm.sig` to the `zip` command. Unsigned plugins are refused unless you set `PLUGINS_REQUIRE_SIGNED=false`.
 
 ## Installation
 
@@ -243,7 +243,7 @@ Plugins can be installed from two sources: ZIP file upload and Git repositories.
 ### ZIP upload
 
 ```bash
-curl -X POST https://registry.example.com/api/v1/plugins \
+curl -X POST https://registry.example.com/api/v1/plugins/install/zip \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -F "file=@unity-format.zip"
 ```
@@ -251,21 +251,22 @@ curl -X POST https://registry.example.com/api/v1/plugins \
 ### Git repository
 
 ```bash
-curl -X POST https://registry.example.com/api/v1/plugins \
+curl -X POST https://registry.example.com/api/v1/plugins/install/git \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "source": "git",
-    "repository": "https://github.com/artifact-keeper/artifact-keeper-example-plugin.git",
+    "url": "https://github.com/your-org/your-plugin.git",
     "ref": "v1.0.0"
   }'
 ```
+
+`plugin.toml` must be in the root of the repository. Commit the built `.wasm` module and its signature there too: the backend does not build the plugin.
 
 ## Management
 
 ### Enable a plugin
 
-Installed plugins are disabled by default. Enable to activate:
+Plugins are active as soon as they are installed. To turn a disabled plugin on again:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/plugins/{id}/enable \
@@ -284,23 +285,24 @@ curl -X POST https://registry.example.com/api/v1/plugins/{id}/disable \
 ### Configure a plugin
 
 ```bash
-curl -X PUT https://registry.example.com/api/v1/plugins/{id}/config \
+curl -X POST https://registry.example.com/api/v1/plugins/{id}/config \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "max_file_size_mb": 500,
-    "index_metadata": true
+    "config": {
+      "max_file_size_mb": 500,
+      "index_metadata": true
+    }
   }'
 ```
 
 ### Update a plugin
 
-Upload a new version:
+To update a plugin installed from Git, call the reload endpoint. Reload uses the same `ref`. If you installed from a version tag, uninstall the plugin and install the new tag. For one installed from a ZIP file, uninstall it and install the new version.
 
 ```bash
-curl -X PUT https://registry.example.com/api/v1/plugins/{id} \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -F "file=@my-plugin-v2.zip"
+curl -X POST https://registry.example.com/api/v1/plugins/{id}/reload \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
 
 ### Uninstall a plugin
@@ -341,12 +343,7 @@ Since 1.13.0, a plugin works the same whichever replica it was installed through
 - **Every replica follows a change.** Install, enable, disable, reload and uninstall notify every replica, which then loads or unloads plugins to match. Each replica also checks at startup and every 5 minutes, so a missed notification still converges.
 - **A replica that cannot load a plugin does not change its status.** It logs `Could not load plugin on this replica` with the reason and increments the `ak_plugin_load_failures_total` metric (label `plugin`). The plugin's status is shared, so it is left as it is: another replica may load the plugin fine. Before 1.13.0, a replica without the plugin's file set it to `error` for every replica.
 
-**Upgrading from 1.12.x.** Plugins installed before 1.13.0 have no stored module yet, and a replica does not load a plugin without one. At its next start, each replica stores the module of each such plugin from its own file, but only when the file is under that replica's `PLUGINS_DIR`, is a valid WASM component and passes the install signature policy (`PLUGINS_REQUIRE_SIGNED`, `PLUGINS_TRUSTED_PUBKEY`). A stored module is never replaced by a file. So restart the replica that installed the plugins first, or any replica that shares its `PLUGINS_DIR`. A plugin that an earlier version set to `error` stays `error` until you enable it again once its module is stored:
-
-```bash
-curl -X POST https://registry.example.com/api/v1/plugins/{id}/enable \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-```
+**Upgrading from 1.12.x.** Plugins installed before 1.13.0 have no stored module yet, and a replica does not load a plugin without one. At its next start, each replica stores the module of each such plugin from its own file, but only when the file is under that replica's `PLUGINS_DIR`, is a valid WASM component and passes the install signature policy (`PLUGINS_REQUIRE_SIGNED`, `PLUGINS_TRUSTED_PUBKEY`). A stored module is never replaced by a file. So restart the replica that installed the plugins first, or any replica that shares its `PLUGINS_DIR`. A plugin that an earlier version set to `error` stays `error`: the enable call does not change it. Uninstall it and install it again.
 
 An unsigned plugin installed earlier must be reinstalled from a signed package when `PLUGINS_REQUIRE_SIGNED` is on.
 
@@ -367,16 +364,15 @@ Verify the `format-key()` return value matches `format.key` in your `plugin.toml
 Increase resource limits in `plugin.toml`:
 
 ```toml
-[resources]
-max_memory_bytes = 33554432   # 32 MB
-max_fuel = 200000000          # 200M cycles
-max_execution_ms = 30000      # 30 seconds
+[requirements]
+max_memory_mb = 128
+timeout_secs = 30
 ```
 
 Enable debug logging on the server:
 
 ```bash
-RUST_LOG=artifact_keeper::services::wasm_plugin=debug
+RUST_LOG=info,artifact_keeper_backend::services::wasm_plugin_service=debug,artifact_keeper_backend::services::wasm_runtime=debug
 ```
 
 ## Example plugins

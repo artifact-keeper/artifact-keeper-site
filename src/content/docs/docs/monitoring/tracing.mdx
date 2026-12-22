@@ -21,7 +21,7 @@ Tracing is controlled entirely through environment variables. No code changes or
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | No | derived | Metric endpoint, used verbatim. |
 | `OTEL_RESOURCE_ATTRIBUTES` | No | _(unset)_ | Extra resource attributes (`k=v,...`), including `service.instance.id`. |
 | `DB_QUERY_SPANS` | No | `log` | Which SQL statements become database spans: `log` (those `RUST_LOG` lets through), `all`, or `off`. See [Database Queries](#database-queries). |
-| `RUST_LOG` | No | `info,sqlx::query=info` | Log and trace filter directive. |
+| `RUST_LOG` | No | `info` in the container images | Log and trace filter directive. |
 
 :::tip
 Setting `OTEL_EXPORTER_OTLP_ENDPOINT` is the only variable required to activate tracing. Leave it unset (or empty) to keep tracing fully disabled with no runtime cost. With `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, set it to the full traces URL, for example `http://collector:4318/v1/traces`.

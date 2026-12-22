@@ -239,7 +239,7 @@ When `STORAGE_BACKEND=s3`. Read by the **backend** process.
 | `S3_CA_CERT_PATH` | No | - | PEM file with custom CA certificate(s) for the S3 endpoint |
 | `S3_INSECURE_TLS` | No | `false` | Disable TLS verification for S3 (development/testing only) |
 
-Requests use path-style addressing by default, which is what MinIO needs. Since 1.13.0, `S3_VIRTUAL_HOSTED_STYLE=true` puts the bucket in the hostname instead; that is already the default for Alibaba Cloud OSS endpoints (`*.aliyuncs.com`).
+Requests use path-style addressing by default, which is what MinIO needs. Since 1.13.0, `S3_VIRTUAL_HOSTED_STYLE=true` puts the bucket in the hostname instead; that is already the default for Alibaba Cloud OSS endpoints (`*.aliyuncs.com`). With it on, a custom `S3_ENDPOINT` must already contain the bucket name, except for a regional OSS endpoint.
 
 ### CloudFront CDN (optional, for S3 backends)
 

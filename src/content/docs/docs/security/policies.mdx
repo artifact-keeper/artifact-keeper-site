@@ -196,35 +196,15 @@ policies:
 
 ## Policy Enforcement
 
-### Upload Time Enforcement
+Scan policies are enforced when an artifact is downloaded, not when it is uploaded. A push succeeds even if the artifact violates a policy. Downloads are then refused with HTTP 403:
 
-Policies are evaluated when artifacts are uploaded:
-
-```bash
-# Push container image
-docker push localhost:8080/production/app:1.0.0
-
-# If policy violations found:
-Error: Policy violation: "production-security-policy"
-- Rule "block-critical-vulnerabilities" failed
-- Found 2 critical vulnerabilities: CVE-2024-1234, CVE-2024-5678
-- Artifact upload blocked
+```text
+Artifact download is blocked by the repository's scan policy
 ```
 
-### Download Time Enforcement
+The check runs on each download, so an artifact that was fine yesterday is blocked once a new scan finds a violation, and it is available again once the findings are fixed or acknowledged.
 
-Policies can also be enforced on download:
-
-```bash
-# Pull container image
-docker pull localhost:8080/production/app:1.0.0
-
-# If policy violations found:
-Warning: Policy violation: "production-security-policy"
-- Rule "warn-medium-vulnerabilities" triggered
-- Found 3 medium severity vulnerabilities
-- Download proceeding with warning
-```
+This check does not cover the findings of files that a remote repository proxies from upstream. For those, turn on `scan_on_proxy` for the remote repository; see [High-Security Configuration](/docs/reference/environment/#high-security-configuration).
 
 ### API Enforcement
 
@@ -566,7 +546,7 @@ jobs:
       - name: Check security policy
         run: |
           docker push registry.example.com/my-app:${{ github.sha }}
-          # Policy check happens automatically on push
+          # The push is not blocked: policies are enforced on download
 ```
 
 ### Policy Gate
