@@ -9,7 +9,7 @@ Artifact Keeper does two things with signatures:
 - It **signs repository metadata** (RPM, Debian, Alpine and others) with keys it generates and keeps.
 
 :::caution
-The server does not verify Cosign or GPG signatures, and it does not block the upload or download of an unsigned artifact. The `require_signatures` flag of a repository's signing config is stored but has no effect. Verify signatures on the client, for example with `cosign verify`, a containers policy or `dnf`.
+The server does not verify Cosign or GPG signatures on the artifacts you upload, and it does not block the upload or download of an unsigned artifact. The `require_signatures` flag of a repository's signing config is stored but has no effect. Verify signatures on the client, for example with `cosign verify`, a containers policy or `dnf`.
 :::
 
 ## Cosign Integration
@@ -249,7 +249,7 @@ abuild-sign package.apk
 
 ## Signing Key Management
 
-Artifact Keeper generates and stores repository signing keys server-side and uses them to sign repository metadata on the fly. Creating, changing and using keys and configs requires an administrator, and administrator tokens restricted to certain repositories are refused. Any signed-in user can list keys and read their public parts. Reading a repository's config or public key needs read access to the repository.
+Artifact Keeper generates and stores repository signing keys server-side and uses them to sign repository metadata on the fly. Creating, changing and using keys and configs requires an administrator, and administrator tokens restricted to certain repositories are refused. Any signed-in user can list keys and read their public parts. Reading a repository's signing config needs read access to the repository.
 
 ### API Endpoints
 

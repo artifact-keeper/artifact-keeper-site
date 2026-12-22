@@ -99,7 +99,7 @@ Quality checks are the individual evaluations that feed into the health score. E
 
 ### Triggering Checks
 
-Checks run automatically after most artifact uploads. The score is not updated when a later scan changes the repository's security score, except for operating system packages. An administrator can trigger the checks to refresh it:
+Checks run automatically for PyPI, NuGet and Debian publishes, and for files uploaded in one request through the management API. Most other uploads, including charts pushed with a Helm client, npm, Maven, Cargo and Docker, get no score until an administrator triggers the checks. The score is not updated when a later scan changes the repository's security score, except for operating system packages. An administrator can trigger the checks to create or refresh the score:
 
 ```bash
 # Check a single artifact

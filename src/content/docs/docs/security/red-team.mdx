@@ -22,7 +22,8 @@ docker compose -f docker-compose.test.yml --profile redteam up \
 docker compose -f docker-compose.test.yml --profile redteam run --rm redteam \
   bash /scripts/run-all.sh --test cors
 
-# Delete the test stack and its volumes
+# Delete the test stack and its volumes.
+# Copy the report out of the redteam-results volume first.
 docker compose -f docker-compose.test.yml --profile redteam down -v --remove-orphans
 ```
 

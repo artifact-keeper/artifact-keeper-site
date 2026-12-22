@@ -27,7 +27,7 @@ curl -X PATCH "https://artifacts.example.com/api/v1/repositories/pypi-remote" \
   -d '{"curation_enabled": true}'
 ```
 
-Then add rules with that repository's ID as `staging_repo_id`, or with `scope: "global"`. A matching block rule refuses the download with `403 Forbidden` and the code `curation_blocked`. If the rules cannot be read, the download is refused with `503`.
+Then add rules with that repository's ID as `staging_repo_id`, or with `scope: "global"`. A matching block rule refuses the download with `403 Forbidden` and the code `curation_blocked`. Docker clients see the code `DENIED` instead. If the rules cannot be read, the download is refused with `503`.
 
 Limits to know about:
 
@@ -155,7 +155,7 @@ Download counts come from the public registry stats APIs (pypistats.org for PyPI
 
 By default a popularity rule only runs in the staging catalog. Since 1.12.0, `download_name_checks: true` also compares the package name on downloads from npm and PyPI Remote and Virtual repositories. Download counts are not used there.
 
-A suspicious name is still served by default. It is logged and counted in the `ak_curation_proxy_flags_total` metric. With `block_typosquat: true`, names with lookalike non-ASCII characters are refused. Lookalikes made only of ASCII characters are refused if you also set `ascii_lookalikes: "block"`. Edit distance and affix matches are never refused on downloads.
+A suspicious name is still served by default. It is logged and counted in the `ak_curation_proxy_flags_total` metric. With `block_typosquat: true`, names with lookalike non-ASCII characters are refused. Since 1.13.0, lookalikes made only of ASCII characters are refused only if you also set `ascii_lookalikes: "block"`. On 1.12, `block_typosquat: true` refuses them too. Edit distance and affix matches are never refused on downloads.
 
 #### Hardening Flags
 

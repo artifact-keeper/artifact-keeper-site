@@ -52,7 +52,7 @@ The login endpoint limits attempts for each combination of username and client I
 |----------|---------|-------------|
 | `RATE_LIMIT_LOGIN_PER_WINDOW` | `10` | Login attempts allowed per username and client IP in one window |
 | `RATE_LIMIT_LOGIN_WINDOW_SECS` | `900` | Window length in seconds |
-| `RATE_LIMIT_LOGIN_GLOBAL_PER_WINDOW` | `8192` | Login attempts allowed in one window across all users and addresses |
+| `RATE_LIMIT_LOGIN_GLOBAL_PER_WINDOW` | `8192` | Login attempts allowed across all users and addresses in `RATE_LIMIT_WINDOW_SECS` (default 60 seconds) |
 
 The limits do not apply when `RATE_LIMIT_ENABLED=false`. Behind a reverse proxy, set `RATE_LIMIT_TRUSTED_PROXY_CIDRS` so that the client's address is used instead of the proxy's. See the [environment variable reference](/docs/reference/environment/).
 
@@ -225,12 +225,12 @@ With this configuration, local users must:
 
 ## SSO Break-Glass Recovery
 
-When an SSO provider (OIDC, LDAP, or SAML) is enabled, non-admin users can no longer log in with a local password. Local **administrators** still can, so that a broken SSO setup does not lock everyone out.
+When an SSO provider (OIDC, LDAP, or SAML) is enabled, non-admin users can no longer log in to the web UI with a local password. Local **administrators** still can, so that a broken SSO setup does not lock everyone out.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SSO_DISABLE_ADMIN_BREAK_GLASS` | `false` | Set to `true` to refuse local password logins for administrators too while an SSO provider is enabled |
+| `SSO_DISABLE_ADMIN_BREAK_GLASS` | `false` | Set to `true` to refuse local password logins to the web UI for administrators too while an SSO provider is enabled |
 
-Local administrator passwords therefore stay a way in after you turn on SSO. Give those accounts strong passwords, or set `SSO_DISABLE_ADMIN_BREAK_GLASS=true` if every administrator must use SSO. With that set, you need to restart the server without it to recover from an SSO outage.
+Local administrator passwords therefore stay a way in after you turn on SSO. Give those accounts strong passwords in any case. Set `SSO_DISABLE_ADMIN_BREAK_GLASS=true` if administrators must log in to the web UI through SSO. With that set, you need to restart the server without it to recover from an SSO outage.
 
 `ALLOW_LOCAL_ADMIN_LOGIN` has no effect on this: administrators can log in locally whether it is set or not.
