@@ -159,6 +159,8 @@ Enforces a per-repository storage limit. When total storage exceeds the quota, a
 2. Then artifacts with the **oldest last-download timestamp**
 3. Ties are broken by **creation date** (oldest first)
 
+Files are evicted one at a time, so on Maven and Gradle repositories a quota can remove part of a version.
+
 Artifacts protected by `exclude`, or outside the `match` scope, are never evicted but still count toward the total.
 
 ```json
