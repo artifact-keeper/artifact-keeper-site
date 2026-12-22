@@ -3,7 +3,7 @@ title: "Image Builder"
 description: "Build container images inside Artifact Keeper from a structured spec — distro-aware package groups, two-stage builds, an admin-gated Dockerfile mode — with BuildKit, provenance attestations and the same scanning every pushed image gets."
 ---
 
-The image builder lets a user compose a container image from an approved base image plus packages, environment variables and labels, and have Artifact Keeper build it and push it back into a Docker repository. Nobody has to write a Dockerfile: the server renders one deterministically from the spec, BuildKit builds it, and the exact rendered Containerfile rides inside the image as a provenance attestation, where the **Image** inspector shows it. For the cases the form cannot express, an administrator can enable a Dockerfile mode that is checked against the same base-image policy.
+The image builder lets a user compose a container image from an approved base image plus packages, environment variables and labels, and have Artifact Keeper build it and push it back into a Docker repository. Nobody has to write a Dockerfile: the server renders one deterministically from the spec, BuildKit builds it, and the exact rendered Containerfile rides inside the image as a provenance attestation, where the **Image** inspector shows it. For the cases the form cannot express, an administrator can enable a Dockerfile mode for trusted users.
 
 It exists for the case a registry is uniquely placed to serve: the base images are already mirrored here, the package proxies are here, the scanner is here, and the result lands here.
 
@@ -44,7 +44,7 @@ With **Two-stage build** on (the wizard's default), the `pip` groups install in 
 
 ### Dockerfile mode
 
-When the instance sets `AK_IMAGE_BUILD_ALLOW_DOCKERFILE=true`, the wizard offers a **Dockerfile** switch that replaces the form with a text area. The Dockerfile is sent as `spec.dockerfile`; the server checks that every `FROM` (stage aliases and `scratch` aside) sits under the base-image allowlist, appends its spec label so provenance stays complete, and otherwise builds it as written. This is the escape hatch for anything the structured spec cannot express — multi-stage compiles, `COPY --from` of a vendored tool, non-standard package managers. It is off by default because it removes the grammar checks: with it on, users who may build can run any command in a build. The builder does not review the file, so enable it only if you trust everyone who may build.
+When the instance sets `AK_IMAGE_BUILD_ALLOW_DOCKERFILE=true`, the wizard offers a **Dockerfile** switch that replaces the form with a text area. The Dockerfile is sent as `spec.dockerfile`; the server checks its base images against the allowlist, appends its spec label so provenance stays complete, and otherwise builds it as written. This is the escape hatch for anything the structured spec cannot express — multi-stage compiles, `COPY --from` of a vendored tool, non-standard package managers. It is off by default because it removes the grammar checks: with it on, users who may build can run any command in a build. The builder does not review the file. In this mode the allowlist is a guardrail, not a security boundary, so enable it only if you trust everyone who may build to pick their own images.
 
 ## How it works
 
@@ -199,7 +199,7 @@ The feature is configured entirely through environment variables on the backend 
 | `AK_IMAGE_BUILD_BASE_ALLOWLIST` | Comma-separated base image prefixes a spec may build on; empty allows any. Matched against the reference exactly as typed, so `docker.io/library/python:` does not allow `python:3.12-slim`. End each prefix with `/` or `:`, or it also matches longer names | empty |
 | `AK_IMAGE_BUILD_ADMIN_ONLY` | `true` restricts building to administrators; `false` lets any user with write access on the repository build into it | `true` |
 | `AK_IMAGE_BUILD_ALLOW_RUN` | Let a spec carry raw `RUN` lines | `false` |
-| `AK_IMAGE_BUILD_ALLOW_DOCKERFILE` | Let a spec carry a whole Dockerfile (every `FROM` still checked against the allowlist) | `false` |
+| `AK_IMAGE_BUILD_ALLOW_DOCKERFILE` | Let a spec carry a whole Dockerfile. The allowlist is then a guardrail, not a security boundary: enable it only if you trust everyone who may build to pick their own images | `false` |
 | `AK_IMAGE_BUILD_PIP_INDEX_URL` | A PyPI index every generated `pip install` is pinned to — for example this instance's PyPI proxy. It must be HTTPS (pip refuses plain HTTP) and readable without a login. Do not put a password in it: the URL is shown in the build settings and stored in the Containerfile | unset |
 | `AK_IMAGE_BUILD_TIMEOUT_SECS` | Wall clock per build | `1800` |
 | `AK_IMAGE_BUILD_MAX_CONCURRENT` | Builds this backend drives at once | `2` |
@@ -242,7 +242,7 @@ A build executes the thing being built. The design accepts that and confines it.
 
 **What a build can do**
 
-- Fetch the base image (from the allowlist) and any packages the Containerfile installs.
+- Fetch the base image and any packages the Containerfile installs.
 - Run the package managers' install steps, and raw `RUN` lines or a whole Dockerfile only when the instance allows them.
 - Push one image to one repository, as the requesting user.
 
@@ -251,7 +251,7 @@ A build executes the thing being built. The design accepts that and confines it.
 | Risk | Control |
 |---|---|
 | Shell or Dockerfile injection through spec fields | Every field is validated against a strict grammar before rendering; values are quoted; the Containerfile is rendered by the server. Dockerfile mode, when enabled, skips this. |
-| Pulling an unvetted or malicious base | `AK_IMAGE_BUILD_BASE_ALLOWLIST`; point it at repositories in this registry (mirrors, curated images) so the scanning and quarantine you configured there apply to base images too. |
+| Pulling an unvetted or malicious base | `AK_IMAGE_BUILD_BASE_ALLOWLIST` (only a guardrail in Dockerfile mode); point it at repositories in this registry (mirrors, curated images) so the scanning and quarantine you configured there apply to base images too. |
 | Supply-chain pulls during `pip install` | `AK_IMAGE_BUILD_PIP_INDEX_URL` can point installs at this instance's PyPI proxy; a NetworkPolicy on the daemon can deny other egress. |
 | Arbitrary code in the build | Raw `RUN` and Dockerfile mode are off by default. The daemon is rootless, in its own namespace, with resource limits and a wall-clock timeout. |
 | Build caches shipped in the result | Two-stage builds keep pip's caches and wheels in the builder stage. |
