@@ -115,7 +115,7 @@ Response returned when a repository token is created. The `token` field contains
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `expires_at` | string (date-time) or null | No | Authoritative from the mint, including any expiration the instance policy applied. |
+| `expires_at` | string (date-time) or null | No | When the token expires (`null` = never). Authoritative from the mint, including any expiration the instance policy applied. |
 | `id` | string (uuid) | Yes |  |
 | `name` | string | Yes |  |
 | `policy_applied` | boolean | Yes | True when the instance token expiration policy shaped this mint (applied a default or enforced the permitted range). |

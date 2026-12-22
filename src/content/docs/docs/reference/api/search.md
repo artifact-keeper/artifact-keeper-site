@@ -189,6 +189,8 @@ GET /api/v1/search/trending
 
 ### SearchResultItem
 
+A unified search result matching the frontend `SearchResult` interface.
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
@@ -197,7 +199,7 @@ GET /api/v1/search/trending
 | `id` | string (uuid) | Yes |  |
 | `name` | string | Yes |  |
 | `path` | string or null | No |  |
-| `quarantine_status` | string | Yes | The reason is deliberately withheld; it stays behind `GET /api/v1/quarantine/{artifact_id}`. |
+| `quarantine_status` | string | Yes | Per-artifact quarantine state, with the same contract as the artifact listing's `ArtifactResponse.quarantine_status`: always present, `"not_quarantined"` when the row carries no state, otherwise the recorded status (`quarantined`, `rejected`, `clean`, ...). The reason is deliberately withheld; it stays behind `GET /api/v1/quarantine/{artifact_id}`. |
 | `quarantine_until` | string (date-time) or null | No | When a timed quarantine hold lapses. Omitted for permanent holds and for artifacts that are not quarantined. |
 | `repository_key` | string | Yes |  |
 | `size_bytes` | integer (int64) or null | No |  |

@@ -365,7 +365,7 @@ GET /api/v1/setup/status
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `provider_id` | string (uuid) or null | No | Leave it out - and omit the body entirely - to have the provider resolved from the assertion's own `iss` claim. The UUID is server-generated and only published by the admin-only `GET /api/v1/admin/ci-oidc`, so requiring it here meant a keyless CI job had to authenticate with the admin password first. |
+| `provider_id` | string (uuid) or null | No | ID of the CI provider to check the token against. Leave it out to find the provider from the token's `iss` claim. |
 
 ### CiTokenResponse
 
@@ -393,7 +393,7 @@ Create API token response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `expires_at` | string (date-time) or null | No | Authoritative from the mint, including any expiration the instance policy applied. |
+| `expires_at` | string (date-time) or null | No | When the token expires (`null` = never). Authoritative from the mint, including any expiration the instance policy applied. |
 | `id` | string (uuid) | Yes |  |
 | `name` | string | Yes |  |
 | `policy_applied` | boolean | Yes | True when the instance token expiration policy shaped this mint (applied a default or enforced the permitted range). |

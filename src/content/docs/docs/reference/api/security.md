@@ -512,7 +512,7 @@ Each submission adds a new completed scan. The newest one counts, so you can saf
 | 200 | Findings ingested | [IngestExternalFindingsResponse](#ingestexternalfindingsresponse) |
 | 400 | Malformed submission | [ErrorResponse](#errorresponse) |
 | 401 | Credentials are missing or not valid |  |
-| 403 | Admin privileges or the write:findings scope required | [ErrorResponse](#errorresponse) |
+| 403 | You are not an instance admin | [ErrorResponse](#errorresponse) |
 | 404 | Artifact not found | [ErrorResponse](#errorresponse) |
 
 ## Acknowledge a finding
@@ -828,7 +828,7 @@ One of: `repository`, `all_repositories`.
 
 ### CondaPolicyPredicates
 
-Every field is optional in effect: empty lists and unset options mean the predicate is not enforced. Lists are the organisation's own allow/deny values - the product ships the mechanism, never a seeded list.
+Policy rules for conda packages. All are optional: an empty list or a missing option isn't enforced.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -881,6 +881,8 @@ The latest scan of one scanner for one artifact, as the coverage listing reports
 
 ### CoverageStatus
 
+How far an artifact has been scanned. `failed`: a latest scan failed. `uncataloged`: a scan found nothing it could catalog. `partial` or `cataloged`: a scan assessed it. `unscanned`: no finished scan.
+
 One of: `failed`, `uncataloged`, `partial`, `cataloged`, `unscanned`.
 
 ### CoverageStatusCounts
@@ -906,7 +908,7 @@ Live count of the repository's artifacts in each coverage status.
 | `max_severity` | string | Yes |  |
 | `min_staging_hours` | integer (int32) or null | No |  |
 | `name` | string | Yes |  |
-| `predicates` | null or [PolicyPredicates](#policypredicates) | No |  |
+| `predicates` | null or [PolicyPredicates](#policypredicates) | No | Format-specific predicate config. Omitted = no predicates. |
 | `repository_id` | string (uuid) or null | No |  |
 | `require_signature` | boolean | No |  |
 
@@ -919,10 +921,10 @@ Live count of the repository's artifacts in each coverage status.
 | `policy_violations_blocked` | integer (int64) | Yes |  |
 | `proxy_blocked` | integer (int64) | Yes | Distinct proxied digests that a repository's proxy scan gate refuses right now. Also counted in `policy_violations_blocked`, which keeps its meaning (hosted rejections plus these). |
 | `proxy_would_block` | integer (int64) | Yes | Distinct proxied digests whose recorded verdict a repository's proxy scan gate would refuse if it enforced: `proxy_blocked` plus what a `record_only` repository records and serves. Counts nothing toward `proxy_blocked` or `policy_violations_blocked`. |
-| `repos_grade_a` | integer (int64) | Yes |  |
+| `repos_grade_a` | integer (int64) | Yes | Number of repositories with grade A. Repositories where nothing was assessed have no grade and aren't counted. |
 | `repos_grade_f` | integer (int64) | Yes | Repositories whose grade letter, over what was assessed, is F. |
 | `repos_incomplete` | integer (int64) | Yes |  |
-| `repos_rated` | integer (int64) | Yes |  |
+| `repos_rated` | integer (int64) | Yes | Number of repositories where everything scanned was fully assessed. |
 | `repos_unrated` | integer (int64) | Yes |  |
 | `repos_with_scanning` | integer (int64) | Yes |  |
 | `total_findings` | integer (int64) | Yes |  |
@@ -1149,7 +1151,7 @@ Project-level metrics from Dependency-Track.
 
 ### DtStatusResponse
 
-`healthy` is the boolean the existing UI already binds to. The new `error_status` and `error_message` fields let the UI distinguish a genuine "DT replied OK with no findings" state from "DT is down or misconfigured".
+Dependency-Track integration status surfaced to the frontend.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -1249,10 +1251,10 @@ One external scanner's verdict on one artifact.
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `findings_ingested` | integer (int32) | Yes |  |
-| `grade` | string or null | No |  |
+| `grade` | string or null | No | New grade of the repository. `null` if nothing was assessed. |
 | `grade_status` | string | Yes | Repository grade status after `recalculate_score`. |
 | `repository_id` | string (uuid) | Yes |  |
-| `scan_id` | string (uuid) | Yes |  |
+| `scan_id` | string (uuid) | Yes | The `scan_results` row written, already `completed`. |
 | `score` | integer (int32) | Yes | Repository security score after `recalculate_score`. |
 
 ### OriginPolicyPredicates
@@ -1332,7 +1334,7 @@ The `scan_policies.predicates` document. Room for other formats' predicate block
 |---|---|---|---|
 | `items` | array of [ProxyBlockedItem](#proxyblockeditem) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
-| `would_block_summary` | null or [ProxyWouldBlockSummary](#proxywouldblocksummary) | No |  |
+| `would_block_summary` | null or [ProxyWouldBlockSummary](#proxywouldblocksummary) | No | Set only with `would_block`. |
 
 ### ProxyFinding
 
@@ -1359,7 +1361,7 @@ A CVE-identified finding retained from an inline proxy scan so it can be persist
 |---|---|---|---|
 | `critical_count` | integer (int32) | Yes |  |
 | `digest` | string | Yes |  |
-| `findings` | array of [ProxyFinding](#proxyfinding) | Yes |  |
+| `findings` | array of [ProxyFinding](#proxyfinding) | Yes | The CVEs this scan found. At most 200. |
 | `findings_count` | integer (int32) | Yes |  |
 | `high_count` | integer (int32) | Yes |  |
 | `low_count` | integer (int32) | Yes |  |
@@ -1377,8 +1379,8 @@ A CVE-identified finding retained from an inline proxy scan so it can be persist
 | `cached_at` | string (date-time) | Yes |  |
 | `components_cataloged` | integer (int32) or null | No | How many distinct components the CVE engine cataloged when it graded this digest. Set only on a `clean` or `vulnerable` entry, and `null` for a verdict whose engine reported no catalog (or one recorded before 1.11.0). |
 | `critical_count` | integer (int32) or null | No |  |
-| `digest` | string or null | No |  |
-| `findings` | array of [ProxyFinding](#proxyfinding) or null | No | Populated ONLY for a single-path (`?path=`) read, and only for a `vulnerable` entry. |
+| `digest` | string or null | No | SHA-256 of the cached bytes; NULL while the row is `pending_ingest`. |
+| `findings` | array of [ProxyFinding](#proxyfinding) or null | No | The CVEs behind the counts, most severe first. At most 200. Only returned for a `vulnerable` entry when you ask for a single file with `path`. |
 | `findings_count` | integer (int32) or null | No |  |
 | `high_count` | integer (int32) or null | No |  |
 | `low_count` | integer (int32) or null | No |  |
@@ -1386,7 +1388,7 @@ A CVE-identified finding retained from an inline proxy scan so it can be persist
 | `medium_count` | integer (int32) or null | No |  |
 | `not_scanned_reason` | string or null | No | Set only when `state` is `not_scanned`. |
 | `path` | string | Yes |  |
-| `scanned_at` | string (date-time) or null | No |  |
+| `scanned_at` | string (date-time) or null | No | When the file was scanned. Never earlier than `cached_at`: a file that was scanned before this repository cached it shows `cached_at`. |
 | `size_bytes` | integer (int64) | Yes |  |
 | `state` | string | Yes | `clean` \| `vulnerable` \| `not_scanned` \| `pending_ingest`. |
 
@@ -1400,7 +1402,7 @@ A CVE-identified finding retained from an inline proxy scan so it can be persist
 | `proxy_scan_action` | string | Yes | `fail_open` \| `fail_closed` \| `record_only`. Lets `not_scanned` be read as "may have been served unscanned" versus "was withheld"; under `record_only` a `vulnerable` item was recorded and still served. |
 | `repository_key` | string | Yes |  |
 | `scan_on_proxy` | boolean | Yes | Enforcement context. Without it `vulnerable` is ambiguous: with scanning on it means pulls are blocked; with scanning off it means the artifact is served anyway and the verdict was recorded elsewhere. |
-| `summary` | null or [ProxyScanSummary](#proxyscansummary) | No |  |
+| `summary` | null or [ProxyScanSummary](#proxyscansummary) | No | Omitted for a single-path (`?path=`) read. |
 | `total` | integer (int64) | Yes | Catalog paths matching the query (paths, not digests). |
 
 ### ProxyScanSummary
@@ -1468,7 +1470,7 @@ What a revoke did.
 | `created_at` | string (date-time) | Yes |  |
 | `id` | string (uuid) | Yes |  |
 | `instance_locked` | boolean | Yes | An instance administrator's lock holds this repository's proxy scan policy: a repository administrator may tighten it but not weaken it (turn `scan_on_proxy` off, move `proxy_scan_action` towards `record_only`, or loosen the severity threshold). |
-| `proxy_scan_action` | string | Yes |  |
+| `proxy_scan_action` | string | Yes | What the scan of proxied downloads does: `fail_open` (default), `fail_closed` or `record_only`. `record_only` records findings but never blocks a download, whatever `block_on_policy_violation` and `severity_threshold` say. |
 | `repository_id` | string (uuid) | Yes |  |
 | `scan_enabled` | boolean | Yes |  |
 | `scan_on_proxy` | boolean | Yes |  |
@@ -1490,8 +1492,8 @@ What a revoke did.
 | `artifact_id` | string (uuid) | Yes |  |
 | `artifact_name` | string or null | No |  |
 | `artifact_version` | string or null | No |  |
-| `collapsed_not_applicable_count` | integer (int32) or null | No |  |
-| `collapsed_scan_types` | array of string or null | No |  |
+| `collapsed_not_applicable_count` | integer (int32) or null | No | number of `not_applicable` scanner rows folded into this row. Omitted from the wire when `null`. |
+| `collapsed_scan_types` | array of string or null | No | the individual `scan_type` values folded into a summary row, sorted and de-duplicated (e.g. `["filesystem","incus","openscap"]`). |
 | `completed_at` | string (date-time) or null | No |  |
 | `created_at` | string (date-time) | Yes |  |
 | `critical_count` | integer (int32) | Yes |  |
@@ -1502,12 +1504,12 @@ What a revoke did.
 | `high_count` | integer (int32) | Yes |  |
 | `id` | string (uuid) | Yes |  |
 | `info_count` | integer (int32) | Yes |  |
-| `is_reused` | boolean | Yes |  |
+| `is_reused` | boolean | Yes | True when the row was synthesized by the dedup path (`copy_scan_results`) because a prior scan with the same `(checksum_sha256, scan_type)` pair already existed within the dedup TTL. |
 | `low_count` | integer (int32) | Yes |  |
 | `medium_count` | integer (int32) | Yes |  |
 | `repository_id` | string (uuid) | Yes |  |
 | `scan_completeness` | string | Yes | `complete`, `partial` or `not_cataloged`. A `not_cataloged` scan graded nothing; it sets the repository's `has_uncataloged_scan` (and floors its grade letter for package artifacts). |
-| `scan_completeness_reason` | string or null | No | Why the scan is not `complete`, when known (e.g. which scanner cataloged nothing). |
+| `scan_completeness_reason` | string or null | No | Why the scan is not `complete`, when known (e.g. which scanner cataloged nothing). `null` for complete scans. |
 | `scan_type` | string | Yes |  |
 | `scanner_version` | string or null | No |  |
 | `source_scan_id` | string (uuid) or null | No | When `is_reused` is true, the `id` of the source scan whose results were copied. Useful for distinguishing "fresh scan" from "deduped satisfaction" in release-gate provenance checks. |
@@ -1536,7 +1538,7 @@ What a repository's scans assessed, counted per live artifact by the latest scan
 |---|---|---|---|
 | `acknowledged_count` | integer (int32) | Yes |  |
 | `calculated_at` | string (date-time) | Yes |  |
-| `coverage` | null or [ScoreCoverageResponse](#scorecoverageresponse) | No |  |
+| `coverage` | null or [ScoreCoverageResponse](#scorecoverageresponse) | No | The counts behind `grade_status`. |
 | `critical_count` | integer (int32) | Yes |  |
 | `grade` | string or null | No | Grade letter over the assessed artifacts, `null` when the repository is `unrated`. Never floored: before 1.12 a failed scan or an uncataloged archive forced this to `F`; `grade_status` and `coverage` now say what was not assessed. |
 | `grade_status` | string | Yes | `rated` (everything scanned was fully assessed), `incomplete` (some artifacts failed to scan, could not be cataloged, or were assessed only in part) or `unrated` (nothing was assessed, including no scans at all). |
@@ -1579,7 +1581,7 @@ Body of `PUT /api/v1/repositories/{key}/security/uncataloged-policy`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `uncataloged_policy` | [UncatalogedPolicy](#uncatalogedpolicy) | Yes | `warn`: it stays in `coverage.uncataloged` and `has_uncataloged_scan` but counts as assessed, so a repository of plain archives can be `rated`. There is no `ignore`. |
+| `uncataloged_policy` | [UncatalogedPolicy](#uncatalogedpolicy) | Yes | `fail`: an artifact that no scanner could catalog makes the repository `incomplete`, or `unrated` when nothing else was assessed. `warn`: it is still reported, but counts as assessed. |
 
 ### UncatalogedPolicyResponse
 
@@ -1609,14 +1611,14 @@ Partial-update payload for `PUT /security/policies/{id}`.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `block_on_fail` | boolean or null | No |  |
-| `block_uncataloged` | boolean or null | No |  |
+| `block_uncataloged` | boolean or null | No | Refuse an artifact if a latest completed scan could catalog nothing in it. Leave it out to keep the stored value. |
 | `block_unscanned` | boolean or null | No |  |
 | `is_enabled` | boolean or null | No |  |
 | `max_artifact_age_days` | integer (int32) or null | No |  |
 | `max_severity` | string or null | No |  |
 | `min_staging_hours` | integer (int32) or null | No |  |
 | `name` | string or null | No |  |
-| `predicates` | null or [PolicyPredicates](#policypredicates) | No |  |
+| `predicates` | null or [PolicyPredicates](#policypredicates) | No | omitted leaves the stored predicate document untouched; sending a document replaces it wholesale (a document is one unit of truth, not a set of independently patchable fields). |
 | `require_signature` | boolean or null | No |  |
 
 ### UpdateRepoOsReleaseRequest

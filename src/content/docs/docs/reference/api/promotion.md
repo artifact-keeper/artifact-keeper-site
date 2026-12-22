@@ -265,7 +265,7 @@ The release repository must exist, be type Local, and share the same package for
 
 ### AcceptedGradeStatus
 
-A repository whose scans failed or cataloged nothing keeps a numeric score of 100, so a threshold on the score alone passes it. The gate and the rule therefore also read the repository's grade status and fail closed on `incomplete` and `unrated` unless they were relaxed:
+The weakest repository grade status that a score threshold accepts. `rated` (default): only a fully assessed repository passes. `incomplete`: a repository where nothing was assessed fails. `any`: only the score counts.
 
 One of: `rated`, `incomplete`, `any`.
 
@@ -310,7 +310,7 @@ One of: `rated`, `incomplete`, `any`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `accepted_grade_status` | [AcceptedGradeStatus](#acceptedgradestatus) | No | Default: `"rated"`. |
+| `accepted_grade_status` | [AcceptedGradeStatus](#acceptedgradestatus) | No | The weakest grade status of the source repository `min_health_score` accepts: `rated` (default: a repository whose scans failed, cataloged nothing or assessed only in part fails the rule whatever the score), `incomplete` (only a repository with nothing assessed fails) or `any` (the score alone decides, the behaviour before 1.12). Not checked when `min_health_score` is unset. Default: `"rated"`. |
 | `allowed_licenses` | array of string or null | No |  |
 | `auto_promote` | boolean | No |  |
 | `is_enabled` | boolean | No |  |
@@ -402,7 +402,7 @@ Pagination metadata for list responses.
 | `policy_violations` | array of [PolicyViolation](#policyviolation) | Yes |  |
 | `promoted` | boolean | Yes |  |
 | `promotion_id` | string (uuid) or null | No |  |
-| `scan_state` | null or [PromotionScanState](#promotionscanstate) | No |  |
+| `scan_state` | null or [PromotionScanState](#promotionscanstate) | No | What followed the bytes into the target. Null when nothing was copied. |
 | `source` | string | Yes |  |
 | `target` | string | Yes |  |
 
@@ -479,7 +479,7 @@ What a promotion carried into the target.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `accepted_grade_status` | null or [AcceptedGradeStatus](#acceptedgradestatus) | No |  |
+| `accepted_grade_status` | null or [AcceptedGradeStatus](#acceptedgradestatus) | No | The weakest grade status that passes: `rated` (default), `incomplete` or `any`. See [AcceptedGradeStatus](#acceptedgradestatus). Leave it out to keep the stored value. |
 | `allowed_licenses` | array of string or null | No |  |
 | `auto_promote` | boolean or null | No |  |
 | `is_enabled` | boolean or null | No |  |

@@ -154,11 +154,13 @@ GET /api/v1/admin/sso/oidc
 | 401 | Unauthorized | [ErrorResponse](#errorresponse) |
 | 403 | You are not allowed to do this |  |
 
-## Create a new OIDC provider configuration
+## Create an OIDC provider
 
 ```http
 POST /api/v1/admin/sso/oidc
 ```
+
+If you don't set a redirect URI, the backend uses `/api/v1/auth/sso/oidc/callback`. Register that address with your identity provider.
 
 **Access:** Instance admin.
 
@@ -417,7 +419,7 @@ Browsers are redirected here. You don't call it yourself.
 
 | Status | Description | Body |
 |---|---|---|
-| 307 |  |  |
+| 307 | Redirect to the frontend /callback with the exchange code and session cookies |  |
 | 401 | The exchange code is unknown, expired, or was not issued to this browser | [ErrorResponse](#errorresponse) |
 
 ## Exchange a short-lived code for access and refresh tokens
@@ -476,7 +478,7 @@ GET /api/v1/auth/sso/oidc/{id}/callback
 | Status | Description | Body |
 |---|---|---|
 | 200 | A login started with client=cli: a text/plain page showing the exchange code; no session is set in the browser | `text/plain` |
-| 307 |  |  |
+| 307 | Redirect to frontend with exchange code, or to /callback?silent_denied=1 when a prompt=none probe found no IdP session |  |
 | 400 | Invalid callback parameters | [ErrorResponse](#errorresponse) |
 | 401 | IdP error, invalid/expired SSO state, or a login not started in this browser | [ErrorResponse](#errorresponse) |
 | 502 | The IdP's token response carried no id_token (code OIDC_NO_ID_TOKEN) | [ErrorResponse](#errorresponse) |
@@ -492,7 +494,7 @@ GET /api/v1/auth/sso/oidc/{id}/login
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string (uuid) | Yes | OIDC provider configuration ID. |
-| `prompt` | query | string | No | Optional OIDC `prompt` value forwarded to the IdP's authorization endpoint. Any other value is rejected so the login redirect cannot be steered into unexpected IdP behaviours. |
+| `prompt` | query | string | No | Only `none` is accepted: it checks for an existing identity provider session without showing a login page. Any other value is rejected. |
 | `client` | query | string | No | `cli` when a command-line client starts the login: the client keeps the binding cookie from this response and sends it on `/exchange`, and the callback shows the exchange code instead of signing the browser in. Omit it for a browser login. |
 
 | Status | Description | Body |
@@ -561,13 +563,13 @@ GET /api/v1/auth/sso/saml/{id}/login
 | `admin_group_dn` | string or null | No |  |
 | `bind_dn` | string or null | No |  |
 | `bind_password` | string or null | No |  |
-| `ca_certificate` | string or null | No | Send an empty string to clear a previously stored certificate. |
+| `ca_certificate` | string or null | No | Inline PEM CA certificate/chain to trust for this provider's LDAPS/ STARTTLS handshake. Send an empty string to clear a previously stored certificate. |
 | `display_name_attribute` | string or null | No |  |
 | `email_attribute` | string or null | No |  |
 | `group_base_dn` | string or null | No |  |
 | `group_filter` | string or null | No |  |
 | `groups_attribute` | string or null | No |  |
-| `insecure_skip_verify` | boolean or null | No | Defaults false (secure-by-default). Only enable for trusted networks / private CAs you cannot import. |
+| `insecure_skip_verify` | boolean or null | No | `true` turns off TLS certificate checks for this provider's LDAPS or STARTTLS connection. Defaults to `false`. Use it only on trusted networks, when you can't import the CA certificate. |
 | `is_enabled` | boolean or null | No |  |
 | `name` | string | Yes |  |
 | `priority` | integer (int32) or null | No |  |
@@ -582,7 +584,7 @@ GET /api/v1/auth/sso/saml/{id}/login
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_group` | string or null | No | IdP group whose members are granted the admin role on login. Persisted as `attribute_mapping.admin_group`, the key the OIDC callback reads for admin elevation. |
-| `allow_legacy_rsa_keys` | boolean or null | No | Defaults to `false`. Below the OWASP ASVS 4.0 baseline; only enable for legacy IdPs such as Lark AnyCross. |
+| `allow_legacy_rsa_keys` | boolean or null | No | Accept ID tokens signed with RSA keys shorter than 2048 bits. Off by default. Turn it on only for identity providers that can't use longer keys. |
 | `attribute_mapping` | object or null | No |  |
 | `auto_create_users` | boolean or null | No |  |
 | `client_id` | string | Yes |  |
@@ -603,7 +605,7 @@ GET /api/v1/auth/sso/saml/{id}/login
 | `certificate` | string | Yes |  |
 | `entity_id` | string | Yes |  |
 | `is_enabled` | boolean or null | No |  |
-| `map_groups_to_groups` | boolean or null | No | Defaults to false. |
+| `map_groups_to_groups` | boolean or null | No | Opt-in flag: when true, SAML assertion group values are reflected as Artifact Keeper group memberships. Defaults to false. |
 | `name` | string | Yes |  |
 | `name_id_format` | string or null | No |  |
 | `require_signed_assertions` | boolean or null | No |  |
@@ -612,7 +614,7 @@ GET /api/v1/auth/sso/saml/{id}/login
 | `slug` | string or null | No | Optional URL-safe alias for the public SAML routes. Must match `^[a-z0-9][a-z0-9_-]*$`, be at most 64 characters, not look like a UUID, and be unique across SAML configurations. |
 | `sp_entity_id` | string or null | No |  |
 | `sso_url` | string | Yes |  |
-| `use_absolute_acs_url` | boolean or null | No | Defaults to false. |
+| `use_absolute_acs_url` | boolean or null | No | Opt-in flag: when true, the SAML AuthnRequest emits an absolute ACS URL for stricter IdPs that reject the historical relative path. Defaults to false. |
 
 ### ErrorResponse
 
@@ -653,9 +655,9 @@ Standard error response body returned by all endpoints on failure.
 | `group_filter` | string or null | No |  |
 | `groups_attribute` | string | Yes |  |
 | `has_bind_password` | boolean | Yes |  |
-| `has_ca_certificate` | boolean | Yes | The PEM itself is not returned. |
+| `has_ca_certificate` | boolean | Yes | Whether a custom inline CA certificate is configured for this provider. The PEM itself is not returned. |
 | `id` | string (uuid) | Yes |  |
-| `insecure_skip_verify` | boolean | Yes | Defaults false (secure-by-default). Matches Harbor's "insecure skip verify"; only enable for trusted networks / private CAs you cannot import. |
+| `insecure_skip_verify` | boolean | Yes | `true` means TLS certificate checks are turned off for this provider's LDAPS or STARTTLS connection. Defaults to `false`. |
 | `is_enabled` | boolean | Yes |  |
 | `name` | string | Yes |  |
 | `priority` | integer (int32) | Yes |  |
@@ -685,7 +687,7 @@ Standard error response body returned by all endpoints on failure.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `allow_legacy_rsa_keys` | boolean | Yes | Below the OWASP ASVS 4.0 baseline; only enable for legacy IdPs. |
+| `allow_legacy_rsa_keys` | boolean | Yes | Accept ID tokens signed with RSA keys shorter than 2048 bits. Off by default. Turn it on only for identity providers that can't use longer keys. |
 | `attribute_mapping` | object | Yes |  |
 | `auto_create_users` | boolean | Yes |  |
 | `client_id` | string | Yes |  |
@@ -733,17 +735,17 @@ Standard error response body returned by all endpoints on failure.
 | `has_certificate` | boolean | Yes |  |
 | `id` | string (uuid) | Yes |  |
 | `is_enabled` | boolean | Yes |  |
-| `map_groups_to_groups` | boolean | Yes | Defaults to false. |
+| `map_groups_to_groups` | boolean | Yes | When `true`, the groups in the SAML assertion become Artifact Keeper group memberships. Defaults to `false`. |
 | `name` | string | Yes |  |
 | `name_id_format` | string | Yes |  |
 | `require_signed_assertions` | boolean | Yes |  |
 | `sign_requests` | boolean | Yes |  |
 | `slo_url` | string or null | No |  |
-| `slug` | string or null | No |  |
+| `slug` | string or null | No | URL-safe alias the public SAML routes accept in place of `id`. `null` when the configuration has not been given one; it is then addressable by `id` only. |
 | `sp_entity_id` | string | Yes |  |
 | `sso_url` | string | Yes |  |
 | `updated_at` | string (date-time) | Yes |  |
-| `use_absolute_acs_url` | boolean | Yes | Defaults to false so existing providers keep their pre-138 wire format. |
+| `use_absolute_acs_url` | boolean | Yes | Opt-in flag: when true, the SAML AuthnRequest emits an absolute ACS URL. |
 
 ### SsoProviderInfo
 
@@ -767,13 +769,13 @@ Standard error response body returned by all endpoints on failure.
 | `admin_group_dn` | string or null | No |  |
 | `bind_dn` | string or null | No |  |
 | `bind_password` | string or null | No |  |
-| `ca_certificate` | string or null | No | Omit to leave unchanged; send an empty string to clear. |
+| `ca_certificate` | string or null | No | Inline PEM CA certificate/chain. Omit to leave unchanged; send an empty string to clear. |
 | `display_name_attribute` | string or null | No |  |
 | `email_attribute` | string or null | No |  |
 | `group_base_dn` | string or null | No |  |
 | `group_filter` | string or null | No |  |
 | `groups_attribute` | string or null | No |  |
-| `insecure_skip_verify` | boolean or null | No | Omit to leave the stored value unchanged. |
+| `insecure_skip_verify` | boolean or null | No | `true` turns off TLS certificate checks for this provider's LDAPS or STARTTLS connection. Leave it out to keep the stored value. |
 | `is_enabled` | boolean or null | No |  |
 | `name` | string or null | No |  |
 | `priority` | integer (int32) or null | No |  |

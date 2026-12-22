@@ -393,7 +393,7 @@ DELETE /api/v1/users/{id}/tokens/{token_id}
 | `id` | string (uuid) | Yes |  |
 | `is_active` | boolean | Yes |  |
 | `is_admin` | boolean | Yes |  |
-| `is_service_account` | boolean | Yes |  |
+| `is_service_account` | boolean | Yes | Whether this row is a service account rather than a person. |
 | `last_login_at` | string (date-time) or null | No |  |
 | `must_change_password` | boolean | Yes |  |
 | `username` | string | Yes |  |
@@ -402,7 +402,7 @@ DELETE /api/v1/users/{id}/tokens/{token_id}
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `expires_at` | string (date-time) or null | No | Authoritative from the mint, including any expiration the instance policy applied. |
+| `expires_at` | string (date-time) or null | No | When the token expires (`null` = never). Authoritative from the mint, including any expiration the instance policy applied. |
 | `id` | string (uuid) | Yes |  |
 | `name` | string | Yes |  |
 | `policy_applied` | boolean | Yes | True when the instance token expiration policy shaped this mint (applied a default or enforced the permitted range). |
@@ -424,7 +424,7 @@ DELETE /api/v1/users/{id}/tokens/{token_id}
 | `last_used_at` | string (date-time) or null | No |  |
 | `name` | string | Yes |  |
 | `repo_selector` | object or null | Yes | The repository selector the token is restricted to, as stored at mint (`repo_selector` on the create request, or the restriction a repository-restricted credential passed on). Always present: `null` for a token with no selector, as on a service-account token listing. |
-| `repository_ids` | array of string (uuid) | Yes | Empty when it has none. |
+| `repository_ids` | array of string (uuid) | Yes | Explicit repository IDs the token is restricted to (from the `api_token_repositories` join table), as on a service-account token listing. Empty when it has none. |
 | `scopes` | array of string | Yes |  |
 | `token_prefix` | string | Yes |  |
 

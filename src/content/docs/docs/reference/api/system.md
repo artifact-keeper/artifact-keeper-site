@@ -80,7 +80,7 @@ The `disk` object of `GET /api/v1/system/quota`.
 |---|---|---|---|
 | `block_percent` | integer (int32) | Yes | `STORAGE_DISK_BLOCK_PERCENT`; `0` is off. |
 | `enabled` | boolean | Yes | Whether any threshold is on and a volume is measured. |
-| `reading` | null or [DiskReading](#diskreading) | No |  |
+| `reading` | null or [DiskReading](#diskreading) | No | That volume's last reading; `null` before the first one. |
 | `state` | [DiskState](#diskstate) | Yes |  |
 | `used_percent` | number (double) or null | No | Its usage in percent, two decimals. |
 | `volume` | string or null | No | `storage` or `staging`: the fullest volume measured. |
@@ -93,7 +93,7 @@ Fine-grained permissions enforcement status.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enforcement_enabled` | boolean | Yes | Whether those rules are actively enforced on API requests. |
-| `rules_exist` | boolean | Yes | When true, an administrator has configured permission rules. |
+| `rules_exist` | boolean | Yes | Whether an administrator has configured any permission rules. |
 
 ### PluginSigningConfig
 
@@ -156,9 +156,9 @@ Runtime configuration values.
 | `guest_access_enabled` | boolean | Yes | Whether anonymous (unauthenticated) access is permitted at all. When `false`, the server rejects all unauthenticated requests except for the login, setup, health, and OCI challenge endpoints. |
 | `max_upload_size_bytes` | integer (int64) | Yes | Maximum upload size in bytes (0 means no limit). |
 | `oidc_issuer` | string or null | No | OIDC issuer URL, if configured. This is public information needed by clients to initiate the OIDC flow. |
-| `permissions` | null or [PermissionsConfig](#permissionsconfig) | No |  |
-| `plugin_signing` | null or [PluginSigningConfig](#pluginsigningconfig) | No |  |
-| `scanners` | null or [ScannersConfig](#scannersconfig) | No |  |
+| `permissions` | null or [PermissionsConfig](#permissionsconfig) | No | Fine-grained permissions enforcement status. Permission rules can be managed via /api/v1/permissions and are actively enforced. |
+| `plugin_signing` | null or [PluginSigningConfig](#pluginsigningconfig) | No | Plugin signature-verification (supply-chain) policy status. Admin-only (security posture). |
+| `scanners` | null or [ScannersConfig](#scannersconfig) | No | Scanner availability. Admin-only (security posture). |
 | `search_engine` | string or null | No | Search engine type: "opensearch" when configured, "database" otherwise. Admin-only (security posture). |
 | `storage_backend` | string or null | No | Storage backend type (e.g. "filesystem", "s3", "gcs", "azure"). Admin-only (security posture). |
 | `ui` | [UiConfig](#uiconfig) | Yes | Web UI presentation settings. Public-safe: the navigation shown to a guest depends on it, and it only names menu entries. |

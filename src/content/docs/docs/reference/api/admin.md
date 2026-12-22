@@ -1482,7 +1482,7 @@ One repository containing an affected artifact, with its access exposure.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `access_scope` | string | Yes |  |
+| `access_scope` | string | Yes | `public`: anyone can read it. `internal`: every signed-in user can read it. `restricted_acl`: private, and some users or groups were granted access. `restricted_roles`: private, with no such grants. |
 | `is_public` | boolean | Yes | Deprecated mirror of `access_scope == "public"`; kept so existing admin dashboards keep rendering. Read `access_scope` instead: it is the field that distinguishes `internal` from the restricted states. |
 | `repository_id` | string (uuid) | Yes |  |
 | `repository_key` | string | Yes |  |
@@ -1499,7 +1499,7 @@ One of: `built_in_only`, `loaded`, `stale`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `age_seconds` | integer (int64) or null | No | `checked_at - fetched_at`, clamped at zero. |
+| `age_seconds` | integer (int64) or null | No | `checked_at - fetched_at`, clamped at zero. `null` when built-in only. |
 | `builtin_fallback` | boolean | Yes | Whether the vendored table still answers for names the map lacks. |
 | `checked_at` | string (date-time) | Yes |  |
 | `fetched_at` | string (date-time) or null | No | `fetched_at` from the mapping's provenance, not the load time. |
@@ -1507,10 +1507,10 @@ One of: `built_in_only`, `loaded`, `stale`.
 | `last_error` | string or null | No | Last failed load or refresh, visible outside the logs. |
 | `last_success_at` | string (date-time) or null | No | Last successful load time, including startup. |
 | `loaded_entries` | integer | Yes | Entries from the loaded mapping, excluding the vendored table. |
-| `max_age_seconds` | integer (int64) or null | No |  |
+| `max_age_seconds` | integer (int64) or null | No | Configured limit in seconds, `null` when the check is off. |
 | `refresh_url` | string or null | No | Configured refresh URL, when URL refresh is on. |
 | `rejected_entries` | integer | Yes | Entries or values in the source document that could not be used. |
-| `source` | string or null | No |  |
+| `source` | string or null | No | `source` from the mapping's provenance, or `null` when built-in only. |
 | `stale` | boolean | Yes | True only when a limit is set and the loaded map is past it. |
 | `state` | [AliasMapState](#aliasmapstate) | Yes |  |
 
@@ -1521,12 +1521,14 @@ The API token expiration policy, as stored and as served by the admin API.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `apply_to_service_accounts` | boolean | No | Whether service-account token mints are subject to the policy. Defaults to false: expiring the credential a pipeline runs on is an outage on a schedule, so it must be an explicit opt-in. |
-| `default_days` | integer (int64) or null | No | Applied when an enforced request omits `expires_in_days`. |
+| `default_days` | integer (int64) or null | No | Applied when an enforced request omits `expires_in_days`. `null` means such requests are rejected instead. |
 | `max_days` | integer (int64) | Yes | Maximum acceptable `expires_in_days` while enforcing (inclusive). |
 | `min_days` | integer (int64) | Yes | Minimum acceptable `expires_in_days` while enforcing (inclusive). |
 | `require_expiration` | boolean | Yes | When false the policy is entirely inert (historical behaviour). |
 
 ### AuditLogItem
+
+A single audit-log row in a query response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -1586,8 +1588,8 @@ One downloader (or the anonymous bucket) of an affected artifact.
 | `first_download` | string (date-time) | Yes |  |
 | `ip_addresses` | array of string | Yes | Sample of distinct client IPs (bounded; counts stay exact). |
 | `last_download` | string (date-time) | Yes |  |
-| `user_id` | string (uuid) or null | No |  |
-| `username` | string or null | No |  |
+| `user_id` | string (uuid) or null | No | `null` groups all anonymous downloads. |
+| `username` | string or null | No | Username when the download was authenticated and the user still exists; `null` for the anonymous bucket (or a deleted user). |
 
 ### BlastRadiusResponse
 
@@ -1595,12 +1597,12 @@ Full blast-radius report for a CVE or artifact.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `affected_repos` | array of [AffectedRepo](#affectedrepo) | Yes |  |
+| `affected_repos` | array of [AffectedRepo](#affectedrepo) | Yes | Repositories that contain an affected artifact, downloaded or not. At most 200. |
 | `downloaders` | array of [BlastDownloader](#blastdownloader) | Yes | Paginated distinct downloaders, most recent first. |
 | `page` | integer (int32) | Yes |  |
 | `per_page` | integer (int32) | Yes |  |
 | `proxy_exposure` | [ProxyBlastRadius](#proxyblastradius) | Yes | Exposure through proxy-cached content. |
-| `summary` | [BlastRadiusSummary](#blastradiussummary) | Yes |  |
+| `summary` | [BlastRadiusSummary](#blastradiussummary) | Yes | Covers hosted artifacts only, not files cached from upstream servers. |
 | `target` | [BlastRadiusTargetInfo](#blastradiustargetinfo) | Yes |  |
 | `total_downloaders` | integer (int64) | Yes | Total distinct downloader principals (the anonymous bucket counts as one) - the pagination total for `downloaders`. |
 
@@ -1715,7 +1717,7 @@ The whole document.
 |---|---|---|---|
 | `mode` | string | Yes | `direct` or `explicit`. |
 | `no_proxy` | string or null | No |  |
-| `proxy_credentials` | null or [ConfigSecretRef](#configsecretref) | No |  |
+| `proxy_credentials` | null or [ConfigSecretRef](#configsecretref) | No | Present when the proxy URL carries `user:password@`; the secret is that userinfo. |
 | `proxy_url` | string or null | No | Proxy endpoint without userinfo (`explicit` only). |
 
 ### ConfigImportMode
@@ -1775,13 +1777,13 @@ One repository and its per-repository settings, keyed by `key`.
 | `curation_source_repository_key` | string or null | No | Staging repositories: the key of the Remote the curation sync ingests from. Absent means no source. |
 | `custom_user_agent` | string or null | No |  |
 | `description` | string or null | No |  |
-| `egress_proxy` | null or [ConfigEgressProxy](#configegressproxy) | No |  |
+| `egress_proxy` | null or [ConfigEgressProxy](#configegressproxy) | No | Absent means `inherit` (the default). |
 | `format` | string | Yes | Format key (`maven`, `npm`, ...). Immutable after create. |
 | `format_key` | string or null | No | WASM plugin format key, when the repository uses one. Immutable. |
 | `key` | string | Yes |  |
 | `members` | array of [ConfigVirtualMember](#configvirtualmember) | No | Virtual repositories: member keys in resolution order. |
 | `name` | string | Yes |  |
-| `npm_scope_policy` | null or [ConfigNpmScopePolicy](#confignpmscopepolicy) | No |  |
+| `npm_scope_policy` | null or [ConfigNpmScopePolicy](#confignpmscopepolicy) | No | npm Remote repositories: absent means no restriction. |
 | `on_upstream_not_found` | null or [OnUpstreamNotFound](#onupstreamnotfound) | No |  |
 | `promotion_only` | boolean | No |  |
 | `quota_bytes` | integer (int64) or null | No |  |
@@ -1790,9 +1792,9 @@ One repository and its per-repository settings, keyed by `key`.
 | `stale_if_error_grace_seconds` | integer (int64) or null | No | The per-repository override; absent means the instance default. |
 | `upstream_auth` | null or [ConfigUpstreamAuth](#configupstreamauth) | No |  |
 | `upstream_filter` | null or [UpstreamFilter](#upstreamfilter) | No |  |
-| `upstream_mode` | null or [UpstreamMode](#upstreammode) | No |  |
+| `upstream_mode` | null or [UpstreamMode](#upstreammode) | No | Remote repositories: the stored upstream mode. Absent means `online` (the default); only `cache_only` is exported. |
 | `upstream_url` | string or null | No | Remote upstream URL with any userinfo removed. |
-| `upstream_url_credentials` | null or [ConfigSecretRef](#configsecretref) | No |  |
+| `upstream_url_credentials` | null or [ConfigSecretRef](#configsecretref) | No | Present when the stored upstream URL embeds `user:password@`; the secret is that userinfo, spliced back into `upstream_url` on import. |
 | `versioning_enabled` | boolean | No |  |
 | `visibility` | [RepositoryVisibility](#repositoryvisibility) | Yes |  |
 
@@ -1809,8 +1811,8 @@ Placeholder for a credential the export never carries. The import takes the valu
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `auth_type` | string | Yes | `basic`, `bearer`, `aws_ecr` or `aws_codeartifact`. |
-| `aws` | null or [ConfigAwsUpstreamAuth](#configawsupstreamauth) | No |  |
-| `password` | null or [ConfigSecretRef](#configsecretref) | No |  |
+| `aws` | null or [ConfigAwsUpstreamAuth](#configawsupstreamauth) | No | Non-secret provider settings of the AWS auth types. |
+| `password` | null or [ConfigSecretRef](#configsecretref) | No | Password (basic) or token (bearer); never exported. |
 | `username` | string or null | No |  |
 
 ### ConfigVirtualMember
@@ -1871,7 +1873,7 @@ One vulnerability as the dashboards count it: a distinct (artifact, advisory) pa
 | `acknowledged_at` | string (date-time) or null | No |  |
 | `acknowledged_by` | string or null | No | Username of whoever acknowledged it most recently. |
 | `acknowledged_reason` | string or null | No |  |
-| `acknowledgement_expires_at` | string (date-time) or null | No | When the earliest decision behind it lapses and it reopens. |
+| `acknowledgement_expires_at` | string (date-time) or null | No | When the earliest decision behind it lapses and it reopens. `null`: until revoked, or not acknowledged. |
 | `affected_component` | string or null | No |  |
 | `affected_version` | string or null | No |  |
 | `artifact_id` | string (uuid) | Yes |  |
@@ -1879,7 +1881,7 @@ One vulnerability as the dashboards count it: a distinct (artifact, advisory) pa
 | `cve_id` | string | Yes | The CVE id, upper-cased, or the finding title when the scanner reported no CVE id (GHSA/OSV-only advisories, OpenSCAP rules). |
 | `first_detected_at` | string (date-time) | Yes | Earliest detection across every scan, so it does not reset on rescan. |
 | `fixed_version` | string or null | No |  |
-| `is_acknowledged` | boolean | Yes |  |
+| `is_acknowledged` | boolean | Yes | True only when a live decision covers every finding row behind this vulnerability, matching the tiles' `BOOL_AND`. |
 | `repository_id` | string (uuid) | Yes |  |
 | `repository_key` | string | Yes |  |
 | `severity` | string | Yes |  |
@@ -1972,12 +1974,12 @@ One repository's before/after in a ledger backfill.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `after_hosted_bytes` | integer (int64) | Yes |  |
-| `after_oci_bytes` | integer (int64) | Yes |  |
-| `after_proxy_bytes` | integer (int64) | Yes | A breakdown of `after_total_bytes`, not a disjoint bucket. |
+| `after_hosted_bytes` | integer (int64) | Yes | Bytes of hosted artifacts, without deleted ones. |
+| `after_oci_bytes` | integer (int64) | Yes | `oci_blobs` bytes (every row counts; a `pending_delete_at` marker is not a deletion and does not change the figure). |
+| `after_proxy_bytes` | integer (int64) | Yes | `proxy_cache_artifacts` bytes (every row counts). A breakdown of `after_total_bytes`, not a disjoint bucket. |
 | `after_total_bytes` | integer (int64) | Yes | Ledger total after the backfill: `hosted + proxy + oci`, the same sum `/admin/stats.total_storage_bytes` aggregates. |
-| `before_total_bytes` | integer (int64) or null | No |  |
-| `drift_bytes` | integer (int64) | Yes |  |
+| `before_total_bytes` | integer (int64) or null | No | Ledger total before the backfill, or `null` when the repository had no ledger row at all. |
+| `drift_bytes` | integer (int64) | Yes | `after_total_bytes - before_total_bytes`, counting a missing row as 0. |
 | `repository_id` | string (uuid) | Yes |  |
 | `repository_key` | string | Yes |  |
 
@@ -2031,12 +2033,14 @@ Read-only OCI blob storage footprint report.
 | `aged_physical_bytes` | integer (int64) | Yes | Physical bytes (same physical-object grouping as `physical_bytes`) older than `grace_hours`. |
 | `distinct_digests` | integer (int64) | Yes | Number of distinct blob digests (content-addressed identities). When this is smaller than `total_blob_rows`, the difference is cross-repo sharing of a content identity (one physical object shared by all referencing repos on shared backends; an independent copy per repository on `filesystem`). |
 | `grace_hours` | integer (int64) | Yes | Grace window (hours) applied to the `aged_*` figures below. |
-| `logical_bytes` | integer (int64) | Yes | Double-counts deduplicated blobs once per referencing repository. |
+| `logical_bytes` | integer (int64) | Yes | Sum of `size_bytes` over every `oci_blobs` row. Double-counts deduplicated blobs once per referencing repository. |
 | `per_repository` | array of [OciBlobRepoFootprint](#ociblobrepofootprint) | Yes | Per-repository logical footprint, largest `logical_bytes` first. |
-| `physical_bytes` | integer (int64) | Yes |  |
+| `physical_bytes` | integer (int64) | Yes | Bytes actually stored: each stored object counts once. With `filesystem` storage every repository keeps its own copy, so a blob in two repositories counts twice. |
 | `total_blob_rows` | integer (int64) | Yes | Total number of `oci_blobs` rows across all repositories. |
 
 ### OciBlobRepoFootprint
+
+Per-repository row in the OCI blob footprint report.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -2085,6 +2089,8 @@ Exposure through proxy-cached content, reported alongside the hosted numbers.
 | `downloader_user_count` | integer (int64) | Yes | Distinct authenticated users who pulled one. |
 
 ### ProxyScanVerdictItem
+
+One stored `proxy_scan_results` row, as returned by the admin inspect/invalidate endpoints.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -2148,7 +2154,7 @@ Repository exposure descriptor echoed in the response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `access_scope` | string | Yes |  |
+| `access_scope` | string | Yes | `public`: anyone can read it. `restricted_acl`: private, and some users or groups were granted access. `restricted_roles`: private, with no such grants. |
 | `repository_id` | string (uuid) | Yes |  |
 | `repository_key` | string | Yes |  |
 
@@ -2187,7 +2193,7 @@ One of: `public`, `internal`, `private`.
 | `artifacts_restored` | integer (int32) | Yes |  |
 | `errors` | array of string | Yes |  |
 | `excluded` | array of string | Yes | Categories of data the archive does not carry, so this restore did not restore them: e.g. `webhook_deliveries`, `package_metadata`. See `docs/operations/backup-and-restore.md`. |
-| `integrity_anchor` | string | Yes |  |
+| `integrity_anchor` | string | Yes | What the archive's contents were checked against: `recorded` (the digest on the `backups` row, the strong case), `manifest` (the archive's own checksum - detects corruption, not tampering), or `waived` (`allow_unverified_archive` was set). |
 | `status` | string | Yes | `completed` when nothing is missing, `partial` when `errors` names something the restore could not bring back. Clients must read this, not just the HTTP code. |
 | `tables_restored` | array of string | Yes |  |
 
@@ -2227,6 +2233,8 @@ Depth for one `(kind, state)`, the scaling signal.
 | `state` | string | Yes |  |
 
 ### ScanQueueJobRow
+
+One live queue row, for the operator-facing queue view.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -2297,7 +2305,7 @@ Summary of one scrub run.
 | `missing` | integer (int64) | Yes |  |
 | `objects_checked` | integer (int64) | Yes |  |
 | `repaired` | integer (int64) | Yes |  |
-| `skipped_concurrent` | integer (int64) | Yes |  |
+| `skipped_concurrent` | integer (int64) | Yes | Mismatches dropped because the row changed or was deleted meanwhile. |
 | `unverifiable` | integer (int64) | Yes | Rows whose recorded checksum is not a SHA-256 digest (nothing to verify against). |
 
 ### SearchReindexResponse
@@ -2345,7 +2353,7 @@ Result of a storage GC run.
 | `bytes_freed` | integer (int64) | Yes |  |
 | `dry_run` | boolean | Yes |  |
 | `errors` | array of string | Yes |  |
-| `maven_flat_objects_gated` | integer (int64) | No | Report-only: these objects and their attribution rows were NOT deleted and are not counted in `storage_keys_deleted`. Always `0` on a dry run (a dry run deletes nothing anyway) and when the sweep is enabled. |
+| `maven_flat_objects_gated` | integer (int64) | No | Orphaned row-less Maven flat objects this pass identified but left in place because the sweep is not opted in (`MAVEN_FLAT_GC_ENABLED` unset). Report-only: these objects and their attribution rows were NOT deleted and are not counted in `storage_keys_deleted`. |
 | `storage_keys_deleted` | integer (int64) | Yes |  |
 
 ### StorageQuotaStatus
@@ -2367,7 +2375,7 @@ Request body for a storage reindex.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `dry_run` | boolean | Yes |  |
+| `dry_run` | boolean | Yes | Report what would be registered without writing any row. |
 | `limit` | integer (int64) or null | No | Register at most this many ghost objects in this call (default 1000, max 10000). `truncated` in the result says when more remain. |
 
 ### StorageReindexResult
@@ -2378,13 +2386,13 @@ Result of one reindex call.
 |---|---|---|---|
 | `dry_run` | boolean | Yes |  |
 | `errors` | array of string | Yes |  |
-| `missing_object_paths` | array of string | Yes |  |
+| `missing_object_paths` | array of string | Yes | Sample of paths whose row has no object. |
 | `missing_objects` | integer (int64) | Yes | Live rows in the scanned namespace whose object is missing. |
 | `registered` | integer (int64) | Yes | Rows created (or, on a dry run, that would be created). |
 | `registered_paths` | array of string | Yes | Sample of registered paths. |
 | `scanned` | integer (int64) | Yes | Objects listed in the repository's key namespace. |
-| `skipped` | integer (int64) | Yes |  |
-| `skipped_recent` | integer (int64) | Yes |  |
+| `skipped` | integer (int64) | Yes | Objects left alone: already registered, row-less sidecar/metadata, not a Maven coordinate, or owned by a soft-deleted row. |
+| `skipped_recent` | integer (int64) | Yes | Unregistered objects modified within the last 5 minutes, left alone because their upload may still be committing its row. |
 | `skipped_unknown_age` | integer (int64) | Yes | Unregistered objects whose listing reported no modification time, left alone because they cannot be proven settled. |
 | `truncated` | boolean | Yes | True when `limit` stopped registration before every ghost was handled. |
 
@@ -2437,7 +2445,7 @@ One of: `ok`, `warning`, `exceeded`.
 | `total_artifacts` | integer (int64) | Yes | Rows in `artifacts` (for OCI repositories that is manifests only - layer/config blobs are content-addressed objects, not artifacts). Unlike the byte total, this count still includes legacy backfilled `proxy-cache/%` rows. |
 | `total_downloads` | integer (int64) | Yes | Every recorded download: hosted artifact downloads (`download_statistics`) plus proxy pull-through serves (`proxy_download_statistics`). |
 | `total_repositories` | integer (int64) | Yes |  |
-| `total_storage_bytes` | integer (int64) | Yes | Includes OCI layer/config blob bytes (`oci_blobs`) and proxy-cached bytes; `proxy_storage_bytes` below is a \*breakdown\* of this total, not a disjoint bucket. |
+| `total_storage_bytes` | integer (int64) | Yes | All stored bytes, summed from `repository_usage_ledger` (`hosted_bytes + proxy_bytes + oci_bytes`) - the same source the per-repository `storage_used_bytes` figures are read from, so the dashboard total is consistent with the per-repo column by construction. Includes OCI layer/config blob bytes (`oci_blobs`) and proxy-cached bytes; `proxy_storage_bytes` below is a \*breakdown\* of this total, not a disjoint bucket. |
 | `total_users` | integer (int64) | Yes |  |
 | `transfer_quota` | [TransferQuotaStatus](#transferquotastatus) | Yes | This month's download transfer against `TRANSFER_QUOTA_BYTES`. |
 
@@ -2516,7 +2524,7 @@ One artifact in the trash.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
-| `deleted_at` | string (date-time) or null | No | When the artifact entered the trash. |
+| `deleted_at` | string (date-time) or null | No | When the artifact entered the trash. `null` for artifacts deleted before the trash existed; GC treats those as expired. |
 | `id` | string (uuid) | Yes |  |
 | `name` | string | Yes |  |
 | `path` | string | Yes |  |
@@ -2535,7 +2543,7 @@ One page of the trash listing.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [TrashedArtifact](#trashedartifact) | Yes |  |
-| `pagination` | [Pagination](#pagination) | Yes |  |
+| `pagination` | [Pagination](#pagination) | Yes | The page you got and the totals. |
 | `retention_days` | integer (int32) | Yes | The configured `GC_TRASH_RETENTION_DAYS`. |
 
 ### UpdateCiOidcMappingRequest
@@ -2544,7 +2552,7 @@ One page of the trash listing.
 |---|---|---|---|
 | `allowed_repo_ids` | array of string (uuid) or null | No | Repository restriction update. Three-way semantics: omit the field to leave the restriction unchanged; send `null` to clear it (the mapping becomes unrestricted - all repositories); send an array to restrict (`[]` denies every repository). |
 | `claim_filters` | any | No |  |
-| `group_binding_ids` | array of string (uuid) or null | No |  |
+| `group_binding_ids` | array of string (uuid) or null | No | Leave it out to keep the stored groups. `null` removes the setting, so the mapping no longer manages group memberships. A list, even an empty one, replaces it. |
 | `is_enabled` | boolean or null | No |  |
 | `name` | string or null | No |  |
 | `priority` | integer (int32) or null | No |  |
@@ -2558,9 +2566,9 @@ One page of the trash listing.
 | `issuer_url` | string or null | No |  |
 | `key_source` | string or null | No | Omit to keep the current key source. Switching to `discovery` discards the stored JWKS; switching to `static` requires `static_jwks`. |
 | `name` | string or null | No |  |
-| `provider_type` | string or null | No |  |
+| `provider_type` | string or null | No | `gitlab`, `github`, `kubernetes` or `generic`. Any other value is rejected, except the value already stored. |
 | `static_jwks` | object or null | No | Replaces the stored JWKS as a whole. Omit to keep it. |
-| `token_ttl_secs` | integer (int32) or null | No | Omit to keep it. |
+| `token_ttl_secs` | integer (int32) or null | No | Lifetime of the access token in seconds, 60 to 3600. Leave it out to keep the stored value. Ignored for `kubernetes` providers. |
 
 ### UpdateRuntimeSettingsRequest
 
@@ -2635,7 +2643,7 @@ One engine's vulnerability database.
 | `offline` | boolean or null | No | The adapter runs with `SCANNER_OFFLINE` (trivy, adapter source only). |
 | `published_at` | string (date-time) or null | No | When the database was built upstream. |
 | `scan_types` | array of string | Yes | The scan types this engine grades (`image`, `filesystem`, `incus` for trivy; `grype` for grype). |
-| `source` | null or [VulnDbSource](#vulndbsource) | No |  |
+| `source` | null or [VulnDbSource](#vulndbsource) | No | Where these facts came from; `null` when nothing reported. |
 | `state` | [VulnDbState](#vulndbstate) | Yes |  |
 | `version` | string or null | No | Database identity, e.g. `trivy-db-v2`, `grype-db-v6.0.2`, when known. |
 
@@ -2661,4 +2669,4 @@ One of: `ok`, `stale`, `unknown`.
 | `any_stale` | boolean | Yes | True when any engine is `stale`. |
 | `checked_at` | string (date-time) | Yes | When this report was computed. Reused for up to 60 seconds. |
 | `engines` | array of [VulnDbEngineStatus](#vulndbenginestatus) | Yes |  |
-| `max_age_seconds` | integer (int64) or null | No |  |
+| `max_age_seconds` | integer (int64) or null | No | `SCAN_VULN_DB_MAX_AGE_HOURS` in seconds; `null` when the check is off. |

@@ -42,7 +42,7 @@ A token can do only what its user can do, and only within its scopes:
 | `delete:artifacts`, `delete:repositories` | Admins |
 | `promote:artifacts`, `trigger:sync` | Admins |
 | `write:users`, `write:findings`, `mcp:introspect` | Admins |
-| `admin`, `*` | Admins. These grant every scope. |
+| `admin`, `*` | Admins. These grant every scope except `mcp:introspect`, which a token must have itself. |
 
 For operations marked "Instance admin", a token needs the `admin` or `*` scope, must belong to an admin, and must not be restricted to specific repositories.
 
@@ -58,7 +58,7 @@ curl -X POST https://registry.example.com/api/v1/auth/login \
 {
   "access_token": "eyJhbGc...",
   "refresh_token": "eyJhbGc...",
-  "expires_in": 900,
+  "expires_in": 1800,
   "token_type": "Bearer",
   "must_change_password": false
 }
@@ -66,7 +66,7 @@ curl -X POST https://registry.example.com/api/v1/auth/login \
 
 Check these fields before you use the tokens:
 
-- `must_change_password: true`: change the password with `POST /users/me/password` first. Until then, other calls answer `428`.
+- `must_change_password: true`: change the password with `POST /users/me/password` first. Until then, most other calls answer `428`.
 - `totp_required: true`: the token fields are empty strings. Send `totp_token` and the current code to `POST /auth/totp/verify` to get the real tokens.
 - `totp_enrollment_required: true`: the server requires two-factor authentication and the account doesn't have it yet. Use `totp_token` with `POST /auth/totp/enroll/setup`, then `POST /auth/totp/enroll/complete`.
 
@@ -86,7 +86,7 @@ curl -X POST https://registry.example.com/api/v1/auth/ci/token \
   "access_token": "eyJhbGc...",
   "token_type": "Bearer",
   "expires_in": 900,
-  "username": "ci-abc12345"
+  "username": "ci-0a1b2c3d4e5f"
 }
 ```
 
@@ -135,9 +135,10 @@ Errors from the login check, the rate limiter and the body parser can be plain t
 | `404` | Not found, or you aren't allowed to know that it exists |
 | `409` | Conflict with the current state, such as a key that is already used |
 | `412` | An `If-Match` or `If-None-Match` condition failed |
+| `413` | The upload is larger than the limit |
 | `422` | The JSON doesn't match the schema, or the setting doesn't apply to this repository |
 | `428` | The password must be changed first |
-| `429` | Rate limit reached |
+| `429` | Rate limit reached, or a transfer quota is used up |
 | `500` | Server error |
 | `501` | Not implemented |
 | `502` | An upstream server failed |
@@ -149,8 +150,8 @@ Errors from the login check, the rate limiter and the body parser can be plain t
 Rate-limited responses carry these headers:
 
 ```http
-X-RateLimit-Limit: 1000
-X-RateLimit-Remaining: 999
+X-RateLimit-Limit: 10000
+X-RateLimit-Remaining: 9999
 ```
 
 When you reach the limit, you get `429` with a `Retry-After` header that says how many seconds to wait.
@@ -286,7 +287,7 @@ If the stored list can't be read, which can happen only after a direct database 
 
 ## Docker and OCI tokens
 
-Docker and OCI clients get their token from `GET /v2/token`, at the root of the server. What the token can do depends on your permissions, not on the `scope` in the request. If you log in with an API token that is restricted to repositories, the restriction also applies to the OCI token.
+Docker and OCI clients get their token from `GET /v2/token`, at the root of the server. What the token can do depends on your permissions, not on the `scope` in the request. If you log in with an API token, its scopes and repository restriction also apply to the OCI token.
 
 ## Operations
 

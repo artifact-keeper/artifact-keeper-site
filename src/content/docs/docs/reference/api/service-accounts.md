@@ -231,7 +231,7 @@ Unknown fields are refused (400) rather than dropped: a misspelled `repo_selecto
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `expires_at` | string (date-time) or null | No | Service-account tokens are exempt from the instance expiration policy unless the admin opted them in (`apply_to_service_accounts`). |
+| `expires_at` | string (date-time) or null | No | When the token expires (`null` = never). Service-account tokens are exempt from the instance expiration policy unless the admin opted them in (`apply_to_service_accounts`). |
 | `id` | string (uuid) | Yes |  |
 | `name` | string | Yes |  |
 | `policy_applied` | boolean | Yes | True when the instance token expiration policy shaped this mint. |
@@ -306,7 +306,7 @@ Response for the repo selector preview endpoint.
 | `last_used_at` | string (date-time) or null | No |  |
 | `name` | string | Yes |  |
 | `repo_selector` | object or null | No | Dynamic repository selector, if configured. |
-| `repository_ids` | array of string (uuid) | Yes |  |
+| `repository_ids` | array of string (uuid) | Yes | Explicit repository IDs this token is restricted to (from join table). |
 | `scope_error` | null or [TokenScopeError](#tokenscopeerror) | No |  |
 | `scopes` | array of string | Yes |  |
 | `token_prefix` | string | Yes |  |
@@ -326,7 +326,7 @@ Response for the per-token scope analysis.
 |---|---|---|---|
 | `scope_error` | null or [TokenScopeError](#tokenscopeerror) | No |  |
 | `unreachable` | array of [UnreachableVirtual](#unreachablevirtual) | Yes |  |
-| `unreachable_member_count` | integer | Yes |  |
+| `unreachable_member_count` | integer | Yes | Total number of members in `unreachable`. |
 
 ### TokenScopeError
 

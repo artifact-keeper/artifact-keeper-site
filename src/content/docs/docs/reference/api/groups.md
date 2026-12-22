@@ -218,7 +218,7 @@ Has every field of [GroupResponse](#groupresponse), and these.
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `description` | string or null | No |  |
-| `external_source` | string or null | No |  |
+| `external_source` | string or null | No | SSO provider that owns the group: `oidc`, `saml` or `ldap`. `null` for local groups. The identity provider manages the members. |
 | `id` | string (uuid) | Yes |  |
 | `member_count` | integer (int64) | Yes |  |
 | `name` | string | Yes |  |

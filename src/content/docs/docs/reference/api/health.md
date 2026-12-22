@@ -81,7 +81,7 @@ Per-path TLS key exchange report, as served under `/health` `crypto`.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `native_tls` | [TlsPath](#tlspath) | Yes | native-tls: the linked OpenSSL on Linux (outbound HTTP, object storage, OpenSearch, LDAP, SMTP). |
-| `postgres` | [TlsPath](#tlspath) | Yes |  |
+| `postgres` | [TlsPath](#tlspath) | Yes | The connection to PostgreSQL. |
 | `rustls` | [TlsPath](#tlspath) | Yes | The process-default rustls provider (Redis, sigstore/TUF). |
 
 ### DbPoolStats
@@ -121,7 +121,7 @@ Status of one dependency on `/readyz`.
 |---|---|---|---|
 | `checks` | [HealthChecks](#healthchecks) | Yes |  |
 | `commit` | string or null | No |  |
-| `crypto` | null or [CryptoReport](#cryptoreport) | No |  |
+| `crypto` | null or [CryptoReport](#cryptoreport) | No | The TLS key exchange each outbound TLS path offers, and whether that includes hybrid post-quantum key exchange. One entry per stack: `rustls` (the process-default provider), `native_tls` (the linked OpenSSL on Linux) and `postgres`. |
 | `db_pool` | null or [DbPoolStats](#dbpoolstats) | No |  |
 | `demo_mode` | boolean | Yes |  |
 | `dirty` | boolean or null | No |  |

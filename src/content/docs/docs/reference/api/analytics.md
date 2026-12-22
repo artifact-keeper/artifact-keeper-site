@@ -189,7 +189,7 @@ Current per-repository storage breakdown.
 | `format` | string | Yes |  |
 | `last_upload_at` | string (date-time) or null | No |  |
 | `proxy_artifact_count` | integer (int64) | No | The proxy-cache half of `artifact_count` / `storage_bytes`, read from `proxy_cache_artifacts` (those rows never appear in `artifacts`). Defaults to 0 on older payloads. |
-| `proxy_download_count` | integer (int64) | No |  |
+| `proxy_download_count` | integer (int64) | No | Downloads of files cached from the upstream server. Not included in `download_count`. |
 | `proxy_storage_bytes` | integer (int64) | No |  |
 | `repository_id` | string (uuid) | Yes |  |
 | `repository_key` | string | Yes |  |
@@ -218,11 +218,11 @@ A single day's storage metrics snapshot.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `proxy_artifact_count` | integer (int64) | No |  |
+| `proxy_artifact_count` | integer (int64) | No | Proxy-cached objects at snapshot time. |
 | `proxy_download_count` | integer (int64) | No | Pull-through serves, recorded in `proxy_download_statistics` rather than `download_statistics`, so this is disjoint from `total_downloads`. |
-| `proxy_storage_bytes` | integer (int64) | No |  |
+| `proxy_storage_bytes` | integer (int64) | No | Bytes of files cached from upstream servers. Already included in `total_storage_bytes`. |
 | `snapshot_date` | string (date) | Yes |  |
-| `total_artifacts` | integer (int64) | Yes | Unlike the byte total, this count still includes legacy backfilled `proxy-cache/%` rows. |
+| `total_artifacts` | integer (int64) | Yes | Number of artifacts. For OCI repositories, only manifests count, not layers. |
 | `total_downloads` | integer (int64) | Yes |  |
 | `total_repositories` | integer (int64) | Yes |  |
 | `total_storage_bytes` | integer (int64) | Yes | All stored bytes at snapshot time, summed from `repository_usage_ledger` (`hosted_bytes + proxy_bytes + oci_bytes`) - the same source as the dashboard `total_storage_bytes` and quota admission, so the analytics series is consistent with both by construction. Includes OCI layer/config blob bytes (`oci_blobs`) and proxy-cached bytes (`proxy_cache_artifacts`); excludes legacy backfilled `proxy-cache/%` `artifacts` rows (their bytes are represented by the proxy-cache catalog instead). |

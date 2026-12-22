@@ -280,16 +280,16 @@ POST /api/v1/quality/issues/{id}/suppress
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | string (uuid) | Yes |  |
+| `id` | path | string (uuid) | Yes | Issue ID. |
 
 **Request body:** [SuppressIssueRequest](#suppressissuerequest)
 
 | Status | Description | Body |
 |---|---|---|
-| 200 |  | [IssueResponse](#issueresponse) |
+| 200 | Issue suppressed | [IssueResponse](#issueresponse) |
 | 401 | Credentials are missing or not valid |  |
 | 403 | You are not allowed to do this |  |
-| 404 |  | [ErrorResponse](#errorresponse) |
+| 404 | Issue not found | [ErrorResponse](#errorresponse) |
 
 ## Stop suppressing a quality issue
 
@@ -301,20 +301,20 @@ DELETE /api/v1/quality/issues/{id}/suppress
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | string (uuid) | Yes |  |
+| `id` | path | string (uuid) | Yes | Issue ID. |
 
 | Status | Description | Body |
 |---|---|---|
-| 200 |  | [IssueResponse](#issueresponse) |
+| 200 | Issue unsuppressed | [IssueResponse](#issueresponse) |
 | 401 | Credentials are missing or not valid |  |
 | 403 | You are not allowed to do this |  |
-| 404 |  | [ErrorResponse](#errorresponse) |
+| 404 | Issue not found | [ErrorResponse](#errorresponse) |
 
 ## Schemas
 
 ### AcceptedGradeStatus
 
-A repository whose scans failed or cataloged nothing keeps a numeric score of 100, so a threshold on the score alone passes it. The gate and the rule therefore also read the repository's grade status and fail closed on `incomplete` and `unrated` unless they were relaxed:
+The weakest repository grade status that a score threshold accepts. `rated` (default): only a fully assessed repository passes. `incomplete`: a repository where nothing was assessed fails. `any`: only the score counts.
 
 One of: `rated`, `incomplete`, `any`.
 
@@ -375,7 +375,7 @@ One of: `rated`, `incomplete`, `any`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `accepted_grade_status` | [AcceptedGradeStatus](#acceptedgradestatus) | No | Default: `"rated"`. |
+| `accepted_grade_status` | [AcceptedGradeStatus](#acceptedgradestatus) | No | The weakest repository grade status `min_security_score` and `min_health_score` accept: `rated` (default: a repository whose scans failed, cataloged nothing or assessed only in part fails the gate even at a score of 100), `incomplete` (only a repository with nothing assessed fails) or `any` (the score alone decides, the behaviour before 1.12). Not checked when neither threshold is set. Default: `"rated"`. |
 | `action` | string | No |  |
 | `description` | string or null | No |  |
 | `enforce_on_download` | boolean | No |  |
@@ -529,7 +529,7 @@ Paginated admin quality-check list response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `accepted_grade_status` | null or [AcceptedGradeStatus](#acceptedgradestatus) | No |  |
+| `accepted_grade_status` | null or [AcceptedGradeStatus](#acceptedgradestatus) | No | The weakest grade status that passes: `rated` (default), `incomplete` or `any`. See [AcceptedGradeStatus](#acceptedgradestatus). Leave it out to keep the stored value. |
 | `action` | string or null | No |  |
 | `description` | string or null | No |  |
 | `enforce_on_download` | boolean or null | No |  |

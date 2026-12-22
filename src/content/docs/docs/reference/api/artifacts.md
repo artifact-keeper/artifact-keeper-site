@@ -137,18 +137,18 @@ The immutable origin record stamped on every artifact at ingest.
 | `created_at` | string (date-time) | Yes |  |
 | `download_count` | integer (int64) | Yes |  |
 | `id` | string (uuid) | Yes |  |
-| `last_promotion` | null or [LastPromotion](#lastpromotion) | No |  |
+| `last_promotion` | null or [LastPromotion](#lastpromotion) | No | The most recent successful promotion of this artifact out of its repository, derived from `promotion_history` rows with status `promoted` (rejected and pending attempts never count). Always serialized; `null` when the artifact was never promoted. |
 | `metadata` | object or null | No |  |
 | `name` | string | Yes |  |
-| `origin` | null or [ArtifactOrigin](#artifactorigin) | No |  |
+| `origin` | null or [ArtifactOrigin](#artifactorigin) | No | Where this artifact's bytes came from - the immutable origin record stamped at ingest: the owning repository for a hosted upload, or the fetch-through repository plus the upstream URL for proxied / mirrored / migrated content. The per-artifact metadata endpoint populates it. |
 | `path` | string | Yes |  |
 | `quarantine_status` | string | Yes | Per-artifact quarantine state so a client/operator can tell which listed artifacts are held for security review. |
-| `quarantine_until` | string (date-time) or null | No | When a timed quarantine hold lapses and the artifact becomes downloadable again. |
+| `quarantine_until` | string (date-time) or null | No | When a timed quarantine hold lapses and the artifact becomes downloadable again. `null` for a permanent (admin) quarantine and for artifacts that are not quarantined. |
 | `repository_key` | string | Yes |  |
-| `revision` | integer (int32) or null | No | Server-assigned revision number for repositories with first-class versioning enabled. |
+| `revision` | integer (int32) or null | No | Server-assigned revision number for repositories with first-class versioning enabled. `null` for non-versioned repositories and for coordinates with no recorded history. |
 | `size_bytes` | integer (int64) | Yes |  |
-| `uploaded_by` | string (uuid) or null | No |  |
-| `uploaded_by_username` | string or null | No | Populated by the listing and per-artifact metadata endpoints; other responses that build an `ArtifactResponse` leave it unresolved. |
+| `uploaded_by` | string (uuid) or null | No | ID of the user that uploaded this artifact. `null` for anonymous uploads and for files cached from an upstream server. |
+| `uploaded_by_username` | string or null | No | Username for `uploaded_by`. `null` if there is no `uploaded_by` or the user was deleted. Only artifact lists and artifact metadata fill it in. |
 | `version` | string or null | No |  |
 | `version_label` | string or null | No | Optional human tag recorded for this revision (from the `X-Artifact-Version` upload header). Only populated alongside `revision`. |
 
@@ -214,7 +214,7 @@ The most recent successful promotion of an artifact out of its repository. Lets 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `promoted_at` | string (date-time) | Yes | When the promotion was recorded. |
-| `status` | string | Yes | Always `promoted`; rejected and pending attempts are never reported here. |
+| `status` | string | Yes | The `promotion_history` status of the reported row. Always `promoted`; rejected and pending attempts are never reported here. |
 | `target_repo_key` | string or null | No | Key of the repository the artifact was promoted into. `null` when the caller cannot read that repository: the promotion is still reported, but the listing does not disclose the name of a repository its viewer could not open. |
 
 ### PackageAnalysisResponse
@@ -223,7 +223,7 @@ Everything we learned by reading an artifact's own bytes.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `advisory_scan` | null or [AdvisoryScanResponse](#advisoryscanresponse) | No |  |
+| `advisory_scan` | null or [AdvisoryScanResponse](#advisoryscanresponse) | No | Whether an advisory feed was consulted for the vendored components, and how that went. `null` when the package vendors nothing. |
 | `analyzed_at` | string or null | No |  |
 | `completeness` | [CompletenessResponse](#completenessresponse) | Yes |  |
 | `format` | string | Yes |  |

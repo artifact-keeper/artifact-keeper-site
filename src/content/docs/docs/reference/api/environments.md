@@ -23,7 +23,7 @@ Covers the stored environments in repositories you can read.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `advisory` | query | string | No |  |
+| `advisory` | query | string | No | Only this advisory ID. |
 | `kind` | query | string | No | Restrict to one transition kind: `new-affected` or `no-longer-affected`. |
 | `since` | query | string (date-time) | No | Only transitions detected at or after this RFC 3339 timestamp. |
 | `until` | query | string (date-time) | No | Only transitions detected at or before this RFC 3339 timestamp. |

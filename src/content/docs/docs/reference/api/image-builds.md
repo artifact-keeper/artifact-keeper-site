@@ -33,7 +33,7 @@ GET /api/v1/repositories/{key}/image-builds
 POST /api/v1/repositories/{key}/image-builds
 ```
 
-**Access:** Write permission on the repository. API tokens need the `write:artifacts` scope.
+**Access:** Write permission on the repository. API tokens need the `write:artifacts` scope. By default only instance admins can build. With `AK_IMAGE_BUILD_ADMIN_ONLY=false`, write permission on the repository is enough.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -75,7 +75,7 @@ Only images stored on this server are looked up.
 POST /api/v1/repositories/{key}/image-builds/render
 ```
 
-**Access:** Write permission on the repository. API tokens need the `write:artifacts` scope.
+**Access:** Write permission on the repository. API tokens need the `write:artifacts` scope. By default only instance admins can build. With `AK_IMAGE_BUILD_ADMIN_ONLY=false`, write permission on the repository is enough.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -266,7 +266,7 @@ What a user asks for. Either a structured spec (`base_image` plus package groups
 
 ### ImageHistoryEntry
 
-This is the closest an image gets to its Dockerfile when no provenance attestation carries the real one.
+One `history` row of the image config: the instruction that produced a layer, joined to that layer when it produced one. This is the closest an image gets to its Dockerfile when no provenance attestation carries the real one.
 
 | Field | Type | Required | Description |
 |---|---|---|---|

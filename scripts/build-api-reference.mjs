@@ -5,7 +5,9 @@
 //   src/data/api-corrections.json  what the spec leaves out or gets wrong: the
 //                                  access each operation needs, plain titles and
 //                                  notes, fixed parameters and status codes, and
-//                                  the release that added it, if after 1.11.0
+//                                  the release that added it, if after 1.11.0.
+//                                  "fields" replaces the text of a schema,
+//                                  field, parameter, body or response
 //
 // Usage:
 //   node scripts/build-api-reference.mjs                  write the pages
@@ -32,32 +34,37 @@ const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
 const REF = String.raw`(?:[\w-]+)?#\d+|GHSA-[\w-]+|T0\d\d|PR ?\d+ of #\d+`;
 const REFS_IN_PARENS = new RegExp(String.raw`\s*\((?:(?:see|since|issue|epic|web|fixes)\s+)?(?:${REF})(?:(?:\s*[,/;&]\s*|\s+)(?:(?:issue|epic|and)\s+)?(?:${REF}))*\)`, 'gi');
 const LEADING_REF = new RegExp(String.raw`(^|\s)(?:${REF}):\s*`, 'g');
-const INTERNAL = new RegExp(
-  [REF, String.raw`\[\x60`, '::', String.raw`\bPR\b`, String.raw`\bissue\b`, 'serde', 'utoipa', 'clippy', 'ToSchema', 'openapi',
-    String.raw`migration \d`, 'deseriali[sz]', String.raw`\bstruct\b`, String.raw`\bhandlers?\b`, String.raw`\bSELECT\b`, String.raw`\bCTE\b`,
-    String.raw`\x60(?:Option|Vec|Some|None|Self|Path|Uuid)\b`, String.raw`\bfrontend\b`, String.raw`\bround-trip`, String.raw`\bmodule\b`, 'axum', 'sqlx', String.raw`State parameter`, String.raw`\blockstep\b`, String.raw`join table`, String.raw`\bCHECK constraint`,
-    String.raw`\brow\b`, String.raw`\bcolumns?\b`, String.raw`docs/[\w-]+\.md`, String.raw`\bv1\.\d+\.\d+ SDK`].join('|'), 'i');
+// Never shown.
+const CODE_ONLY = [REF, String.raw`\[\x60`, '::', String.raw`\bPR\b`, 'serde', 'utoipa', 'clippy', 'ToSchema', 'axum', 'sqlx',
+  String.raw`migration \d`, 'deseriali[sz]', String.raw`\bstruct\b`, String.raw`\bSELECT\b`, String.raw`\bCTE\b`,
+  String.raw`\x60(?:Option|Vec|Some|Self|Path|Uuid)\b`, String.raw`\bCHECK constraint`, String.raw`\bmodule note\b`,
+  String.raw`State parameter`, String.raw`\blockstep\b`, String.raw`docs/[\w-]+\.md`, String.raw`\bv1\.\d+\.\d+ SDK`, String.raw`\bpre-138\b`];
+// Dropped too, except in the first sentence, which says what the thing is.
+const BACKGROUND = ['openapi', String.raw`\bissue\b`, String.raw`\bhandlers?\b`, String.raw`\bfrontend\b`, String.raw`\bround-trip`,
+  String.raw`\bmodule\b`, String.raw`\brow\b`, String.raw`\bcolumns?\b`, String.raw`join table`];
+const FIRST = new RegExp(CODE_ONLY.join('|'), 'i');
+const INTERNAL = new RegExp([...CODE_ONLY, ...BACKGROUND].join('|'), 'i');
 
 const TRAILING_REF = new RegExp(String.raw`[,:]\s*(?:${REF})(?=\))`, 'g');
-const dropRefs = (text) => text.replace(REFS_IN_PARENS, '').replace(LEADING_REF, '$1').replace(TRAILING_REF, '');
+const dropRefs = (text) => text.replace(/\s*\((?:see )?migration \d+[^)]*\)/gi, '').replaceAll('`None`', '`null`').replace(REFS_IN_PARENS, '').replace(LEADING_REF, '$1').replace(TRAILING_REF, '');
 
+// Returns null when the first sentence has to go. What is left could mislead
+// without it, so such a text needs an entry in "fields" of the corrections.
 function cleanText(text) {
-  const paragraphs = dropRefs(text).split(/\n\s*\n/);
-  for (const paragraph of paragraphs) {
-    if (/^\s*#/.test(paragraph)) continue;
-    const kept = paragraph
-      .replace(/\s*\n\s*/g, ' ')
-      .trim()
-      .split(/(?<=[.!?])(?<!\be\.g\.|\bi\.e\.)\s+(?=[A-Z`"])/)
-      .filter((sentence) => !INTERNAL.test(sentence) && (sentence.match(/`/g) ?? []).length % 2 === 0)
-      .slice(0, 2)
-      .join(' ')
-      .replace(/\s*(?:[—–]|--)\s*/g, ' - ')
-      .trim();
-    // The rest is background. Two sentences of the first paragraph that survives are enough.
-    if (kept) return kept;
-  }
-  return '';
+  const paragraph = dropRefs(text).split(/\n\s*\n/)[0];
+  const sentences = paragraph
+    .replace(/\s*\n\s*/g, ' ')
+    .trim()
+    .split(/(?<=[.!?])(?<!\be\.g\.|\bi\.e\.)\s+(?=[A-Z`"])/);
+  const balanced = (sentence) => (sentence.match(/`/g) ?? []).length % 2 === 0;
+  if (FIRST.test(sentences[0]) || !balanced(sentences[0])) return null;
+  // The rest is background. Two sentences are enough.
+  return sentences
+    .filter((sentence, i) => i === 0 || (!INTERNAL.test(sentence) && balanced(sentence)))
+    .slice(0, 2)
+    .join(' ')
+    .replace(/\s*(?:[—–]|--)\s*/g, ' - ')
+    .trim();
 }
 
 function cleanSpec(node, key, insideProperties = false) {
@@ -69,7 +76,8 @@ function cleanSpec(node, key, insideProperties = false) {
       out.summary = dropRefs(value).replace(/\s+/g, ' ').trim();
     } else if (!insideProperties && name === 'description' && typeof value === 'string') {
       const text = cleanText(value);
-      if (text || /^\d{3}$/.test(key)) out[name] = text;
+      if (text === null) out['x-dropped'] = true;
+      if (text || /^\d{3}$/.test(key)) out[name] = text ?? '';
     } else if (!insideProperties && (name === 'example' || name === 'examples')) {
       continue;
     } else {
@@ -92,6 +100,22 @@ function importSpec(file) {
 }
 
 // ------------------------------------------------------------------ rendering
+
+let fields = {};
+const usedFields = new Set();
+const undescribed = new Set();
+
+/** The text of a schema, field, parameter, body or response. `key` names it in "fields". */
+function describe(node, key) {
+  if (fields[key]) {
+    usedFields.add(key);
+    return fields[key];
+  }
+  // A field that can be null has its text on the other half of the union.
+  const source = node?.description ? node : (node?.oneOf ?? []).find((part) => part.description || part['x-dropped']) ?? node;
+  if (source?.['x-dropped']) undescribed.add(key);
+  return source?.description ?? '';
+}
 
 const PAGES = {
   Curation: ['curation', 'Curation'], 'age-gate': ['age-gate', 'Age gate'], sso: ['sso', 'Single sign-on'],
@@ -167,7 +191,8 @@ const table = (head, rows) =>
 
 function renderSchema(name, schema, used) {
   const out = [`### ${name}`];
-  if (schema.description) out.push(escapeText(sentence(schema.description)));
+  const about = describe(schema, name);
+  if (about) out.push(escapeText(sentence(about)));
   const parts = schema.allOf ?? [schema];
   const included = parts.filter((part) => part.$ref).map((part) => typeOf(part, used));
   if (included.length) out.push(`Has every field of ${included.join(' and ')}${parts.some((part) => part.properties) ? ', and these' : ''}.`);
@@ -176,7 +201,7 @@ function renderSchema(name, schema, used) {
       code(field),
       typeOf(value, used).replaceAll('|', '\\|'),
       part.required?.includes(field) ? 'Yes' : 'No',
-      cell([value.description && sentence(value.description), ...limits(value)].filter(Boolean).join(' ')),
+      cell([describe(value, `${name}.${field}`), ...limits(value)].map((text) => text && sentence(text)).filter(Boolean).join(' ')),
     ]),
   );
   if (rows.length) out.push(table(['Field', 'Type', 'Required', 'Description'], rows));
@@ -211,13 +236,14 @@ function renderOperation(op, used) {
         ['Parameter', 'In', 'Type', 'Required', 'Description'],
         op.parameters.map((p) => [
           code(p.name), p.in, typeOf(p.schema, used).replace(/ or null$/, '').replaceAll('|', '\\|'), p.required ? 'Yes' : 'No',
-          cell([p.description && sentence(p.description), ...limits(p.schema)].filter(Boolean).join(' ')),
+          cell([describe(p, `${op.key}#${p.name}`), ...limits(p.schema)].map((text) => text && sentence(text)).filter(Boolean).join(' ')),
         ]),
       ),
     );
   }
   if (op.requestBody) {
-    const { description, required, content } = op.requestBody;
+    const { required, content } = op.requestBody;
+    const description = describe(op.requestBody, `${op.key}#body`);
     const body = renderBody(content, used) || 'see the description';
     out.push(`**Request body${required ? '' : ' (optional)'}:** ${sentence(body)}${description ? ` ${escapeText(sentence(description))}` : ''}`);
   }
@@ -226,7 +252,7 @@ function renderOperation(op, used) {
       ['Status', 'Description', 'Body'],
       Object.entries(op.responses)
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([status, response]) => [status, cell(response.description ?? ''), renderBody(response.content, used)]),
+        .map(([status, response]) => [status, cell(describe(response, `${op.key}#${status}`)), renderBody(response.content, used)]),
     ),
   );
   return out.join('\n\n');
@@ -288,7 +314,7 @@ function loadOperations(spec, corrections) {
       ops.push({
         key, path, tag: raw.tags[0], method: method.toUpperCase(), deprecated: raw.deprecated,
         title: (title ?? raw.summary ?? '').replace(/\s*\((?:GET|POST|PUT|PATCH|DELETE) \/[^)]*\)/, '').replace(/[ .]*\(?admin[- ]only\)?/i, '').replace(/\.$/, ''),
-        text: title ? body : raw.description,
+        text: title ? body : describe(raw, key),
         since: since[key],
         access: { kind, scope, note },
         parameters: [...own, ...added],
@@ -307,11 +333,17 @@ function loadOperations(spec, corrections) {
 function build() {
   const spec = JSON.parse(readFileSync(SPEC, 'utf8'));
   const corrections = JSON.parse(readFileSync(CORRECTIONS, 'utf8'));
+  fields = corrections.fields;
   const descriptions = { ...Object.fromEntries((spec.tags ?? []).map((tag) => [tag.name, tag.description])), ...corrections.tags };
   const byTag = Map.groupBy(loadOperations(spec, corrections), (op) => op.tag);
   const pages = new Map();
   for (const [tag, ops] of byTag)
     pages.set(`${pageOf(tag).slug}.md`, renderPage(tag, descriptions[tag], spec.info.version, ops, spec.components.schemas));
+  const problems = [
+    ...[...undescribed].map((key) => `fields: ${key} needs a text, its first sentence was dropped`),
+    ...Object.keys(fields).filter((key) => !usedFields.has(key)).map((key) => `fields: ${key} is not on any page`),
+  ];
+  if (problems.length) throw new Error(`Fix src/data/api-corrections.json:\n  ${problems.join('\n  ')}`);
   return pages;
 }
 

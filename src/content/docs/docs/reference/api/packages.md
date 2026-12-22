@@ -98,7 +98,7 @@ GET /api/v1/packages/{id}/versions
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
-| `download_count` | integer (int64) or null | No |  |
+| `download_count` | integer (int64) or null | No | Downloads of this version. `null` when not tracked. |
 | `size_bytes` | integer (int64) | Yes |  |
 | `version` | string | Yes |  |
 

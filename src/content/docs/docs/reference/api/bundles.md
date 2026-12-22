@@ -232,18 +232,20 @@ One of: `full`, `baseline`, `cumulative`.
 |---|---|---|---|
 | `bundle_id` | string (uuid) | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
-| `format` | string | Yes |  |
+| `format` | string | Yes | Always `akbundle`. |
 | `items` | array of [ItemEntry](#itementry) | Yes |  |
 | `kind` | [BundleKind](#bundlekind) | Yes |  |
 | `producer` | [Producer](#producer) | Yes |  |
 | `repositories` | array of [RepositoryEntry](#repositoryentry) | Yes |  |
 | `scan_evidence` | array of [ScanEvidenceEntry](#scanevidenceentry) | No |  |
 | `schema_version` | integer (int32) | Yes |  |
-| `sequence` | null or [SequenceInfo](#sequenceinfo) | No |  |
-| `signing` | null or [SigningInfo](#signinginfo) | No |  |
+| `sequence` | null or [SequenceInfo](#sequenceinfo) | No | Reserved for P2; `null` for a full bundle. |
+| `signing` | null or [SigningInfo](#signinginfo) | No | Reserved for P3; `null` for an unsigned bundle. |
 | `volume_set` | [VolumeSet](#volumeset) | Yes |  |
 
 ### BundleNotImplementedResponse
+
+The body of a `501` response for a bundle operation that isn't available yet.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -258,7 +260,7 @@ Request to export repositories into a bundle.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `media_control_number` | string or null | No | Custodian's media control number, recorded in the manifest. |
-| `media_profile` | null or [MediaProfile](#mediaprofile) | No |  |
+| `media_profile` | null or [MediaProfile](#mediaprofile) | No | Media the volume set is sized for (default `unbounded`). |
 | `repository_keys` | array of string | Yes |  |
 
 ### ItemEntry
@@ -272,7 +274,7 @@ One artifact record.
 | `logical_path` | string | Yes | Path of the artifact inside its repository. |
 | `repository_key` | string | Yes |  |
 | `sha256` | string | Yes | Lowercase hex SHA-256 of the content. |
-| `signature` | null or [RecordSignature](#recordsignature) | No |  |
+| `signature` | null or [RecordSignature](#recordsignature) | No | Per-record signature (P3, reserved). |
 | `size_bytes` | integer (int64) | Yes |  |
 | `volume` | integer (int32) | Yes | 1-based volume holding the blob. |
 
@@ -323,6 +325,8 @@ Who produced the bundle.
 | `version` | string | Yes | Producing server version. |
 
 ### RecordSignature
+
+A detached signature over one record. Reserved for later use.
 
 | Field | Type | Required | Description |
 |---|---|---|---|

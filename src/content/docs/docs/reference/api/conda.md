@@ -119,6 +119,8 @@ Standard error response body returned by all endpoints on failure.
 
 ### StartWarmRequest
 
+The stored environment whose packages to cache.
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `environmentId` | string (uuid) | Yes | A stored environment's id (`POST /api/v1/repositories/{key}/environments`). |

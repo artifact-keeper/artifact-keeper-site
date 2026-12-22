@@ -285,7 +285,7 @@ Proxy-cache side of a policy run, reported separately from the `artifacts` count
 | `bytes_freed` | integer (int64) | Yes | Bytes reclaimed by `entries_removed`: the catalogued size of each removed entry whose objects were actually present and deleted. Always zero for a dry run. |
 | `bytes_matched` | integer (int64) | Yes | Bytes held by `entries_matched`. |
 | `entries_matched` | integer (int64) | Yes | Cache entries the policy selects (dry run and live run alike). |
-| `entries_removed` | integer (int64) | Yes | Always zero for a dry run. |
+| `entries_removed` | integer (int64) | Yes | Cache entries evicted: both objects deleted and the catalogue row removed. Always zero for a dry run. |
 | `skipped_reason` | string or null | No | Set when a Remote repository in scope was not swept, and why (the policy type or config has no proxy-cache meaning, or this instance has no proxy cache store). |
 
 ### UpdateLifecyclePolicyRequest

@@ -217,6 +217,8 @@ Project entity.
 
 ### ProjectMemberRow
 
+One membership grant on a project: a `permissions` row with `target_type = 'project'`.
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `actions` | array of string | Yes |  |

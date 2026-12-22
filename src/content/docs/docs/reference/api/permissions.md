@@ -119,7 +119,7 @@ DELETE /api/v1/permissions/{id}
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `actions` | array of string | Yes |  |
-| `conditions` | null or [PermissionConditions](#permissionconditions) | No |  |
+| `conditions` | null or [PermissionConditions](#permissionconditions) | No | Optional rule conditions. `{"allowed_cidrs": ["10.0.0.0/8"]}` restricts the grant to requests whose client IP falls inside one of the CIDR ranges; omit for an unconditional grant. |
 | `principal_id` | string (uuid) | Yes |  |
 | `principal_type` | string | Yes |  |
 | `target_id` | string (uuid) | Yes |  |
@@ -142,7 +142,7 @@ Optional conditions narrowing when a permission rule applies.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `allowed_cidrs` | array of string or null | No | CIDR ranges (IPv4 or IPv6) the request's client IP must fall inside for the rule to apply. |
+| `allowed_cidrs` | array of string or null | No | CIDR ranges (IPv4 or IPv6) the request's client IP must fall inside for the rule to apply. `null` (absent) means no IP restriction. |
 | `mcp_namespace_issuer` | string or null | No | The CI OIDC issuer (`iss`) whose session claims `mcp_namespaces` patterns may interpolate. Required when a pattern names a `{claim}`; only valid together with `mcp_namespaces`. |
 | `mcp_namespaces` | array of string or null | No | MCP server-name patterns: on an MCP registry write the rule applies only to server names matching one of them; patterns may interpolate CI OIDC claims (`io.github.{repository_owner}/*`). |
 

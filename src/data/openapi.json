@@ -4022,7 +4022,7 @@
      "admin"
     ],
     "summary": "Backfill the package catalog from existing artifacts.",
-    "description": "Deliberately synchronous and simple: it walks live artifact rows in pages and upserts as it goes. Requires admin privileges.",
+    "description": "The native format handlers only started writing `packages` / `package_versions` when their catalog registration landed, so anything published before that upgrade is invisible on the Packages page until it is re-published.",
     "operationId": "backfill_packages",
     "parameters": [
      {
@@ -4298,7 +4298,7 @@
      "admin"
     ],
     "summary": "POST /api/v1/admin/repositories/{key}/backfill-debian",
-    "description": "A package outside `pool/<component>/` (`pool/<file>.deb`, a `pool/<letter>/<name>/` layout) is moved under `pool/main/`, as the migration importer now files it. Migration-origin `dists/` index copies are removed from the artifact list.",
+    "x-dropped": true,
     "operationId": "backfill_debian_packages",
     "parameters": [
      {
@@ -4355,7 +4355,7 @@
      "admin"
     ],
     "summary": "POST /api/v1/admin/repositories/{key}/reindex-storage",
-    "description": "Maven and Gradle repositories only. Safe on a live repository and idempotent: existing rows (live or soft-deleted) are never touched.",
+    "description": "Registers artifact rows for objects stored in the repository's own key namespace that have no row (\"ghost artifacts\"), and reports live rows whose object is missing. Maven and Gradle repositories only.",
     "operationId": "reindex_repository_storage",
     "parameters": [
      {
@@ -4909,6 +4909,7 @@
      "admin"
     ],
     "summary": "List the vulnerabilities behind a dashboard tile, `total` equals the tile.",
+    "x-dropped": true,
     "operationId": "list_cve_findings",
     "parameters": [
      {
@@ -6944,7 +6945,7 @@
      "admin"
     ],
     "summary": "Recompute `repository_usage_ledger` from the authoritative source tables.",
-    "description": "A database **restored from backup** inserts its rows without firing those triggers, so nothing populates the ledger for the restored catalogue and the storage headline reflects only what the instance has written *since* the restore - it can understate the real figure by orders of magnitude. The blobs are present and served correctly; only the accounting is wrong.",
+    "x-dropped": true,
     "operationId": "backfill_storage_ledger",
     "responses": {
      "200": {
@@ -8715,7 +8716,7 @@
     ],
     "responses": {
      "307": {
-      "description": ""
+      "description": "Redirect to the frontend /callback with the exchange code and session cookies"
      },
      "401": {
       "description": "The exchange code is unknown, expired, or was not issued to this browser",
@@ -8919,7 +8920,7 @@
       }
      },
      "307": {
-      "description": ""
+      "description": "Redirect to frontend with exchange code, or to /callback?silent_denied=1 when a prompt=none probe found no IdP session"
      },
      "400": {
       "description": "Invalid callback parameters",
@@ -8975,7 +8976,7 @@
      {
       "name": "prompt",
       "in": "query",
-      "description": "Optional OIDC `prompt` value forwarded to the IdP's authorization endpoint. Any other value is rejected so the login redirect cannot be steered into unexpected IdP behaviours.",
+      "description": "Optional OIDC `prompt` value forwarded to the IdP's authorization endpoint. Only `none` is accepted (silent check-sso): the web UI uses it to probe for an existing IdP session without ever rendering the IdP's login page.",
       "required": false,
       "schema": {
        "type": [
@@ -11867,6 +11868,7 @@
      {
       "name": "advisory",
       "in": "query",
+      "x-dropped": true,
       "required": false,
       "schema": {
        "type": [
@@ -12071,7 +12073,7 @@
     ],
     "responses": {
      "200": {
-      "description": "",
+      "description": "List of format handlers",
       "content": {
        "application/json": {
         "schema": {
@@ -12097,6 +12099,7 @@
      {
       "name": "format_key",
       "in": "path",
+      "description": "Format handler key",
       "required": true,
       "schema": {
        "type": "string"
@@ -12105,7 +12108,7 @@
     ],
     "responses": {
      "200": {
-      "description": "",
+      "description": "Format handler details",
       "content": {
        "application/json": {
         "schema": {
@@ -12115,7 +12118,7 @@
       }
      },
      "404": {
-      "description": ""
+      "description": "Format handler not found"
      }
     }
    }
@@ -12131,6 +12134,7 @@
      {
       "name": "format_key",
       "in": "path",
+      "description": "Format handler key",
       "required": true,
       "schema": {
        "type": "string"
@@ -12139,7 +12143,7 @@
     ],
     "responses": {
      "200": {
-      "description": "",
+      "description": "Format handler disabled",
       "content": {
        "application/json": {
         "schema": {
@@ -12167,6 +12171,7 @@
      {
       "name": "format_key",
       "in": "path",
+      "description": "Format handler key",
       "required": true,
       "schema": {
        "type": "string"
@@ -12175,7 +12180,7 @@
     ],
     "responses": {
      "200": {
-      "description": "",
+      "description": "Format handler enabled",
       "content": {
        "application/json": {
         "schema": {
@@ -12203,6 +12208,7 @@
      {
       "name": "format_key",
       "in": "path",
+      "description": "Format handler key",
       "required": true,
       "schema": {
        "type": "string"
@@ -12221,7 +12227,7 @@
     },
     "responses": {
      "200": {
-      "description": "",
+      "description": "Format handler test results",
       "content": {
        "application/json": {
         "schema": {
@@ -16979,7 +16985,7 @@
      "projects"
     ],
     "summary": "Delete a project",
-    "description": "Repositories assigned to the project are automatically unassigned (`project_id` -> NULL) by the FK's ON DELETE SET NULL.",
+    "description": "Removes the project's membership grants and the project row in one transaction. Repositories assigned to the project are automatically unassigned (`project_id` -> NULL) by the FK's ON DELETE SET NULL.",
     "operationId": "projects_delete",
     "parameters": [
      {
@@ -18510,6 +18516,7 @@
      {
       "name": "id",
       "in": "path",
+      "description": "Issue ID",
       "required": true,
       "schema": {
        "type": "string",
@@ -18529,7 +18536,7 @@
     },
     "responses": {
      "200": {
-      "description": "",
+      "description": "Issue suppressed",
       "content": {
        "application/json": {
         "schema": {
@@ -18539,7 +18546,7 @@
       }
      },
      "404": {
-      "description": "",
+      "description": "Issue not found",
       "content": {
        "application/json": {
         "schema": {
@@ -18564,6 +18571,7 @@
      {
       "name": "id",
       "in": "path",
+      "description": "Issue ID",
       "required": true,
       "schema": {
        "type": "string",
@@ -18573,7 +18581,7 @@
     ],
     "responses": {
      "200": {
-      "description": "",
+      "description": "Issue unsuppressed",
       "content": {
        "application/json": {
         "schema": {
@@ -18583,7 +18591,7 @@
       }
      },
      "404": {
-      "description": "",
+      "description": "Issue not found",
       "content": {
        "application/json": {
         "schema": {
@@ -18606,6 +18614,7 @@
      "quarantine"
     ],
     "summary": "Release a held proxied (proxy-cache) artifact from quarantine (admin only)",
+    "description": "Proxied content has no `artifacts` row, so the artifact-keyed release endpoint cannot act on it.",
     "operationId": "release_proxy_cache_entry",
     "parameters": [
      {
@@ -18857,6 +18866,7 @@
      }
     ],
     "requestBody": {
+     "description": "Optional; an empty body releases the row as it reads now",
      "content": {
       "application/json": {
        "schema": {
@@ -20431,7 +20441,7 @@
       "description": "Redirect to S3 presigned URL"
      },
      "403": {
-      "description": ""
+      "description": "A proxied file of a scan-on-proxy enforced format, in a Remote or Virtual repository that scans on proxy, or an `artifacts` row such a Remote holds: download it through the format's own route (`error: scan_on_proxy_route_required`)"
      },
      "404": {
       "description": "Artifact not found"
@@ -20768,6 +20778,7 @@
      "environments"
     ],
     "summary": "Ingest a lockfile as a stored environment.",
+    "x-dropped": true,
     "operationId": "ingest_environment",
     "parameters": [
      {
@@ -22035,6 +22046,7 @@
      {
       "name": "id",
       "in": "path",
+      "description": "Name row id",
       "required": true,
       "schema": {
        "type": "string",
@@ -22085,6 +22097,7 @@
      {
       "name": "id",
       "in": "path",
+      "description": "Catalog row id (a name or a name@version pin)",
       "required": true,
       "schema": {
        "type": "string",
@@ -22126,7 +22139,7 @@
       "description": "Repository admin required"
      },
      "404": {
-      "description": ""
+      "description": "Unknown row"
      },
      "409": {
       "description": "Approved, but the ingested version's storage key is held by another repository"
@@ -22285,6 +22298,7 @@
     ],
     "responses": {
      "200": {
+      "x-dropped": true,
       "description": "",
       "content": {
        "application/json": {
@@ -23685,7 +23699,7 @@
      "sbom"
     ],
     "summary": "Generate an SBOM for a proxy-cached artifact, on demand.",
-    "description": "The document is regenerated per request from the package inventory the inline proxy scan recorded, which is why this endpoint has no SBOM id, no listing, and no delete.",
+    "description": "Proxy-cached content has no `artifacts` row, so it cannot be served by the artifact-keyed SBOM handlers and nothing is persisted in `sbom_documents`. The document is regenerated per request from the package inventory the inline proxy scan recorded, which is why this endpoint has no SBOM id, no listing, and no delete.",
     "operationId": "get_proxy_sbom",
     "parameters": [
      {
@@ -26118,7 +26132,7 @@
      "sbom"
     ],
     "summary": "Convert an SBOM to a different format",
-    "description": "The `content` is load-bearing here. A consumer that asked for `target_format=spdx` needs the SPDX document (`content.spdxVersion`, `content.SPDXID`, ...) to feed downstream attestation tooling, and a `target_format=cyclonedx` request needs `content.bomFormat == \"CycloneDX\"`.",
+    "x-dropped": true,
     "operationId": "convert_sbom",
     "parameters": [
      {
@@ -30327,6 +30341,7 @@
      "users"
     ],
     "summary": "Create an API token for the authenticated caller.",
+    "x-dropped": true,
     "operationId": "create_current_user_api_token",
     "requestBody": {
      "content": {
@@ -30696,7 +30711,7 @@
      "users"
     ],
     "summary": "Get user roles.",
-    "description": "A user can appear here with `developer` / `[\"read\",\"write\"]` and still have access to no repository.",
+    "x-dropped": true,
     "operationId": "get_user_roles",
     "parameters": [
      {
@@ -30733,7 +30748,7 @@
      "users"
     ],
     "summary": "Assign role to user (**deprecated**).",
-    "description": "**This does not by itself grant access to any repository.**",
+    "x-dropped": true,
     "operationId": "assign_role",
     "parameters": [
      {
@@ -31545,7 +31560,7 @@
      "health"
     ],
     "summary": "Liveness probe - confirms the process is alive and can serve HTTP.",
-    "description": "External service failures cannot trigger pod restarts.",
+    "x-dropped": true,
     "operationId": "liveness_check",
     "responses": {
      "200": {
@@ -31750,7 +31765,7 @@
   "schemas": {
    "AcceptedGradeStatus": {
     "type": "string",
-    "description": "A repository whose scans failed or cataloged nothing keeps a numeric score of 100, so a threshold on the score alone passes it. The gate and the rule therefore also read the repository's grade status and fail closed on `incomplete` and `unrated` unless they were relaxed:",
+    "x-dropped": true,
     "enum": [
      "rated",
      "incomplete",
@@ -32181,7 +32196,8 @@
       "type": "boolean"
      },
      "is_service_account": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "Whether this row is a service account rather than a person."
      },
      "last_login_at": {
       "type": [
@@ -32328,7 +32344,8 @@
     ],
     "properties": {
      "access_scope": {
-      "type": "string"
+      "type": "string",
+      "x-dropped": true
      },
      "is_public": {
       "type": "boolean",
@@ -32546,7 +32563,7 @@
        "null"
       ],
       "format": "int64",
-      "description": "`checked_at - fetched_at`, clamped at zero."
+      "description": "`checked_at - fetched_at`, clamped at zero. `null` when built-in only."
      },
      "builtin_fallback": {
       "type": "boolean",
@@ -32597,7 +32614,8 @@
        "integer",
        "null"
       ],
-      "format": "int64"
+      "format": "int64",
+      "description": "Configured limit in seconds, `null` when the check is off."
      },
      "refresh_url": {
       "type": [
@@ -32615,7 +32633,8 @@
       "type": [
        "string",
        "null"
-      ]
+      ],
+      "description": "`source` from the mapping's provenance, or `null` when built-in only."
      },
      "stale": {
       "type": "boolean",
@@ -32656,6 +32675,7 @@
    },
    "AllowlistScope": {
     "type": "string",
+    "x-dropped": true,
     "enum": [
      "all_members",
      "remote_only"
@@ -32731,7 +32751,7 @@
        "null"
       ],
       "format": "date-time",
-      "description": "Authoritative from the mint, including any expiration the instance policy applied."
+      "description": "When the token expires (`null` = never). Authoritative from the mint, including any expiration the instance policy applied."
      },
      "id": {
       "type": "string",
@@ -32768,7 +32788,7 @@
        "null"
       ],
       "format": "int64",
-      "description": "Applied when an enforced request omits `expires_in_days`."
+      "description": "Applied when an enforced request omits `expires_in_days`. `null` means such requests are rejected instead."
      },
      "max_days": {
       "type": "integer",
@@ -32851,7 +32871,7 @@
        "type": "string",
        "format": "uuid"
       },
-      "description": "Empty when it has none."
+      "description": "Explicit repository IDs the token is restricted to (from the `api_token_repositories` join table), as on a service-account token listing. Empty when it has none."
      },
      "scopes": {
       "type": "array",
@@ -33487,7 +33507,7 @@
        "null"
       ],
       "format": "date-time",
-      "description": "When a timed quarantine hold lapses and the artifact becomes downloadable again."
+      "description": "When a timed quarantine hold lapses and the artifact becomes downloadable again. `null` for a permanent (admin) quarantine and for artifacts that are not quarantined."
      },
      "repository_key": {
       "type": "string"
@@ -33498,7 +33518,7 @@
        "null"
       ],
       "format": "int32",
-      "description": "Server-assigned revision number for repositories with first-class versioning enabled."
+      "description": "Server-assigned revision number for repositories with first-class versioning enabled. `null` for non-versioned repositories and for coordinates with no recorded history."
      },
      "size_bytes": {
       "type": "integer",
@@ -33509,14 +33529,15 @@
        "string",
        "null"
       ],
-      "format": "uuid"
+      "format": "uuid",
+      "x-dropped": true
      },
      "uploaded_by_username": {
       "type": [
        "string",
        "null"
       ],
-      "description": "Populated by the listing and per-artifact metadata endpoints; other responses that build an `ArtifactResponse` leave it unresolved."
+      "x-dropped": true
      },
      "version": {
       "type": [
@@ -33735,7 +33756,7 @@
        "string",
        "null"
       ],
-      "description": "`pull` is refused with 400: it is not implemented and never created a sync task."
+      "description": "`push` (the default) or `mirror`, which both send each new artifact to the peer as it is uploaded, or `none` (assigned, not replicated). `pull` is refused with 400: it is not implemented and never created a sync task."
      },
      "replication_schedule": {
       "type": [
@@ -33807,6 +33828,7 @@
    },
    "AuditLogItem": {
     "type": "object",
+    "description": "A single audit-log row in a query response.",
     "required": [
      "id",
      "action",
@@ -34332,13 +34354,15 @@
        "string",
        "null"
       ],
-      "format": "uuid"
+      "format": "uuid",
+      "description": "`null` groups all anonymous downloads."
      },
      "username": {
       "type": [
        "string",
        "null"
-      ]
+      ],
+      "description": "Username when the download was authenticated and the user still exists; `null` for the anonymous bucket (or a deleted user)."
      }
     }
    },
@@ -34360,7 +34384,8 @@
       "type": "array",
       "items": {
        "$ref": "#/components/schemas/AffectedRepo"
-      }
+      },
+      "x-dropped": true
      },
      "downloaders": {
       "type": "array",
@@ -34384,7 +34409,8 @@
       "description": "Exposure through proxy-cached content."
      },
      "summary": {
-      "$ref": "#/components/schemas/BlastRadiusSummary"
+      "$ref": "#/components/schemas/BlastRadiusSummary",
+      "x-dropped": true
      },
      "target": {
       "$ref": "#/components/schemas/BlastRadiusTargetInfo"
@@ -34933,7 +34959,8 @@
       "items": {
        "type": "string",
        "format": "uuid"
-      }
+      },
+      "description": "Catalog row ids (names or `name@version` pins), 1 to 500."
      },
      "reason": {
       "type": [
@@ -34970,7 +34997,8 @@
       "items": {
        "type": "string",
        "format": "uuid"
-      }
+      },
+      "description": "Ids that are not a row of this repository's catalog."
      },
      "skippedDenied": {
       "type": "array",
@@ -35487,7 +35515,8 @@
       "format": "date-time"
      },
      "format": {
-      "type": "string"
+      "type": "string",
+      "x-dropped": true
      },
      "items": {
       "type": "array",
@@ -35548,6 +35577,7 @@
    },
    "BundleNotImplementedResponse": {
     "type": "object",
+    "x-dropped": true,
     "required": [
      "code",
      "message",
@@ -35620,6 +35650,7 @@
    },
    "CacheSeedItem": {
     "type": "object",
+    "description": "One inventory row of a seed job.",
     "required": [
      "position",
      "path",
@@ -35928,7 +35959,8 @@
      },
      "id": {
       "type": "string",
-      "format": "uuid"
+      "format": "uuid",
+      "description": "The `curation_packages` id of the name-level row (also accepted by `/api/v1/curation/packages/{id}/approve|block`)."
      },
      "ingested": {
       "type": "array",
@@ -36058,6 +36090,7 @@
    },
    "CatalogPin": {
     "type": "object",
+    "description": "A `name@version` row of a server (an administrator's pin, or a version re-queued by content drift).",
     "required": [
      "id",
      "version",
@@ -36091,6 +36124,7 @@
    },
    "CatalogSummary": {
     "type": "object",
+    "x-dropped": true,
     "required": [
      "transports",
      "registryTypes",
@@ -36144,6 +36178,7 @@
    },
    "CatalogVersion": {
     "type": "object",
+    "description": "One ingested version (an `artifacts` row of the Remote).",
     "required": [
      "version",
      "artifactId",
@@ -36727,7 +36762,7 @@
        "null"
       ],
       "format": "uuid",
-      "description": "Leave it out - and omit the body entirely - to have the provider resolved from the assertion's own `iss` claim. The UUID is server-generated and only published by the admin-only `GET /api/v1/admin/ci-oidc`, so requiring it here meant a keyless CI job had to authenticate with the admin password first."
+      "description": "Optional UUID of the `ci_oidc_providers` row to validate against."
      }
     }
    },
@@ -37050,7 +37085,7 @@
    },
    "CondaPolicyPredicates": {
     "type": "object",
-    "description": "Every field is optional in effect: empty lists and unset options mean the predicate is not enforced. Lists are the organisation's own allow/deny values - the product ships the mechanism, never a seeded list.",
+    "x-dropped": true,
     "properties": {
      "allowed_channels": {
       "type": "array",
@@ -37838,6 +37873,7 @@
    },
    "CoverageStatus": {
     "type": "string",
+    "x-dropped": true,
     "enum": [
      "failed",
      "uncataloged",
@@ -38075,7 +38111,7 @@
        "null"
       ],
       "format": "date-time",
-      "description": "Authoritative from the mint, including any expiration the instance policy applied."
+      "description": "When the token expires (`null` = never). Authoritative from the mint, including any expiration the instance policy applied."
      },
      "id": {
       "type": "string",
@@ -38620,7 +38656,7 @@
        "string",
        "null"
       ],
-      "description": "Send an empty string to clear a previously stored certificate."
+      "description": "Inline PEM CA certificate/chain to trust for this provider's LDAPS/ STARTTLS handshake. Send an empty string to clear a previously stored certificate."
      },
      "display_name_attribute": {
       "type": [
@@ -38657,7 +38693,7 @@
        "boolean",
        "null"
       ],
-      "description": "Defaults false (secure-by-default). Only enable for trusted networks / private CAs you cannot import."
+      "description": "Opt-in: skip TLS certificate verification for this provider's LDAPS/STARTTLS handshake. Defaults false (secure-by-default)."
      },
      "is_enabled": {
       "type": [
@@ -38811,7 +38847,7 @@
        "boolean",
        "null"
       ],
-      "description": "Defaults to `false`. Below the OWASP ASVS 4.0 baseline; only enable for legacy IdPs such as Lark AnyCross."
+      "x-dropped": true
      },
      "attribute_mapping": {
       "type": [
@@ -39072,7 +39108,7 @@
        "null"
       ],
       "format": "date-time",
-      "description": "Authoritative from the mint, including any expiration the instance policy applied."
+      "description": "When the token expires (`null` = never). Authoritative from the mint, including any expiration the instance policy applied."
      },
      "id": {
       "type": "string",
@@ -39223,7 +39259,8 @@
       "type": [
        "string",
        "null"
-      ]
+      ],
+      "description": "Custom format key for WASM plugin format handlers (e.g. \"rpm-custom\")."
      },
      "generic_forwarded_query_params": {
       "type": [
@@ -39267,7 +39304,7 @@
        "string",
        "null"
       ],
-      "description": "Stored in `repository_config` under `mcp_package_policy`."
+      "x-dropped": true
      },
      "mcp_package_repos": {
       "type": [
@@ -39417,7 +39454,7 @@
        "string",
        "null"
       ],
-      "description": "Must be a PUBLIC key block; a private-key block is rejected. Write-only: the response exposes only the boolean `has_trusted_gpg_key`, never the key material."
+      "x-dropped": true
      },
      "upstream_auth_type": {
       "type": [
@@ -39594,7 +39631,7 @@
        "boolean",
        "null"
       ],
-      "description": "Defaults to false."
+      "description": "Opt-in flag: when true, SAML assertion group values are reflected as Artifact Keeper group memberships. Defaults to false."
      },
      "name": {
       "type": "string"
@@ -39644,7 +39681,7 @@
        "boolean",
        "null"
       ],
-      "description": "Defaults to false."
+      "description": "Opt-in flag: when true, the SAML AuthnRequest emits an absolute ACS URL for stricter IdPs that reject the historical relative path. Defaults to false."
      }
     }
    },
@@ -39920,7 +39957,7 @@
        "null"
       ],
       "format": "date-time",
-      "description": "Service-account tokens are exempt from the instance expiration policy unless the admin opted them in (`apply_to_service_accounts`)."
+      "description": "When the token expires (`null` = never). Service-account tokens are exempt from the instance expiration policy unless the admin opted them in (`apply_to_service_accounts`)."
      },
      "id": {
       "type": "string",
@@ -40147,7 +40184,8 @@
       "description": "native-tls: the linked OpenSSL on Linux (outbound HTTP, object storage, OpenSearch, LDAP, SMTP)."
      },
      "postgres": {
-      "$ref": "#/components/schemas/TlsPath"
+      "$ref": "#/components/schemas/TlsPath",
+      "x-dropped": true
      },
      "rustls": {
       "$ref": "#/components/schemas/TlsPath",
@@ -40255,7 +40293,7 @@
      },
      "attestation_state": {
       "type": "string",
-      "description": "Without these an operator cannot answer \"which packages verified, and against which certificate identity\" without querying the database directly."
+      "x-dropped": true
      },
      "attestation_verified_at": {
       "type": [
@@ -40416,7 +40454,7 @@
        "null"
       ],
       "format": "date-time",
-      "description": "When the earliest decision behind it lapses and it reopens."
+      "description": "When the earliest decision behind it lapses and it reopens. `null`: until revoked, or not acknowledged."
      },
      "affected_component": {
       "type": [
@@ -40453,7 +40491,8 @@
       ]
      },
      "is_acknowledged": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "True only when a live decision covers every finding row behind this vulnerability, matching the tiles' `BOOL_AND`."
      },
      "repository_id": {
       "type": "string",
@@ -40792,7 +40831,8 @@
      },
      "repos_grade_a": {
       "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "x-dropped": true
      },
      "repos_grade_f": {
       "type": "integer",
@@ -40805,7 +40845,8 @@
      },
      "repos_rated": {
       "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "x-dropped": true
      },
      "repos_unrated": {
       "type": "integer",
@@ -40990,7 +41031,7 @@
    },
    "DebianConfigPatch": {
     "type": "object",
-    "description": "Fields left absent are preserved; provided fields (including an explicit empty list) replace the stored value. Applied on top of the currently stored config, or on top of the default when none exists yet.",
+    "x-dropped": true,
     "properties": {
      "allow_encoded_separators": {
       "type": [
@@ -41165,6 +41206,7 @@
    },
    "Decision": {
     "type": "string",
+    "description": "A decision on one name or `name@version` row.",
     "enum": [
      "approve",
      "block",
@@ -41557,7 +41599,8 @@
         "type": "null"
        },
        {
-        "$ref": "#/components/schemas/DiskReading"
+        "$ref": "#/components/schemas/DiskReading",
+        "description": "That volume's last reading; `null` before the first one."
        }
       ]
      },
@@ -41628,7 +41671,8 @@
      },
      "last_pushed_at": {
       "type": "string",
-      "format": "date-time"
+      "format": "date-time",
+      "description": "Last push (or update) timestamp from the underlying `oci_tags` row."
      },
      "layer_count": {
       "type": "integer",
@@ -41648,7 +41692,7 @@
        "string",
        "null"
       ],
-      "description": "Rolled-up scan status across all scanners configured for this artifact."
+      "description": "Rolled-up scan status across all scanners configured for this artifact. `null` when the artifact has never been scanned."
      },
      "tag": {
       "type": "string",
@@ -42442,7 +42486,7 @@
    },
    "DtStatusResponse": {
     "type": "object",
-    "description": "`healthy` is the boolean the existing UI already binds to. The new `error_status` and `error_message` fields let the UI distinguish a genuine \"DT replied OK with no findings\" state from \"DT is down or misconfigured\".",
+    "description": "Dependency-Track integration status surfaced to the frontend.",
     "required": [
      "enabled",
      "healthy"
@@ -42586,7 +42630,7 @@
        "string",
        "null"
       ],
-      "description": "The configured proxy with any credentials replaced by `***`."
+      "description": "The configured proxy with any credentials replaced by `***`. `null` unless `mode` is `explicit`."
      }
     }
    },
@@ -43042,6 +43086,7 @@
    },
    "FormatHandlerResponse": {
     "type": "object",
+    "description": "Format handler response with additional computed fields.",
     "required": [
      "id",
      "format_key",
@@ -43060,7 +43105,8 @@
       "type": [
        "object",
        "null"
-      ]
+      ],
+      "description": "Plugin capabilities if this is a WASM handler"
      },
      "created_at": {
       "type": "string",
@@ -43121,7 +43167,8 @@
       "description": "The repository types a repository of this format can be created as (`local`, `staging`, `remote`, `virtual`), e.g. all four for `mcp`."
      },
      "scan_on_proxy": {
-      "$ref": "#/components/schemas/ScanOnProxySupport"
+      "$ref": "#/components/schemas/ScanOnProxySupport",
+      "description": "Whether scan-on-proxy is enforced for this format's proxied downloads: `enforced` = proxied package bytes are scanned inline and withheld per the repository's policy; `accepted` = the setting is stored but proxied downloads are served unscanned; `unsupported` = a WASM plugin handler, which has no core proxy serve path the setting could apply to."
      },
      "updated_at": {
       "type": "string",
@@ -43131,6 +43178,7 @@
    },
    "FormatHandlerType": {
     "type": "string",
+    "description": "Format handler type enum.",
     "enum": [
      "Core",
      "Wasm"
@@ -43496,7 +43544,8 @@
       "type": [
        "string",
        "null"
-      ]
+      ],
+      "x-dropped": true
      },
      "id": {
       "type": "string",
@@ -43540,7 +43589,7 @@
        "string",
        "null"
       ],
-      "description": "IdP owns membership."
+      "description": "SSO provider owning the group (`oidc`/`saml`/`ldap`); `null` for local groups. IdP owns membership."
      },
      "id": {
       "type": "string",
@@ -44217,7 +44266,7 @@
    },
    "ImageHistoryEntry": {
     "type": "object",
-    "description": "This is the closest an image gets to its Dockerfile when no provenance attestation carries the real one.",
+    "description": "One `history` row of the image config: the instruction that produced a layer, joined to that layer when it produced one. This is the closest an image gets to its Dockerfile when no provenance attestation carries the real one.",
     "required": [
      "created_by",
      "empty_layer"
@@ -44468,7 +44517,8 @@
       "type": [
        "string",
        "null"
-      ]
+      ],
+      "x-dropped": true
      },
      "grade_status": {
       "type": "string",
@@ -44480,7 +44530,8 @@
      },
      "scan_id": {
       "type": "string",
-      "format": "uuid"
+      "format": "uuid",
+      "description": "The `scan_results` row written, already `completed`."
      },
      "score": {
       "type": "integer",
@@ -44896,7 +44947,7 @@
      },
      "status": {
       "type": "string",
-      "description": "Always `promoted`; rejected and pending attempts are never reported here."
+      "description": "The `promotion_history` status of the reported row. Always `promoted`; rejected and pending attempts are never reported here."
      },
      "target_repo_key": {
       "type": [
@@ -44971,7 +45022,7 @@
      },
      "has_ca_certificate": {
       "type": "boolean",
-      "description": "The PEM itself is not returned."
+      "description": "Whether a custom inline CA certificate is configured for this provider. The PEM itself is not returned."
      },
      "id": {
       "type": "string",
@@ -44979,7 +45030,7 @@
      },
      "insecure_skip_verify": {
       "type": "boolean",
-      "description": "Defaults false (secure-by-default). Matches Harbor's \"insecure skip verify\"; only enable for trusted networks / private CAs you cannot import."
+      "description": "Opt-in flag: when true, TLS certificate verification is skipped for this provider's LDAPS/STARTTLS handshake. Defaults false (secure-by-default)."
      },
      "is_enabled": {
       "type": "boolean"
@@ -45063,16 +45114,18 @@
     "properties": {
      "after_hosted_bytes": {
       "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "x-dropped": true
      },
      "after_oci_bytes": {
       "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "description": "`oci_blobs` bytes (every row counts; a `pending_delete_at` marker is not a deletion and does not change the figure)."
      },
      "after_proxy_bytes": {
       "type": "integer",
       "format": "int64",
-      "description": "A breakdown of `after_total_bytes`, not a disjoint bucket."
+      "description": "`proxy_cache_artifacts` bytes (every row counts). A breakdown of `after_total_bytes`, not a disjoint bucket."
      },
      "after_total_bytes": {
       "type": "integer",
@@ -45084,11 +45137,13 @@
        "integer",
        "null"
       ],
-      "format": "int64"
+      "format": "int64",
+      "description": "Ledger total before the backfill, or `null` when the repository had no ledger row at all."
      },
      "drift_bytes": {
       "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "description": "`after_total_bytes - before_total_bytes`, counting a missing row as 0."
      },
      "repository_id": {
       "type": "string",
@@ -46833,7 +46888,7 @@
      "logical_bytes": {
       "type": "integer",
       "format": "int64",
-      "description": "Double-counts deduplicated blobs once per referencing repository."
+      "description": "Sum of `size_bytes` over every `oci_blobs` row. Double-counts deduplicated blobs once per referencing repository."
      },
      "per_repository": {
       "type": "array",
@@ -46844,7 +46899,8 @@
      },
      "physical_bytes": {
       "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "x-dropped": true
      },
      "total_blob_rows": {
       "type": "integer",
@@ -46855,6 +46911,7 @@
    },
    "OciBlobRepoFootprint": {
     "type": "object",
+    "description": "Per-repository row in the OCI blob footprint report.",
     "required": [
      "repository_id",
      "blob_rows",
@@ -46899,7 +46956,7 @@
     "properties": {
      "allow_legacy_rsa_keys": {
       "type": "boolean",
-      "description": "Below the OWASP ASVS 4.0 baseline; only enable for legacy IdPs."
+      "x-dropped": true
      },
      "attribute_mapping": {
       "type": "object"
@@ -47348,7 +47405,8 @@
        "integer",
        "null"
       ],
-      "format": "int64"
+      "format": "int64",
+      "x-dropped": true
      },
      "size_bytes": {
       "type": "integer",
@@ -47380,7 +47438,8 @@
        "integer",
        "null"
       ],
-      "format": "int64"
+      "format": "int64",
+      "x-dropped": true
      },
      "size_bytes": {
       "type": "integer",
@@ -47832,6 +47891,7 @@
    },
    "PendingRepository": {
     "type": "object",
+    "x-dropped": true,
     "required": [
      "key",
      "pending",
@@ -47908,7 +47968,7 @@
       "items": {
        "type": "string"
       },
-      "description": "CIDR ranges (IPv4 or IPv6) the request's client IP must fall inside for the rule to apply."
+      "description": "CIDR ranges (IPv4 or IPv6) the request's client IP must fall inside for the rule to apply. `null` (absent) means no IP restriction."
      },
      "mcp_namespace_issuer": {
       "type": [
@@ -48089,7 +48149,7 @@
      },
      "rules_exist": {
       "type": "boolean",
-      "description": "When true, an administrator has configured permission rules."
+      "x-dropped": true
      }
     }
    },
@@ -48855,6 +48915,7 @@
    },
    "ProjectMemberRow": {
     "type": "object",
+    "description": "One membership grant on a project: a `permissions` row with `target_type = 'project'`.",
     "required": [
      "principal_type",
      "principal_id",
@@ -49478,7 +49539,7 @@
      "entries_removed": {
       "type": "integer",
       "format": "int64",
-      "description": "Always zero for a dry run."
+      "description": "Cache entries evicted: both objects deleted and the catalogue row removed. Always zero for a dry run."
      },
      "skipped_reason": {
       "type": [
@@ -49595,7 +49656,8 @@
       "type": "array",
       "items": {
        "$ref": "#/components/schemas/ProxyFinding"
-      }
+      },
+      "x-dropped": true
      },
      "findings_count": {
       "type": "integer",
@@ -49668,7 +49730,8 @@
       "type": [
        "string",
        "null"
-      ]
+      ],
+      "description": "SHA-256 of the cached bytes; NULL while the row is `pending_ingest`."
      },
      "findings": {
       "type": [
@@ -49678,7 +49741,7 @@
       "items": {
        "$ref": "#/components/schemas/ProxyFinding"
       },
-      "description": "Populated ONLY for a single-path (`?path=`) read, and only for a `vulnerable` entry."
+      "x-dropped": true
      },
      "findings_count": {
       "type": [
@@ -49729,7 +49792,8 @@
        "string",
        "null"
       ],
-      "format": "date-time"
+      "format": "date-time",
+      "x-dropped": true
      },
      "size_bytes": {
       "type": "integer",
@@ -49778,6 +49842,7 @@
    },
    "ProxyScanVerdictItem": {
     "type": "object",
+    "description": "One stored `proxy_scan_results` row, as returned by the admin inspect/invalidate endpoints.",
     "required": [
      "checksum_sha256",
      "scan_type",
@@ -50141,7 +50206,8 @@
        "string",
        "null"
       ],
-      "format": "uuid"
+      "format": "uuid",
+      "description": "Set when an OCI tag moved to another image before the hold landed: the row of the old digest that took the hold."
      },
      "held_digest": {
       "type": [
@@ -50259,7 +50325,7 @@
      },
      "source": {
       "type": "string",
-      "description": "Proxy-cache rows mirror the hold in the cache sidecar, which is what the download path enforces; the listing is a best-effort view of it."
+      "description": "`hosted` (an `artifacts` row) or `proxy-cache` (`proxy_cache_artifacts`). Proxy-cache rows mirror the hold in the cache sidecar, which is what the download path enforces; the listing is a best-effort view of it."
      },
      "version": {
       "type": [
@@ -50505,6 +50571,7 @@
    },
    "RecordSignature": {
     "type": "object",
+    "x-dropped": true,
     "required": [
      "key_id",
      "algorithm",
@@ -50788,7 +50855,8 @@
     ],
     "properties": {
      "access_scope": {
-      "type": "string"
+      "type": "string",
+      "x-dropped": true
      },
      "repository_id": {
       "type": "string",
@@ -51368,7 +51436,7 @@
        "string",
        "null"
       ],
-      "description": "Custom Description field for Debian/APT Release files."
+      "description": "Custom Description field for Debian/APT Release files. Omitted from the Release file when `null` or empty."
      },
      "apt_label": {
       "type": [
@@ -51389,7 +51457,7 @@
        "string",
        "null"
       ],
-      "description": "Custom Version field for Debian/APT Release files."
+      "description": "Custom Version field for Debian/APT Release files. Omitted from the Release file when `null` or empty."
      },
      "composer_upstream_search": {
       "type": [
@@ -51423,7 +51491,7 @@
        "string",
        "null"
       ],
-      "description": "Custom User-Agent used for outbound HTTP requests to the upstream, read back from `repository_config`."
+      "description": "Custom User-Agent used for outbound HTTP requests to the upstream, read back from `repository_config`. `null` when unset."
      },
      "debian": {
       "oneOf": [
@@ -51598,13 +51666,15 @@
        "integer",
        "null"
       ],
-      "format": "int64"
+      "format": "int64",
+      "x-dropped": true
      },
      "quarantine_enabled": {
       "type": [
        "boolean",
        "null"
-      ]
+      ],
+      "x-dropped": true
      },
      "quota_bytes": {
       "type": [
@@ -51822,7 +51892,8 @@
      },
      "proxy_download_count": {
       "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "x-dropped": true
      },
      "proxy_storage_bytes": {
       "type": "integer",
@@ -51890,7 +51961,7 @@
      "logical_bytes": {
       "type": "integer",
       "format": "int64",
-      "description": "Now includes OCI layer bytes, which were previously omitted from all storage accounting."
+      "description": "Sum over every reference (per-row). Now includes OCI layer bytes, which were previously omitted from all storage accounting."
      },
      "physical_bytes": {
       "type": [
@@ -52091,7 +52162,8 @@
       "description": "Categories of data the archive does not carry, so this restore did not restore them: e.g. `webhook_deliveries`, `package_metadata`. See `docs/operations/backup-and-restore.md`."
      },
      "integrity_anchor": {
-      "type": "string"
+      "type": "string",
+      "description": "What the archive's contents were checked against: `recorded` (the digest on the `backups` row, the strong case), `manifest` (the archive's own checksum - detects corruption, not tampering), or `waived` (`allow_unverified_archive` was set)."
      },
      "status": {
       "type": "string",
@@ -52593,7 +52665,7 @@
      },
      "map_groups_to_groups": {
       "type": "boolean",
-      "description": "Defaults to false."
+      "x-dropped": true
      },
      "name": {
       "type": "string"
@@ -52617,7 +52689,8 @@
       "type": [
        "string",
        "null"
-      ]
+      ],
+      "description": "URL-safe alias the public SAML routes accept in place of `id`. `null` when the configuration has not been given one; it is then addressable by `id` only."
      },
      "sp_entity_id": {
       "type": "string"
@@ -52631,7 +52704,7 @@
      },
      "use_absolute_acs_url": {
       "type": "boolean",
-      "description": "Defaults to false so existing providers keep their pre-138 wire format."
+      "description": "Opt-in flag: when true, the SAML AuthnRequest emits an absolute ACS URL."
      }
     }
    },
@@ -52770,7 +52843,8 @@
       "description": "An instance administrator's lock holds this repository's proxy scan policy: a repository administrator may tighten it but not weaken it (turn `scan_on_proxy` off, move `proxy_scan_action` towards `record_only`, or loosen the severity threshold)."
      },
      "proxy_scan_action": {
-      "type": "string"
+      "type": "string",
+      "x-dropped": true
      },
      "repository_id": {
       "type": "string",
@@ -52925,6 +52999,7 @@
    },
    "ScanQueueJobRow": {
     "type": "object",
+    "description": "One live queue row, for the operator-facing queue view.",
     "required": [
      "id",
      "kind",
@@ -53090,7 +53165,8 @@
        "integer",
        "null"
       ],
-      "format": "int32"
+      "format": "int32",
+      "description": "number of `not_applicable` scanner rows folded into this row. Omitted from the wire when `null`."
      },
      "collapsed_scan_types": {
       "type": [
@@ -53099,7 +53175,8 @@
       ],
       "items": {
        "type": "string"
-      }
+      },
+      "description": "the individual `scan_type` values folded into a summary row, sorted and de-duplicated (e.g. `[\"filesystem\",\"incus\",\"openscap\"]`)."
      },
      "completed_at": {
       "type": [
@@ -53150,7 +53227,8 @@
       "format": "int32"
      },
      "is_reused": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "True when the row was synthesized by the dedup path (`copy_scan_results`) because a prior scan with the same `(checksum_sha256, scan_type)` pair already existed within the dedup TTL."
      },
      "low_count": {
       "type": "integer",
@@ -53173,7 +53251,7 @@
        "string",
        "null"
       ],
-      "description": "Why the scan is not `complete`, when known (e.g. which scanner cataloged nothing)."
+      "description": "Why the scan is not `complete`, when known (e.g. which scanner cataloged nothing). `null` for complete scans."
      },
      "scan_type": {
       "type": "string"
@@ -53580,6 +53658,7 @@
      "skipped_concurrent": {
       "type": "integer",
       "format": "int64",
+      "description": "Mismatches dropped because the row changed or was deleted meanwhile.",
       "minimum": 0
      },
      "unverifiable": {
@@ -53608,6 +53687,7 @@
    },
    "SearchResultItem": {
     "type": "object",
+    "description": "A unified search result matching the frontend `SearchResult` interface.",
     "required": [
      "id",
      "type",
@@ -53651,7 +53731,7 @@
      },
      "quarantine_status": {
       "type": "string",
-      "description": "The reason is deliberately withheld; it stays behind `GET /api/v1/quarantine/{artifact_id}`."
+      "description": "Per-artifact quarantine state, with the same contract as the artifact listing's `ArtifactResponse.quarantine_status`: always present, `\"not_quarantined\"` when the row carries no state, otherwise the recorded status (`quarantined`, `rejected`, `clean`, ...). The reason is deliberately withheld; it stays behind `GET /api/v1/quarantine/{artifact_id}`."
      },
      "quarantine_until": {
       "type": [
@@ -54792,6 +54872,7 @@
    },
    "StartWarmRequest": {
     "type": "object",
+    "x-dropped": true,
     "required": [
      "environmentId"
     ],
@@ -54909,7 +54990,7 @@
      "maven_flat_objects_gated": {
       "type": "integer",
       "format": "int64",
-      "description": "Report-only: these objects and their attribution rows were NOT deleted and are not counted in `storage_keys_deleted`. Always `0` on a dry run (a dry run deletes nothing anyway) and when the sweep is enabled."
+      "description": "Orphaned row-less Maven flat objects this pass identified but left in place because the sweep is not opted in (`MAVEN_FLAT_GC_ENABLED` unset). Report-only: these objects and their attribution rows were NOT deleted and are not counted in `storage_keys_deleted`."
      },
      "storage_keys_deleted": {
       "type": "integer",
@@ -54968,7 +55049,8 @@
     ],
     "properties": {
      "dry_run": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "Report what would be registered without writing any row."
      },
      "limit": {
       "type": [
@@ -55012,7 +55094,8 @@
       "type": "array",
       "items": {
        "type": "string"
-      }
+      },
+      "description": "Sample of paths whose row has no object."
      },
      "missing_objects": {
       "type": "integer",
@@ -55042,11 +55125,13 @@
      "skipped": {
       "type": "integer",
       "format": "int64",
+      "description": "Objects left alone: already registered, row-less sidecar/metadata, not a Maven coordinate, or owned by a soft-deleted row.",
       "minimum": 0
      },
      "skipped_recent": {
       "type": "integer",
       "format": "int64",
+      "description": "Unregistered objects modified within the last 5 minutes, left alone because their upload may still be committing its row.",
       "minimum": 0
      },
      "skipped_unknown_age": {
@@ -55114,7 +55199,8 @@
     "properties": {
      "proxy_artifact_count": {
       "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "description": "Proxy-cached objects at snapshot time."
      },
      "proxy_download_count": {
       "type": "integer",
@@ -55123,7 +55209,8 @@
      },
      "proxy_storage_bytes": {
       "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "x-dropped": true
      },
      "snapshot_date": {
       "type": "string",
@@ -55132,7 +55219,7 @@
      "total_artifacts": {
       "type": "integer",
       "format": "int64",
-      "description": "Unlike the byte total, this count still includes legacy backfilled `proxy-cache/%` rows."
+      "x-dropped": true
      },
      "total_downloads": {
       "type": "integer",
@@ -55775,7 +55862,7 @@
      "total_storage_bytes": {
       "type": "integer",
       "format": "int64",
-      "description": "Includes OCI layer/config blob bytes (`oci_blobs`) and proxy-cached bytes; `proxy_storage_bytes` below is a *breakdown* of this total, not a disjoint bucket."
+      "description": "All stored bytes, summed from `repository_usage_ledger` (`hosted_bytes + proxy_bytes + oci_bytes`) - the same source the per-repository `storage_used_bytes` figures are read from, so the dashboard total is consistent with the per-repo column by construction. Includes OCI layer/config blob bytes (`oci_blobs`) and proxy-cached bytes; `proxy_storage_bytes` below is a *breakdown* of this total, not a disjoint bucket."
      },
      "total_users": {
       "type": "integer",
@@ -55813,6 +55900,7 @@
    },
    "TestFormatRequest": {
     "type": "object",
+    "description": "Request for testing a format handler",
     "required": [
      "path",
      "content"
@@ -55834,6 +55922,7 @@
    },
    "TestFormatResponse": {
     "type": "object",
+    "description": "Response from format handler test",
     "required": [
      "valid"
     ],
@@ -56072,7 +56161,8 @@
       "items": {
        "type": "string",
        "format": "uuid"
-      }
+      },
+      "description": "Explicit repository IDs this token is restricted to (from join table)."
      },
      "scope_error": {
       "oneOf": [
@@ -56214,6 +56304,7 @@
      },
      "unreachable_member_count": {
       "type": "integer",
+      "x-dropped": true,
       "minimum": 0
      }
     }
@@ -56581,7 +56672,8 @@
       }
      },
      "pagination": {
-      "$ref": "#/components/schemas/Pagination"
+      "$ref": "#/components/schemas/Pagination",
+      "x-dropped": true
      },
      "retention_days": {
       "type": "integer",
@@ -56614,7 +56706,7 @@
        "null"
       ],
       "format": "date-time",
-      "description": "When the artifact entered the trash."
+      "description": "When the artifact entered the trash. `null` for artifacts deleted before the trash existed; GC treats those as expired."
      },
      "id": {
       "type": "string",
@@ -56909,7 +57001,7 @@
     "properties": {
      "uncataloged_policy": {
       "$ref": "#/components/schemas/UncatalogedPolicy",
-      "description": "`warn`: it stays in `coverage.uncataloged` and `has_uncataloged_scan` but counts as assessed, so a repository of plain archives can be `rated`. There is no `ignore`."
+      "x-dropped": true
      }
     }
    },
@@ -57114,7 +57206,8 @@
       "items": {
        "type": "string",
        "format": "uuid"
-      }
+      },
+      "x-dropped": true
      },
      "is_enabled": {
       "type": [
@@ -57175,7 +57268,8 @@
       "type": [
        "string",
        "null"
-      ]
+      ],
+      "x-dropped": true
      },
      "static_jwks": {
       "type": [
@@ -57190,7 +57284,7 @@
        "null"
       ],
       "format": "int32",
-      "description": "Omit to keep it."
+      "x-dropped": true
      }
     }
    },
@@ -57220,7 +57314,8 @@
         "type": "null"
        },
        {
-        "$ref": "#/components/schemas/AcceptedGradeStatus"
+        "$ref": "#/components/schemas/AcceptedGradeStatus",
+        "x-dropped": true
        }
       ]
      },
@@ -57346,7 +57441,7 @@
        "string",
        "null"
       ],
-      "description": "Omit to leave unchanged; send an empty string to clear."
+      "description": "Inline PEM CA certificate/chain. Omit to leave unchanged; send an empty string to clear."
      },
      "display_name_attribute": {
       "type": [
@@ -57383,7 +57478,7 @@
        "boolean",
        "null"
       ],
-      "description": "Omit to leave the stored value unchanged."
+      "x-dropped": true
      },
      "is_enabled": {
       "type": [
@@ -57611,7 +57706,8 @@
       "type": [
        "boolean",
        "null"
-      ]
+      ],
+      "x-dropped": true
      },
      "block_unscanned": {
       "type": [
@@ -57878,7 +57974,7 @@
        "string",
        "null"
       ],
-      "description": "Stored in `repository_config` under `mcp_package_policy`."
+      "x-dropped": true
      },
      "mcp_package_repos": {
       "type": [
@@ -58060,7 +58156,8 @@
         "type": "null"
        },
        {
-        "$ref": "#/components/schemas/AcceptedGradeStatus"
+        "$ref": "#/components/schemas/AcceptedGradeStatus",
+        "x-dropped": true
        }
       ]
      },
@@ -58463,7 +58560,7 @@
    },
    "UpdateVirtualMembersRequest": {
     "type": "object",
-    "description": "This body is the COMPLETE desired member list, not a partial patch. Any current member whose key is absent from `members` is removed; keys present are inserted or have their priority updated.",
+    "x-dropped": true,
     "required": [
      "members"
     ],
@@ -59177,7 +59274,8 @@
         "type": "null"
        },
        {
-        "$ref": "#/components/schemas/VulnDbSource"
+        "$ref": "#/components/schemas/VulnDbSource",
+        "description": "Where these facts came from; `null` when nothing reported."
        }
       ]
      },
@@ -59245,7 +59343,8 @@
        "integer",
        "null"
       ],
-      "format": "int64"
+      "format": "int64",
+      "description": "`SCAN_VULN_DB_MAX_AGE_HOURS` in seconds; `null` when the check is off."
      }
     }
    },

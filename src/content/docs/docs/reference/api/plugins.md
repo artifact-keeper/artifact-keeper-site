@@ -26,7 +26,7 @@ GET /api/v1/formats
 
 | Status | Description | Body |
 |---|---|---|
-| 200 |  | array of [FormatHandlerResponse](#formathandlerresponse) |
+| 200 | List of format handlers | array of [FormatHandlerResponse](#formathandlerresponse) |
 
 ## Get a format handler by key
 
@@ -38,12 +38,12 @@ GET /api/v1/formats/{format_key}
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `format_key` | path | string | Yes |  |
+| `format_key` | path | string | Yes | Format handler key. |
 
 | Status | Description | Body |
 |---|---|---|
-| 200 |  | [FormatHandlerResponse](#formathandlerresponse) |
-| 404 |  |  |
+| 200 | Format handler details | [FormatHandlerResponse](#formathandlerresponse) |
+| 404 | Format handler not found |  |
 
 ## Disable a format handler
 
@@ -55,11 +55,11 @@ POST /api/v1/formats/{format_key}/disable
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `format_key` | path | string | Yes |  |
+| `format_key` | path | string | Yes | Format handler key. |
 
 | Status | Description | Body |
 |---|---|---|
-| 200 |  | [FormatHandlerResponse](#formathandlerresponse) |
+| 200 | Format handler disabled | [FormatHandlerResponse](#formathandlerresponse) |
 | 401 | Credentials are missing or not valid |  |
 | 403 | You are not allowed to do this |  |
 
@@ -73,11 +73,11 @@ POST /api/v1/formats/{format_key}/enable
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `format_key` | path | string | Yes |  |
+| `format_key` | path | string | Yes | Format handler key. |
 
 | Status | Description | Body |
 |---|---|---|
-| 200 |  | [FormatHandlerResponse](#formathandlerresponse) |
+| 200 | Format handler enabled | [FormatHandlerResponse](#formathandlerresponse) |
 | 401 | Credentials are missing or not valid |  |
 | 403 | You are not allowed to do this |  |
 
@@ -91,13 +91,13 @@ POST /api/v1/formats/{format_key}/test
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `format_key` | path | string | Yes |  |
+| `format_key` | path | string | Yes | Format handler key. |
 
 **Request body:** [TestFormatRequest](#testformatrequest)
 
 | Status | Description | Body |
 |---|---|---|
-| 200 |  | [TestFormatResponse](#testformatresponse) |
+| 200 | Format handler test results | [TestFormatResponse](#testformatresponse) |
 | 400 | The request is not valid |  |
 | 401 | Credentials are missing or not valid |  |
 | 403 | You are not allowed to do this |  |
@@ -353,9 +353,11 @@ Standard error response body returned by all endpoints on failure.
 
 ### FormatHandlerResponse
 
+Format handler response with additional computed fields.
+
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `capabilities` | object or null | No |  |
+| `capabilities` | object or null | No | Plugin capabilities if this is a WASM handler. |
 | `created_at` | string (date-time) | Yes |  |
 | `description` | string or null | No |  |
 | `display_name` | string | Yes |  |
@@ -368,10 +370,12 @@ Standard error response body returned by all endpoints on failure.
 | `priority` | integer (int32) | Yes |  |
 | `repository_count` | integer (int64) or null | No | Number of repositories using this format (computed) |
 | `repository_types` | array of string | Yes | The repository types a repository of this format can be created as (`local`, `staging`, `remote`, `virtual`), e.g. all four for `mcp`. |
-| `scan_on_proxy` | [ScanOnProxySupport](#scanonproxysupport) | Yes |  |
+| `scan_on_proxy` | [ScanOnProxySupport](#scanonproxysupport) | Yes | Whether scan-on-proxy is enforced for this format's proxied downloads: `enforced` = proxied package bytes are scanned inline and withheld per the repository's policy; `accepted` = the setting is stored but proxied downloads are served unscanned; `unsupported` = a WASM plugin handler, which has no core proxy serve path the setting could apply to. |
 | `updated_at` | string (date-time) | Yes |  |
 
 ### FormatHandlerType
+
+Format handler type enum.
 
 One of: `Core`, `Wasm`.
 
@@ -443,6 +447,8 @@ One of: `enforced`, `accepted`, `unsupported`.
 
 ### TestFormatRequest
 
+Request for testing a format handler.
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `base64` | boolean | No | Whether content is base64 encoded. |
@@ -451,9 +457,11 @@ One of: `enforced`, `accepted`, `unsupported`.
 
 ### TestFormatResponse
 
+Response from format handler test.
+
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `metadata` | null or [TestMetadata](#testmetadata) | No |  |
+| `metadata` | null or [TestMetadata](#testmetadata) | No | Parsed metadata if parse_metadata succeeded. |
 | `parse_error` | string or null | No | Parse error message if any. |
 | `valid` | boolean | Yes | Whether validation passed. |
 | `validation_error` | string or null | No | Validation error message if any. |

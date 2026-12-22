@@ -300,6 +300,8 @@ POST /api/v1/peers/{id}/heartbeat
 PUT /api/v1/peers/{id}/network-profile
 ```
 
+*Added in 1.11.7.*
+
 **Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
@@ -782,7 +784,7 @@ POST /api/v1/sync-policies/{id}/toggle
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `replication_filter` | object | Yes | Optional JSONB filter constraining which artifacts in the repository get replicated. Shape: `{"include_patterns": ["^v\\d+\\."], "exclude_patterns": [".*-SNAPSHOT$"]}`. |
-| `replication_mode` | string or null | No | `pull` is refused with 400: it is not implemented and never created a sync task. |
+| `replication_mode` | string or null | No | `push` (the default) or `mirror`, which both send each new artifact to the peer as it is uploaded, or `none` (assigned, not replicated). `pull` is refused with 400: it is not implemented and never created a sync task. |
 | `replication_schedule` | string or null | No | Cron expression (UTC; 5-field, or 6/7 with seconds/year) for a `mirror` subscription's whole-repository pass. Each time it is due the sync worker queues every artifact the peer has no task for (the work of `POST /{id}/repositories/{repo_id}/sync`) and sets `last_replicated_at`; a subscription that has never completed a pass runs one on the first check. |
 | `repository_id` | string (uuid) | Yes |  |
 | `sync_enabled` | boolean or null | No |  |

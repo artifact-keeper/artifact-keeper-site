@@ -152,5 +152,5 @@ Pagination metadata for list responses.
 | `remaining_seconds` | integer (int64) or null | No |  |
 | `repository_format` | string | Yes |  |
 | `repository_key` | string | Yes |  |
-| `source` | string | Yes | Proxy-cache rows mirror the hold in the cache sidecar, which is what the download path enforces; the listing is a best-effort view of it. |
+| `source` | string | Yes | `hosted` (an `artifacts` row) or `proxy-cache` (`proxy_cache_artifacts`). Proxy-cache rows mirror the hold in the cache sidecar, which is what the download path enforces; the listing is a best-effort view of it. |
 | `version` | string or null | No |  |

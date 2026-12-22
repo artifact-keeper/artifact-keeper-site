@@ -110,7 +110,7 @@ POST /api/v1/quarantine/{artifact_id}/release
 |---|---|---|---|---|
 | `artifact_id` | path | string (uuid) | Yes | Artifact ID. |
 
-**Request body (optional):** null or [ReleaseRequest](#releaserequest)
+**Request body (optional):** null or [ReleaseRequest](#releaserequest) Optional; an empty body releases the row as it reads now.
 
 | Status | Description | Body |
 |---|---|---|
@@ -146,7 +146,7 @@ Standard error response body returned by all endpoints on failure.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
-| `held_artifact_id` | string (uuid) or null | No |  |
+| `held_artifact_id` | string (uuid) or null | No | Set when an OCI tag moved to another image before the hold landed: the row of the old digest that took the hold. |
 | `held_digest` | string or null | No | The digest the hold was applied to (the one the tag named when read). |
 | `message` | string | Yes |  |
 | `moved_to_digest` | string or null | No | The digest the tag names now. It is not held by this action. |

@@ -266,7 +266,7 @@ POST /api/v1/curation/rules
 GET /api/v1/curation/rules/{id}
 ```
 
-**Access:** A signed-in user or API token. You only get data from repositories you can read.
+**Access:** A signed-in user or API token. You only get data from repositories you can read. A rule without a staging repository needs an instance admin.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -369,7 +369,7 @@ GET /api/v1/curation/stats
 | `attestation_identity` | string or null | No |  |
 | `attestation_issuer` | string or null | No |  |
 | `attestation_owner` | string or null | No |  |
-| `attestation_state` | string | Yes | Without these an operator cannot answer "which packages verified, and against which certificate identity" without querying the database directly. |
+| `attestation_state` | string | Yes | Result of the attestation check: `unverified`, `verified` or `failed`. |
 | `attestation_verified_at` | string or null | No |  |
 | `checksum_sha256` | string or null | No |  |
 | `evaluated_at` | string or null | No |  |

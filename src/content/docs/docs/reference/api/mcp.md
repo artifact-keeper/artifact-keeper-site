@@ -332,7 +332,7 @@ POST /api/v1/repositories/{key}/mcp/catalog/{id}/request-approval
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `key` | path | string | Yes | Remote MCP repository key. |
-| `id` | path | string (uuid) | Yes |  |
+| `id` | path | string (uuid) | Yes | Name row id. |
 
 **Request body:** [ApprovalRequestBody](#approvalrequestbody)
 
@@ -355,7 +355,7 @@ POST /api/v1/repositories/{key}/mcp/catalog/{id}/{decision}
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `key` | path | string | Yes | Remote MCP repository key. |
-| `id` | path | string (uuid) | Yes |  |
+| `id` | path | string (uuid) | Yes | Catalog row id (a name or a name@version pin) |
 | `decision` | path | [Decision](#decision) | Yes | approve \| block \| reopen. |
 
 **Request body:** [DecisionRequest](#decisionrequest)
@@ -365,7 +365,7 @@ POST /api/v1/repositories/{key}/mcp/catalog/{id}/{decision}
 | 200 |  | [DecisionResult](#decisionresult) |
 | 401 | Credentials are missing or not valid |  |
 | 403 | Repository admin required |  |
-| 404 |  |  |
+| 404 | Unknown row |  |
 | 409 | Approved, but the ingested version's storage key is held by another repository |  |
 | 500 | Approved, but the ingested version could not be stored |  |
 | 507 | Approved, but storing the ingested version exceeds a quota |  |
@@ -437,7 +437,7 @@ GET /api/v1/repositories/{key}/mcp/servers/{name}/versions/{version}/health
 
 | Status | Description | Body |
 |---|---|---|
-| 200 |  | object |
+| 200 | The health summary of the version | object |
 | 400 | `include_deleted` is not `true` or `false` |  |
 | 404 | Not visible to the caller, not an MCP repository, unknown or deleted version |  |
 
@@ -551,7 +551,7 @@ Body of a bulk decision by id.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | [BulkAction](#bulkaction) | Yes |  |
-| `ids` | array of string (uuid) | Yes |  |
+| `ids` | array of string (uuid) | Yes | Catalog row ids (names or `name@version` pins), 1 to 500. |
 | `reason` | string or null | No |  |
 
 ### BulkDecideResult
@@ -562,7 +562,7 @@ The answer of a bulk decision by id.
 |---|---|---|---|
 | `action` | [BulkAction](#bulkaction) | Yes |  |
 | `decided` | array of string (uuid) | Yes | Rows changed to the decision's status. |
-| `notFound` | array of string (uuid) | Yes |  |
+| `notFound` | array of string (uuid) | Yes | Ids that are not a row of this repository's catalog. |
 | `skippedDenied` | array of string (uuid) | Yes | Rows an approval left alone because their name matches `mcp_server_deny`. |
 | `unchanged` | array of string (uuid) | Yes | Rows already in that status (left alone, not audited again). |
 
@@ -593,14 +593,14 @@ One upstream server name of the catalog.
 | `evaluationReason` | string or null | No |  |
 | `firstSeenAt` | string (date-time) | Yes |  |
 | `flags` | object | Yes | `{"typosquat": {"similarTo": "<name>"}}` and similar ingest flags. |
-| `id` | string (uuid) | Yes |  |
+| `id` | string (uuid) | Yes | The `curation_packages` id of the name-level row (also accepted by `/api/v1/curation/packages/{id}/approve\|block`). |
 | `ingested` | array of [CatalogVersion](#catalogversion) | Yes |  |
 | `latestVersion` | string or null | No |  |
 | `name` | string | Yes |  |
 | `namespace` | string | Yes |  |
 | `pins` | array of [CatalogPin](#catalogpin) | Yes |  |
 | `status` | string | Yes | `pending` \| `approved` \| `blocked` \| `review`. |
-| `summary` | null or [CatalogSummary](#catalogsummary) | No |  |
+| `summary` | null or [CatalogSummary](#catalogsummary) | No | Risk inputs of the latest upstream document; `null` until a sync sees a (not deleted) version of the name. |
 | `title` | string or null | No |  |
 | `upstreamStatus` | string or null | No |  |
 | `upstreamUpdatedAt` | string or null | No |  |
@@ -629,6 +629,8 @@ One catalog page.
 
 ### CatalogPin
 
+A `name@version` row of a server (an administrator's pin, or a version re-queued by content drift).
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `contentDrift` | object or null | No | `{storedSha256, upstreamSha256, detectedAt}` when the upstream document changed under this ingested version. |
@@ -639,9 +641,11 @@ One catalog page.
 
 ### CatalogSummary
 
+What the latest upstream version of the server needs, such as transports and secrets. Updated by the sync.
+
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `lint` | null or [CatalogLint](#cataloglint) | No |  |
+| `lint` | null or [CatalogLint](#cataloglint) | No | The latest ingested version's lint counts; absent when no version is ingested (or linted yet), and for callers who do not hold the repository. |
 | `packagesCount` | integer (int64) | Yes |  |
 | `registryTypes` | array of string | Yes | Package `registryType`s, sorted. |
 | `remotesCount` | integer (int64) | Yes |  |
@@ -649,6 +653,8 @@ One catalog page.
 | `transports` | array of string | Yes | Package `transport.type`s and remote `type`s, sorted. |
 
 ### CatalogVersion
+
+One ingested version (an `artifacts` row of the Remote).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -665,6 +671,8 @@ One catalog page.
 | `namespace` | string | Yes |  |
 
 ### Decision
+
+A decision on one name or `name@version` row.
 
 One of: `approve`, `block`, `reopen`.
 
@@ -686,6 +694,8 @@ The answer of a decision: the item it changed and whether the approval's ingest 
 | `item` | [CatalogItem](#catalogitem) | Yes |  |
 
 ### PendingRepository
+
+The number of MCP servers waiting for a decision in one repository.
 
 | Field | Type | Required | Description |
 |---|---|---|---|

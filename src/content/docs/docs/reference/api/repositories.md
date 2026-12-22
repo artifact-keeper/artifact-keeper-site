@@ -207,7 +207,7 @@ GET /api/v1/repositories/{key}/artifacts
 | `path_prefix` | query | string | No |  |
 | `group_by` | query | string | No | Server-side artifact grouping. |
 | `cursor` | query | string | No | Opaque keyset cursor. Pass the `next_cursor` value from the previous response to fetch the next page; `page` is ignored while a cursor is present. |
-| `count` | query | string | No | Total-count mode for keyset-paged listings. `count=exact` runs a dedicated COUNT query so `pagination.total` is exact. |
+| `count` | query | string | No | How `pagination.total` is counted. `exact` runs a count query. `lower_bound` skips it, so the total can be too low. `total_is_exact` in the response says which one you got. Use `has_more` to find the last page. |
 
 | Status | Description | Body |
 |---|---|---|
@@ -435,7 +435,7 @@ GET /api/v1/repositories/{key}/download/{path}
 |---|---|---|
 | 200 | Artifact binary content. A hosted artifact carries `ETag: "<sha256>"` (its recorded SHA-256, the value `If-Match` on the generic PUT compares against) and `X-Checksum-Sha256`. | `application/octet-stream` |
 | 302 | Redirect to S3 presigned URL |  |
-| 403 |  |  |
+| 403 | A proxied file of a scan-on-proxy enforced format, in a Remote or Virtual repository that scans on proxy, or an `artifacts` row such a Remote holds: download it through the format's own route (`error: scan_on_proxy_route_required`) |  |
 | 404 | Artifact not found |  |
 | 502 | The stored object no longer matches its recorded SHA-256 (`code: STORED_OBJECT_INTEGRITY`). Objects up to 4 MiB are checked before any byte is sent; a larger corrupted object is aborted before its last bytes instead. | [ErrorResponse](#errorresponse) |
 | 503 | The repository's scan-on-proxy configuration could not be read |  |
@@ -1271,6 +1271,8 @@ One allowlist entry, as stored and as exchanged over the API.
 
 ### AllowlistScope
 
+Which members of the virtual repository the allowlist applies to. `all_members` (default): hosted and remote members. `remote_only`: remote members only.
+
 One of: `all_members`, `remote_only`.
 
 ### ArtifactListResponse
@@ -1317,18 +1319,18 @@ One artifact the client holds locally.
 | `created_at` | string (date-time) | Yes |  |
 | `download_count` | integer (int64) | Yes |  |
 | `id` | string (uuid) | Yes |  |
-| `last_promotion` | null or [LastPromotion](#lastpromotion) | No |  |
+| `last_promotion` | null or [LastPromotion](#lastpromotion) | No | The most recent successful promotion of this artifact out of its repository, derived from `promotion_history` rows with status `promoted` (rejected and pending attempts never count). Always serialized; `null` when the artifact was never promoted. |
 | `metadata` | object or null | No |  |
 | `name` | string | Yes |  |
-| `origin` | null or [ArtifactOrigin](#artifactorigin) | No |  |
+| `origin` | null or [ArtifactOrigin](#artifactorigin) | No | Where this artifact's bytes came from - the immutable origin record stamped at ingest: the owning repository for a hosted upload, or the fetch-through repository plus the upstream URL for proxied / mirrored / migrated content. The per-artifact metadata endpoint populates it. |
 | `path` | string | Yes |  |
 | `quarantine_status` | string | Yes | Per-artifact quarantine state so a client/operator can tell which listed artifacts are held for security review. |
-| `quarantine_until` | string (date-time) or null | No | When a timed quarantine hold lapses and the artifact becomes downloadable again. |
+| `quarantine_until` | string (date-time) or null | No | When a timed quarantine hold lapses and the artifact becomes downloadable again. `null` for a permanent (admin) quarantine and for artifacts that are not quarantined. |
 | `repository_key` | string | Yes |  |
-| `revision` | integer (int32) or null | No | Server-assigned revision number for repositories with first-class versioning enabled. |
+| `revision` | integer (int32) or null | No | Server-assigned revision number for repositories with first-class versioning enabled. `null` for non-versioned repositories and for coordinates with no recorded history. |
 | `size_bytes` | integer (int64) | Yes |  |
-| `uploaded_by` | string (uuid) or null | No |  |
-| `uploaded_by_username` | string or null | No | Populated by the listing and per-artifact metadata endpoints; other responses that build an `ArtifactResponse` leave it unresolved. |
+| `uploaded_by` | string (uuid) or null | No | ID of the user that uploaded this artifact. `null` for anonymous uploads and for files cached from an upstream server. |
+| `uploaded_by_username` | string or null | No | Username for `uploaded_by`. `null` if there is no `uploaded_by` or the user was deleted. Only artifact lists and artifact metadata fill it in. |
 | `version` | string or null | No |  |
 | `version_label` | string or null | No | Optional human tag recorded for this revision (from the `X-Artifact-Version` upload header). Only populated alongside `revision`. |
 
@@ -1385,6 +1387,8 @@ Non-secret provider settings for an `aws_ecr` / `aws_codeartifact` upstream.
 | `total_items` | integer (int64) | Yes | Items recorded for the job, after duplicates were dropped. |
 
 ### CacheSeedItem
+
+One inventory row of a seed job.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -1472,7 +1476,7 @@ The allowlist of a virtual conda repository, as stored and as accepted by `PUT /
 |---|---|---|---|
 | `enabled` | boolean | Yes | Whether the list is enforced. Required: an enabled empty list admits nothing from the members it applies to. |
 | `entries` | array of [AllowlistEntry](#allowlistentry) | No | The admitted packages. |
-| `scope` | null or [AllowlistScope](#allowlistscope) | No |  |
+| `scope` | null or [AllowlistScope](#allowlistscope) | No | Which members the list applies to. Omitted: `all_members` for a new list; on `PUT`, the scope already stored is kept. |
 
 ### CondaAllowlistResponse
 
@@ -1501,17 +1505,17 @@ The allowlist of a virtual conda repository, as stored and as accepted by `PUT /
 | `curation_enabled` | boolean or null | No | Not settable on create: enable curation with `PATCH /api/v1/repositories/{key}` after creating the repository. `true` is refused with 400 rather than ignored; `false` (the default) is accepted. |
 | `curation_source_repository_key` | string or null | No | Staging repositories only: the key of the Remote repository this staging repository's curation sync ingests from. It must be a Remote of the same format (or the same package family: `pypi`, `poetry` and `jupyter`; `npm`, `yarn` and `pnpm`) that the caller can read, and the format must have a curation sync (rpm, debian, the PyPI and npm families). |
 | `custom_user_agent` | string or null | No | Custom User-Agent sent on outbound HTTP requests to the upstream for this repository. Only valid for remote repositories. |
-| `debian` | null or [DebianRepositoryConfig](#debianrepositoryconfig) | No |  |
+| `debian` | null or [DebianRepositoryConfig](#debianrepositoryconfig) | No | Debian remote (proxy) distribution/component/architecture filter. Only valid for Debian \*Remote\* repositories. |
 | `description` | string or null | No |  |
-| `egress_proxy` | null or [EgressProxyRequest](#egressproxyrequest) | No |  |
+| `egress_proxy` | null or [EgressProxyRequest](#egressproxyrequest) | No | Remote repositories only: the outbound egress proxy the repository is born with, the body of `PUT /api/v1/repositories/{key}/egress-proxy` (`mode`, `proxy_url`, `no_proxy`), validated the same way. Stored before any scheduled job can pick the repository up, so its first upstream request already goes through the proxy. |
 | `format` | string | Yes |  |
-| `format_key` | string or null | No |  |
+| `format_key` | string or null | No | Custom format key for WASM plugin format handlers (e.g. "rpm-custom"). |
 | `generic_forwarded_query_params` | array of string or null | No | Generic Remote repositories only: the query parameter names forwarded to the upstream on a download, e.g. `["mode", "include"]` so `dl/?mode=json` reaches `https://go.dev/dl/?mode=json`. Each forwarded variant is cached on its own, so name only parameters with a small fixed set of values. |
 | `index_upstream_url` | string or null | No | Separate index host for Cargo registries that split index and download across two hosts (e.g. crates.io uses `https://index.crates.io` for the sparse index but `https://crates.io` for tarball downloads). Stored in `repository_config` under the key `index_upstream_url`. |
 | `is_public` | boolean or null | No |  |
 | `key` | string | Yes |  |
 | `mcp_namespace_allow` | array of string or null | No | MCP registries: namespace prefixes a server name must start with (`com.acme` admits `com.acme.sub`); `[]` admits any name. Stored under `mcp_namespace_allow`. |
-| `mcp_package_policy` | string or null | No | Stored in `repository_config` under `mcp_package_policy`. |
+| `mcp_package_policy` | string or null | No | MCP registries: `own-repos` (default) requires every package to name a repository of this instance. `open` also accepts packages that name another registry. Either way, the package itself must be found on this instance. |
 | `mcp_package_repos` | map of string to string or null | No | MCP registries: the backing repository key per `registryType` (`npm`, `pypi`, `nuget`, `cargo`, `oci`), e.g. `{"npm": "npm-local", "oci": "docker-remote"}`. Stored under `mcp_package_repos`. |
 | `member_repos` | array of [CreateVirtualMemberInput](#createvirtualmemberinput) or null | No | Member repositories to add when creating a virtual repository. Each entry specifies a repository key and optional priority. |
 | `name` | string | Yes |  |
@@ -1531,7 +1535,7 @@ The allowlist of a virtual conda repository, as stored and as accepted by `PUT /
 | `repodata_depth` | integer (int32) | No | Metadata root directory depth for local RPM repositories. Omit for 0. Maximum: 1023. |
 | `repodata_mode` | [RepodataMode](#repodatamode) | No | How a local RPM repository's repodata is produced: `precomputed` (the default) builds it in the background after each change and serves it from storage; `on_request` renders it on the request path and validates it against the repository on every request (read-your-writes). Rejected (422) for any other repository. |
 | `storage_backend` | string or null | No | Override the default storage backend for this repository. When omitted, the server's configured default is used. |
-| `trusted_gpg_key` | string or null | No | Must be a PUBLIC key block; a private-key block is rejected. Write-only: the response exposes only the boolean `has_trusted_gpg_key`, never the key material. |
+| `trusted_gpg_key` | string or null | No | ASCII-armored OpenPGP public key that must have signed the upstream `repomd.xml` of this RPM remote. A private key is rejected. The key is never returned, only `has_trusted_gpg_key`. |
 | `upstream_auth_type` | string or null | No | Upstream auth type: "basic" or "bearer". Only valid for remote repos. |
 | `upstream_mode` | [UpstreamMode](#upstreammode) | No | Remote repositories only: the upstream mode the repository is born with, `online` (the default) or `cache_only`. The same value `PUT /api/v1/repositories/{key}/upstream-mode` sets, stored before any scheduled job can pick the repository up, so a Remote created `cache_only` never contacts its upstream, not even for an MCP Remote's first sync. |
 | `upstream_password` | string or null | No | Password (basic) or token (bearer). Write-only, never returned in responses. |
@@ -1540,7 +1544,7 @@ The allowlist of a virtual conda repository, as stored and as accepted by `PUT /
 | `versioning_enabled` | boolean or null | No | Opt this repository into first-class artifact versioning: uploads to Generic/Mlmodel repos append immutable revisions instead of overwriting. Defaults to false (current behavior preserved). |
 | `virtual_member_fallback` | [VirtualMemberFallback](#virtualmemberfallback) | No | Virtual repositories only: whether an artifact download may fall back to a lower-priority member while a higher-priority one is unavailable, and whether a Maven `maven-metadata.xml` merge missing an unavailable member answers `503` instead of a partial merge; see `UpdateRepositoryRequest.virtual_member_fallback`. Refused (400) on any other repository type. |
 | `virtual_metadata_partial` | boolean or null | No | Virtual repositories only: serve a partial metadata merge instead of a 502 when a member answers with a metadata document that cannot be read; see `UpdateRepositoryRequest.virtual_metadata_partial`. Refused (400) on any other repository type. |
-| `visibility` | null or [RepositoryVisibility](#repositoryvisibility) | No |  |
+| `visibility` | null or [RepositoryVisibility](#repositoryvisibility) | No | Baseline read audience: `public`, `internal`, or `private`. |
 
 ### CreateVirtualMemberInput
 
@@ -1551,7 +1555,7 @@ The allowlist of a virtual conda repository, as stored and as accepted by `PUT /
 
 ### DebianConfigPatch
 
-Fields left absent are preserved; provided fields (including an explicit empty list) replace the stored value. Applied on top of the currently stored config, or on top of the default when none exists yet.
+Changes to the Debian settings of a repository. Fields you leave out keep their value. An empty list replaces the stored list.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -1606,12 +1610,12 @@ A Docker/OCI tag grouped by (image, tag).
 | `id` | string (uuid) | Yes | Representative manifest artifact ID. |
 | `image` | string | Yes | Image name (no registry host, no tag). Maps to the OCI v2 `<name>` path segment, which may include slashes (e.g. `library/postgres`). |
 | `is_index` | boolean | Yes | Whether this manifest is a multi-arch image index. |
-| `last_promotion` | null or [LastPromotion](#lastpromotion) | No |  |
-| `last_pushed_at` | string (date-time) | Yes |  |
+| `last_promotion` | null or [LastPromotion](#lastpromotion) | No | The most recent successful promotion of this tag's manifest artifact; same contract as `ArtifactResponse.last_promotion`. |
+| `last_pushed_at` | string (date-time) | Yes | Last push (or update) timestamp from the underlying `oci_tags` row. |
 | `layer_count` | integer (int32) | Yes | Number of layer blobs referenced by the manifest. For image indexes this is the sum of layer counts across child manifests. |
 | `manifest_digest` | string | Yes | Manifest content digest (e.g. `sha256:abcdef...`). |
 | `repository_key` | string | Yes | Repository key this tag belongs to. |
-| `scan_status` | string or null | No | Rolled-up scan status across all scanners configured for this artifact. |
+| `scan_status` | string or null | No | Rolled-up scan status across all scanners configured for this artifact. `null` when the artifact has never been scanned. |
 | `tag` | string | Yes | Tag string (e.g. `16-alpine`). Never a `sha256:...` digest; digest-only references are filtered out of the grouping. |
 | `total_size_bytes` | integer (int64) | Yes | Total size in bytes of the manifest plus all referenced layer blobs. For image indexes, this sums across child manifests. |
 
@@ -1634,7 +1638,7 @@ Read-back of a repository's egress-proxy settings. Carries no secret.
 | `mode` | string | Yes | `inherit`, `direct` or `explicit`. |
 | `no_proxy` | string or null | No | The configured bypass list, if any. |
 | `proxy_credentials_configured` | boolean | Yes | Whether the configured proxy URL carries credentials. The credentials themselves are never returned. |
-| `proxy_url` | string or null | No | The configured proxy with any credentials replaced by `***`. |
+| `proxy_url` | string or null | No | The configured proxy with any credentials replaced by `***`. `null` unless `mode` is `explicit`. |
 
 ### ErrorResponse
 
@@ -1660,7 +1664,7 @@ The most recent successful promotion of an artifact out of its repository. Lets 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `promoted_at` | string (date-time) | Yes | When the promotion was recorded. |
-| `status` | string | Yes | Always `promoted`; rejected and pending attempts are never reported here. |
+| `status` | string | Yes | The `promotion_history` status of the reported row. Always `promoted`; rejected and pending attempts are never reported here. |
 | `target_repo_key` | string or null | No | Key of the repository the artifact was promoted into. `null` when the caller cannot read that repository: the promotion is still reported, but the listing does not disclose the name of a repository its viewer could not open. |
 
 ### MavenComponentResponse
@@ -1676,7 +1680,7 @@ A Maven component grouped by GAV (groupId, artifactId, version).
 | `format` | string | Yes | Repository format (always `maven` or `gradle`). |
 | `group_id` | string | Yes | Maven groupId with dots (e.g. `org.junit.jupiter`). |
 | `id` | string (uuid) | Yes | Representative artifact ID (the first file in the group). |
-| `last_promotion` | null or [LastPromotion](#lastpromotion) | No |  |
+| `last_promotion` | null or [LastPromotion](#lastpromotion) | No | The most recent successful promotion of any file in this component; same contract as `ArtifactResponse.last_promotion`. `null` when no file of the component was ever promoted. |
 | `repository_key` | string | Yes | Repository key this component belongs to. |
 | `size_bytes` | integer (int64) | Yes | Total size in bytes across all files in this component. |
 | `version` | string | Yes | Maven version string (e.g. `5.11.0`). |
@@ -1847,17 +1851,17 @@ A repository delete job, in the shape of a migration job (`GET /api/v1/migration
 |---|---|---|---|
 | `allow_anonymous_access` | boolean | Yes | Whether anonymous (unauthenticated) downloads are allowed. This is always equal to `is_public` and provided as a convenience alias so the semantics are clear for remote (pull-through cache) repositories. |
 | `allow_public_with_upstream_credentials` | boolean | Yes | Whether an administrator accepted that state by sending `allow_public_with_upstream_credentials: true`. A repository that was already public with credentials before the guardrail existed reports `public_with_upstream_credentials: true` with this `false`. |
-| `apt_description` | string or null | No | Custom Description field for Debian/APT Release files. |
+| `apt_description` | string or null | No | Custom Description field for Debian/APT Release files. Omitted from the Release file when `null` or empty. |
 | `apt_label` | string or null | No | Custom Label field for Debian/APT Release files (default: "artifact-keeper"). |
 | `apt_origin` | string or null | No | Custom Origin field for Debian/APT Release files (default: "artifact-keeper"). |
-| `apt_release_version` | string or null | No | Custom Version field for Debian/APT Release files. |
+| `apt_release_version` | string or null | No | Custom Version field for Debian/APT Release files. Omitted from the Release file when `null` or empty. |
 | `composer_upstream_search` | boolean or null | No | Composer Remote repositories only: whether `search.json` is forwarded to the upstream; see `UpdateRepositoryRequest.composer_upstream_search`. Always present on a Composer Remote (`false` when never set), omitted on every other repository. |
 | `created_at` | string (date-time) | Yes |  |
 | `curation_default_action` | string | Yes | Stance applied when no curation rule matches: `allow` or `review`. |
 | `curation_enabled` | boolean | Yes | Whether curation rules are enforced for this repository. |
 | `curation_source_repo_id` | string (uuid) or null | No | Staging repositories: the Remote repository the curation sync ingests from, set with `curation_source_repository_key`. Omitted when none is linked. |
-| `custom_user_agent` | string or null | No | Custom User-Agent used for outbound HTTP requests to the upstream, read back from `repository_config`. |
-| `debian` | null or [DebianRepositoryConfig](#debianrepositoryconfig) | No |  |
+| `custom_user_agent` | string or null | No | Custom User-Agent used for outbound HTTP requests to the upstream, read back from `repository_config`. `null` when unset. |
+| `debian` | null or [DebianRepositoryConfig](#debianrepositoryconfig) | No | Debian remote proxy filter, read back from `repository_config`. Omitted for non-Debian-remote repositories or when no filter is set. |
 | `description` | string or null | No |  |
 | `format` | string | Yes |  |
 | `format_key` | string or null | No | Plugin format key for a WASM-plugin-backed repository. Such a repository is stored as `format = "generic"` plus this key, so it is the only way to tell it apart from a plain generic one. |
@@ -1881,8 +1885,8 @@ A repository delete job, in the shape of a migration job (`GET /api/v1/migration
 | `project_id` | string (uuid) or null | No | Project this repository is assigned to, if any. |
 | `promotion_only` | boolean | Yes | When true, direct user uploads are rejected; artifacts must be promoted. |
 | `public_with_upstream_credentials` | boolean | Yes | `true` when this repository is public AND carries upstream credentials (upstream-auth or userinfo in `upstream_url`), so anonymous callers make it spend those credentials upstream. A UI should flag it. |
-| `quarantine_duration_minutes` | integer (int64) or null | No |  |
-| `quarantine_enabled` | boolean or null | No |  |
+| `quarantine_duration_minutes` | integer (int64) or null | No | How long new artifacts are held, in minutes. `null` when not set. |
+| `quarantine_enabled` | boolean or null | No | Whether new artifacts of this repository are held in quarantine. `null` when the repository has no setting of its own and the global default applies. |
 | `quota_bytes` | integer (int64) or null | No |  |
 | `repo_type` | string | Yes |  |
 | `repodata_depth` | integer (int32) | Yes | Always present; 0 preserves the legacy repository-root metadata layout. Maximum: 1023. |
@@ -1896,7 +1900,7 @@ A repository delete job, in the shape of a migration job (`GET /api/v1/migration
 | `upstream_url` | string or null | No | The Remote repository's upstream URL with any embedded userinfo (`user:password@` or `token@`) removed. Credentials embedded in the URL at create time are still stored and still sent upstream as HTTP Basic auth, but are never returned; `upstream_url_has_credentials` says whether any are configured. |
 | `upstream_url_has_credentials` | boolean | Yes | Whether the stored `upstream_url` carries embedded userinfo credentials that were stripped from `upstream_url` above. Independent of `upstream_auth_configured`, which covers the dedicated (encrypted) upstream credential fields. |
 | `versioning_enabled` | boolean | Yes | When true, uploads to this Generic/Mlmodel repository append immutable revisions instead of overwriting the prior content. |
-| `virtual_member_fallback` | null or [VirtualMemberFallback](#virtualmemberfallback) | No |  |
+| `virtual_member_fallback` | null or [VirtualMemberFallback](#virtualmemberfallback) | No | Virtual repositories only: the member-fallback mode of the virtual's artifact downloads and Maven `maven-metadata.xml` merges; see `UpdateRepositoryRequest.virtual_member_fallback`. Always present on a virtual repository (`available` when never set), omitted on every other type. |
 | `virtual_metadata_partial` | boolean or null | No | Virtual repositories only: whether the virtual serves a partial metadata merge, instead of a 502, when a member answers with a document that cannot be read; see `UpdateRepositoryRequest.virtual_metadata_partial`. Always present on a virtual repository (`false` when never set), omitted on every other type. |
 | `visibility` | [RepositoryVisibility](#repositoryvisibility) | Yes | Baseline read audience: `public`, `internal`, or `private`. This is the authoritative field; read it rather than `is_public`, which cannot distinguish `internal` from `private`. |
 
@@ -1911,7 +1915,7 @@ Deduplicated storage-accounting response for a single repository.
 | `dedup_ratio` | number (double) or null | No | logical_bytes / physical_bytes (1.0 when nothing is stored). |
 | `dedup_scope` | string | Yes | `per_repo` (filesystem) or `instance` (cloud) - the backend semantics at compute time. |
 | `instance_unique_bytes` | integer (int64) or null | No | The instance-wide globally-distinct footprint (true disk usage). On cloud backends the sum of per-repo `physical_bytes` OVER-counts shared objects, so this is the authoritative instance total. |
-| `logical_bytes` | integer (int64) | Yes | Now includes OCI layer bytes, which were previously omitted from all storage accounting. |
+| `logical_bytes` | integer (int64) | Yes | Sum over every reference (per-row). Now includes OCI layer bytes, which were previously omitted from all storage accounting. |
 | `physical_bytes` | integer (int64) or null | No | Deduplicated physical footprint within the dedup scope. |
 | `proxy_cache_cap_bytes` | integer (int64) or null | No | Configured proxy-cache cap of a Remote repository, in bytes. |
 | `repository_key` | string | Yes |  |
@@ -2054,7 +2058,7 @@ Result of a storage GC run.
 | `bytes_freed` | integer (int64) | Yes |  |
 | `dry_run` | boolean | Yes |  |
 | `errors` | array of string | Yes |  |
-| `maven_flat_objects_gated` | integer (int64) | No | Report-only: these objects and their attribution rows were NOT deleted and are not counted in `storage_keys_deleted`. Always `0` on a dry run (a dry run deletes nothing anyway) and when the sweep is enabled. |
+| `maven_flat_objects_gated` | integer (int64) | No | Orphaned row-less Maven flat objects this pass identified but left in place because the sweep is not opted in (`MAVEN_FLAT_GC_ENABLED` unset). Report-only: these objects and their attribution rows were NOT deleted and are not counted in `storage_keys_deleted`. |
 | `storage_keys_deleted` | integer (int64) | Yes |  |
 
 ### StorageTreeNode
@@ -2106,14 +2110,14 @@ One folder node in the per-prefix storage rollup.
 | `curation_enabled` | boolean or null | No | Enable curation-rule enforcement on this repository's proxy paths. |
 | `curation_source_repository_key` | string or null | No | Link this staging repository to the Remote repository its curation sync ingests from, by key. Same rules as on create: a Remote of the same format or package family, readable by the caller, in a format that has a curation sync. |
 | `custom_user_agent` | string or null | No | Update the custom User-Agent for outbound HTTP requests to the upstream. Only valid for remote repositories. |
-| `debian` | null or [DebianConfigPatch](#debianconfigpatch) | No |  |
+| `debian` | null or [DebianConfigPatch](#debianconfigpatch) | No | Update the Debian remote proxy filter. Three-way semantics: omit the field to leave the stored config unchanged; send `null` to clear it (revert to full-proxy); send an object to merge a partial update onto the stored config. |
 | `description` | string or null | No | Update or clear the description. |
 | `generic_forwarded_query_params` | array of string or null | No | Generic Remote repositories only: the query parameter names forwarded to the upstream on a download, e.g. `["mode", "include"]` so `dl/?mode=json` reaches `https://go.dev/dl/?mode=json`. Each forwarded variant is cached on its own, so name only parameters with a small fixed set of values. |
 | `index_upstream_url` | string or null | No | Update the Cargo index upstream URL (stored in `repository_config`). When provided, upserts the `index_upstream_url` key for this repository. |
 | `is_public` | boolean or null | No |  |
 | `key` | string or null | No |  |
 | `mcp_namespace_allow` | array of string or null | No | MCP registries: namespace prefixes a server name must start with (`com.acme` admits `com.acme.sub`); `[]` admits any name. Stored under `mcp_namespace_allow`. |
-| `mcp_package_policy` | string or null | No | Stored in `repository_config` under `mcp_package_policy`. |
+| `mcp_package_policy` | string or null | No | MCP registries: `own-repos` (default) requires every package to name a repository of this instance. `open` also accepts packages that name another registry. Either way, the package itself must be found on this instance. |
 | `mcp_package_repos` | map of string to string or null | No | MCP registries: the backing repository key per `registryType` (`npm`, `pypi`, `nuget`, `cargo`, `oci`), e.g. `{"npm": "npm-local", "oci": "docker-remote"}`. Stored under `mcp_package_repos`. |
 | `name` | string or null | No |  |
 | `npm_allow_unscoped` | boolean or null | No | Update whether unscoped npm package names may resolve through this npm Remote repository. Stored under `npm_allow_unscoped`. |
@@ -2135,11 +2139,11 @@ One folder node in the per-prefix storage rollup.
 | `versioning_enabled` | boolean or null | No | When provided, enables/disables first-class artifact versioning for this Generic/Mlmodel repository. When omitted, unchanged. |
 | `virtual_member_fallback` | [VirtualMemberFallback](#virtualmemberfallback) | No | Virtual repositories only: what an artifact download does when a higher-priority Remote member is unavailable (an upstream 5xx, a transport failure or timeout, a missed download deadline, an open member breaker). `available` (the default) serves the next member in priority order; `strict` answers 503 with `Retry-After` instead, so a lower member's copy is never served in place of a higher member's. |
 | `virtual_metadata_partial` | boolean or null | No | Virtual repositories only: when a member answers with a metadata document that cannot be parsed (or, for conda, decoded or held under the member ceiling), serve the merge of the other members (marked with `X-AK-Partial-Members` and `Cache-Control: no-store`) instead of failing with 502. Defaults to `false` (strict). |
-| `visibility` | null or [RepositoryVisibility](#repositoryvisibility) | No |  |
+| `visibility` | null or [RepositoryVisibility](#repositoryvisibility) | No | Baseline read audience: `public`, `internal`, or `private`. |
 
 ### UpdateVirtualMembersRequest
 
-This body is the COMPLETE desired member list, not a partial patch. Any current member whose key is absent from `members` is removed; keys present are inserted or have their priority updated.
+The complete new member list. Members you leave out are removed, and an empty list removes them all. To change priorities, send every member.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -2151,7 +2155,7 @@ This body is the COMPLETE desired member list, not a partial patch. Any current 
 |---|---|---|---|
 | `allow_public_with_upstream_credentials` | boolean or null | No | Accept upstream credentials on a public repository; see `allow_public_with_upstream_credentials` on the repository update request. Without it, configuring credentials on a public repository is refused with 400 `PUBLIC_REMOTE_UPSTREAM_CREDENTIALS`. |
 | `auth_type` | string | Yes | Auth type: "basic", "bearer", "aws_ecr", "aws_codeartifact", or "none" to remove. |
-| `aws` | null or [AwsUpstreamAuthRequest](#awsupstreamauthrequest) | No |  |
+| `aws` | null or [AwsUpstreamAuthRequest](#awsupstreamauthrequest) | No | Provider settings for the dynamic AWS auth types. Required for `aws_ecr` and `aws_codeartifact`, ignored otherwise. |
 | `password` | string or null | No | Password (basic) or token (bearer). Write-only, never returned. |
 | `username` | string or null | No | Username for basic auth. |
 
