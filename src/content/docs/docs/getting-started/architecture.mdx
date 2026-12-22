@@ -137,16 +137,34 @@ As of v1.3.0, artifact data streams end-to-end through the storage backend — b
 
 ### Database
 
-PostgreSQL 16 with 33 migrations covering:
+The main groups of PostgreSQL tables:
 
 - **Core**: users, roles, repositories, artifacts, artifact_metadata, download_statistics
 - **Auth**: api_tokens, groups, permissions
 - **Plugins**: plugins, plugin_hooks, plugin_events, plugin_config, format_handlers
-- **Security**: scan_configs, scan_results, findings, security_scores, signing_keys
-- **Replication**: peers, peer_connections, transfer_sessions, network_profiles, sync_tasks
+- **Security**: scan_configs, scan_results, scan_findings, repo_security_scores, signing_keys
+- **Replication**: peer_instances, peer_repo_subscriptions, peer_connections, transfer_sessions, sync_tasks
 - **Operations**: audit_log, webhooks, system_settings, backups, migration_jobs
 
-All queries are compile-time checked via SQLx.
+#### Metadata at Scale
+
+All metadata lives in one PostgreSQL database. If you plan for a very large number of artifacts, these are the facts to size against:
+
+- **No partitioning.** No table is partitioned, including `artifacts`, `download_statistics` and `audit_log`.
+- **One connection target.** The backend sends reads and writes to the single `DATABASE_URL`. It has no setting for read replicas. You can run several backend replicas against the same database.
+- **One row per hosted file.** `artifacts` holds one row per file, unique on repository and path. A package with several files, such as a Maven JAR with its POM, uses several rows.
+- **Search indexes on `artifacts`.** Besides B-tree indexes for lookups by repository, name, path, checksum and storage key, the table has several trigram and full-text GIN indexes. They speed up search and add to disk use and write cost.
+- **Proxied files are kept separately.** A file cached by a remote repository gets a row in `proxy_cache_artifacts`, created when the file is first cached, not for everything the upstream offers. Docker and OCI manifests are the exception: pulling one through a remote repository creates rows in `artifacts`.
+- **Download history grows with traffic.** Each counted download adds a row to `download_statistics`, or to `proxy_download_statistics` for proxied files.
+
+Download history and the audit log grow without limit unless you set a retention period. Both periods are off by default:
+
+| Data | Setting |
+|------|---------|
+| Download history | `DOWNLOAD_STATS_RETENTION_DAYS` environment variable (1.12.0 and later). Download counts and `no_downloads_days` lifecycle policies only see the rows that remain |
+| Audit log | `audit_retention_days` system setting, through `POST /api/v1/admin/settings` |
+
+The project does not publish a tested maximum number of artifacts. Load-test with your own data before you commit to a size.
 
 ## Security Pipeline
 
@@ -274,7 +292,7 @@ artifact-keeper/
 │   │   ├── services/   # Business logic (35+ services)
 │   │   ├── models/     # Data models (18 types)
 │   │   └── storage/    # FS and S3 backends
-│   └── migrations/     # 33 PostgreSQL migrations
+│   └── migrations/     # PostgreSQL migrations
 ├── frontend/           # React 19 + TypeScript frontend
 │   ├── src/
 │   │   ├── pages/      # 29 page components
