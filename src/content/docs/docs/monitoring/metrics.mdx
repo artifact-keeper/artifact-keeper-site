@@ -7,19 +7,17 @@ Artifact Keeper exposes Prometheus-compatible metrics at `/api/v1/admin/metrics`
 
 ## Accessing Metrics
 
-Scrape the metrics endpoint directly:
-
-```bash
-curl http://localhost:8080/api/v1/admin/metrics
-```
-
-:::caution
-The metrics endpoint requires admin authentication in production. Include your API key or bearer token:
+The endpoint always requires an administrator's token:
 
 ```bash
 curl -H "Authorization: Bearer $ADMIN_TOKEN" \
   https://registry.example.com/api/v1/admin/metrics
 ```
+
+If your scraper cannot send a token, set `METRICS_PORT` (for example `9091`) to serve the same metrics on a second port at `/metrics`.
+
+:::caution
+The `METRICS_PORT` listener has no authentication and listens on all interfaces by default. Set `METRICS_BIND_IP` to limit it to one address, and keep the port off untrusted networks.
 :::
 
 The response is in standard Prometheus exposition format, ready for ingestion by any Prometheus-compatible scraper.
@@ -36,7 +34,7 @@ These metrics track all inbound HTTP traffic to the backend API.
 | `ak_http_requests_in_flight` | Gauge | `method`, `path` | Number of currently active requests |
 
 :::tip
-Paths are normalized to prevent high-cardinality label explosion. UUIDs are replaced with `:id` and numeric identifiers are replaced with `:id`. For example, `/api/v1/repositories/550e8400-e29b-41d4-a716-446655440000/artifacts` becomes `/api/v1/repositories/:id/artifacts`.
+The `path` label is the route pattern, not the requested URL, which keeps the number of series low. For example, a request for `/api/v1/repositories/my-repo/artifacts` is counted under `/api/v1/repositories/:key/artifacts`. Docker/OCI requests use templates such as `/v2/{name}/manifests/{reference}`.
 
 Since v1.3.0, any request that does not match a known route also collapses to a single placeholder `path` label of `unmatched` (#2217). Without this, a scanner probing thousands of nonexistent URLs would mint a new time series per path and blow up label cardinality; instead every unrouted request shares one series.
 :::
@@ -52,7 +50,7 @@ rate(ak_http_requests_total[5m])
 95th percentile latency by path:
 
 ```text
-histogram_quantile(0.95, rate(ak_http_request_duration_seconds_bucket[5m]))
+histogram_quantile(0.95, sum by (le, path) (rate(ak_http_request_duration_seconds_bucket[5m])))
 ```
 
 ## Artifact Metrics
@@ -62,8 +60,10 @@ Track upload and download activity across repositories and package formats.
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
 | `ak_artifact_uploads_total` | Counter | `repository`, `format` | Total artifact uploads |
-| `ak_artifact_upload_size_bytes` | Histogram | `format` | Upload size distribution |
+| `ak_artifact_upload_size_bytes` | Summary | `format` | Upload size distribution |
 | `ak_artifact_downloads_total` | Counter | `repository`, `format` | Total artifact downloads |
+
+A summary has `_sum`, `_count` and precomputed quantiles, but no `_bucket` series, so `histogram_quantile` does not work on it.
 
 ### Example Queries
 
@@ -86,7 +86,7 @@ These gauges are updated every 5 minutes from the database and provide a high-le
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
 | `ak_storage_used_bytes` | Gauge | - | Total storage consumed by artifacts |
-| `ak_artifacts_total` | Gauge | - | Total number of stored artifacts |
+| `ak_artifacts_total` | Gauge | - | Total number of hosted artifacts. Files cached by remote repositories are not included |
 | `ak_repositories_total` | Gauge | - | Total number of repositories |
 | `ak_users_total` | Gauge | - | Total number of registered users |
 
@@ -94,7 +94,7 @@ These metrics are useful for capacity planning dashboards and tracking growth tr
 
 ## Database Connection Pool
 
-The database connection pool metrics are critical for detecting connection exhaustion and ensuring query throughput.
+These gauges show how much of the database connection pool is in use. Like the infrastructure gauges, they are updated only every 5 minutes, so short spikes do not show up. To catch exhaustion as it happens, watch `ak_db_pool_connection_failures_total`, which counts failed attempts to get a connection.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
@@ -104,7 +104,7 @@ The database connection pool metrics are critical for detecting connection exhau
 | `ak_db_pool_connections_size` | Gauge | - | Total connections in pool (active + idle) |
 
 :::caution
-When `ak_db_pool_connections_active` approaches `ak_db_pool_connections_max`, new database queries will start queuing. Sustained saturation leads to request timeouts and degraded performance. Monitor the ratio closely and scale your pool size or database resources before reaching capacity.
+When `ak_db_pool_connections_active` approaches `ak_db_pool_connections_max`, new database queries will start queuing. Sustained saturation leads to request timeouts and degraded performance. Watch the ratio and scale your pool size or database resources before reaching capacity.
 :::
 
 ### Example Queries
@@ -122,11 +122,12 @@ Track background operations including backups, security scanning, webhooks, and 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
 | `ak_backup_operations_total` | Counter | `type`, `status` | Backup operations by type and outcome (success/failure) |
-| `ak_backup_duration_seconds` | Histogram | `type` | Backup duration distribution |
-| `ak_security_scans_total` | Counter | `scanner`, `status` | Security scan operations by scanner and outcome |
-| `ak_security_scan_duration_seconds` | Histogram | `scanner` | Scan duration distribution |
+| `ak_backup_duration_seconds` | Summary | `type` | Backup duration distribution |
+| `ak_scan_jobs_total` | Counter | `kind`, `outcome` | Finished scan queue jobs. Since 1.12, only with `SCAN_QUEUE_ENABLED=true` |
+| `ak_scan_job_duration_seconds` | Histogram | `kind` | Scan queue job duration. Since 1.12, only with `SCAN_QUEUE_ENABLED=true` |
+| `ak_scan_queue_depth` | Gauge | `kind`, `state` | Jobs in the scan queue. Since 1.12, only with `SCAN_QUEUE_ENABLED=true` |
 | `ak_webhook_deliveries_total` | Counter | `event`, `status` | Webhook delivery attempts by event type and outcome |
-| `ak_cleanup_items_removed_total` | Counter | `type` | Items removed by lifecycle cleanup policies |
+| `ak_cleanup_items_removed_total` | Counter | `type` | Items removed by background cleanup: `lifecycle` policies, `storage_gc`, `blob_gc`, `builds` and `stuck_scans` |
 
 ### Example Queries
 
@@ -136,15 +137,27 @@ Backup failure rate:
 rate(ak_backup_operations_total{status="failure"}[1h])
 ```
 
-Average scan duration by scanner:
+Average scan job duration:
 
 ```text
-rate(ak_security_scan_duration_seconds_sum[5m]) / rate(ak_security_scan_duration_seconds_count[5m])
+rate(ak_scan_job_duration_seconds_sum[5m]) / rate(ak_scan_job_duration_seconds_count[5m])
 ```
 
 ## Kubernetes ServiceMonitor
 
-If you run Prometheus Operator in your Kubernetes cluster, create a `ServiceMonitor` to automatically discover and scrape the metrics endpoint:
+If you installed with the Helm chart and run Prometheus Operator, let the chart create the `ServiceMonitor`. Turn on the metrics listener as well, because the chart's `ServiceMonitor` sends no token and the admin endpoint would refuse it:
+
+```yaml
+backend:
+  metricsListener:
+    enabled: true
+serviceMonitor:
+  enabled: true
+```
+
+The chart's network policy admits scrapes from the `monitoring` namespace. If your Prometheus runs elsewhere, set `networkPolicy.monitoringNamespace`.
+
+To scrape the admin endpoint instead, create your own `ServiceMonitor` with an administrator's token from a Kubernetes Secret:
 
 ```yaml
 apiVersion: monitoring.coreos.com/v1
@@ -155,26 +168,16 @@ metadata:
 spec:
   selector:
     matchLabels:
-      app: backend
+      app.kubernetes.io/name: artifact-keeper
+      app.kubernetes.io/component: backend
   endpoints:
     - port: http
       path: /api/v1/admin/metrics
       interval: 30s
+      bearerTokenSecret:
+        name: artifact-keeper-metrics
+        key: token
 ```
-
-:::tip
-If admin authentication is required, configure the `ServiceMonitor` with a bearer token from a Kubernetes Secret:
-
-```yaml
-endpoints:
-  - port: http
-    path: /api/v1/admin/metrics
-    interval: 30s
-    bearerTokenSecret:
-      name: artifact-keeper-secrets
-      key: metrics-token
-```
-:::
 
 ## Grafana Dashboard
 
@@ -185,7 +188,7 @@ Build a Grafana dashboard with the following recommended panels for a complete o
 - **Upload and download rates by format** -- Break down `ak_artifact_uploads_total` and `ak_artifact_downloads_total` by the `format` label to see which package ecosystems are most active.
 - **Database pool utilization** -- Plot the ratio `ak_db_pool_connections_active / ak_db_pool_connections_max` as a gauge to visualize headroom.
 - **Storage growth over time** -- Track `ak_storage_used_bytes` to forecast when you will need to expand capacity.
-- **Backup and scan status** -- Show `ak_backup_operations_total` and `ak_security_scans_total` split by `status` to catch failures quickly.
+- **Backup and scan status** -- Show `ak_backup_operations_total` split by `status`, and `ak_scan_jobs_total` split by `outcome` if you use the scan queue.
 
 ## Alerting Examples
 
@@ -197,8 +200,8 @@ groups:
     rules:
       - alert: HighErrorRate
         expr: >
-          rate(ak_http_responses_total{status=~"5.."}[5m])
-          / rate(ak_http_responses_total[5m]) > 0.05
+          sum(rate(ak_http_responses_total{status=~"5.."}[5m]))
+          / sum(rate(ak_http_responses_total[5m])) > 0.05
         for: 5m
         labels:
           severity: critical
@@ -208,7 +211,7 @@ groups:
 
       - alert: DBPoolExhaustion
         expr: ak_db_pool_connections_active / ak_db_pool_connections_max > 0.9
-        for: 2m
+        for: 10m
         labels:
           severity: warning
         annotations:

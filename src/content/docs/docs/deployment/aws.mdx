@@ -1,13 +1,17 @@
 ---
 title: "AWS Deployment"
-description: "Deploy Artifact Keeper on AWS using a pre-built AMI or Packer + Terraform"
+description: "Run Artifact Keeper on AWS with Docker Compose on EC2, Helm on EKS, or an AMI you build with Packer"
 ---
 
-:::caution[Upgrading from 1.1.x?]
-This page describes 1.2.x and later. The search backend changed from Meilisearch to OpenSearch. See the [migration guide](/docs/deployment/migration-meili-to-opensearch/) for env var changes, port changes, and rollout steps.
-:::
+There is no published Artifact Keeper AMI. You can run it on AWS in three ways:
 
-Deploy Artifact Keeper on a single EC2 instance using Docker Compose. The AMI comes with Docker pre-installed, all images pre-pulled, and a first-boot service that generates secrets and starts everything automatically.
+- **Docker Compose on EC2**: start an Ubuntu instance and follow the [Docker deployment guide](/docs/deployment/docker/). This is the simplest option and uses the current compose file.
+- **Helm on EKS**: use the [Helm chart](/docs/deployment/helm/). The [artifact-keeper-iac](https://github.com/artifact-keeper/artifact-keeper-iac) repository has example Terraform for the VPC, EKS, RDS and S3 under `terraform/`.
+- **Your own AMI**: build a single-instance image with the Packer template in the same repository. The rest of this page covers this option.
+
+:::caution
+By default, terminating an instance built from this template deletes all its data. Everything is stored in `/data` on the root volume, which is deleted with the instance. Set up [backups](#backup) before you store anything you need to keep.
+:::
 
 ## Architecture
 
@@ -30,7 +34,7 @@ graph TD
 
             subgraph APP["Application Layer"]
                 direction LR
-                FE["⚛️ Frontend\nReact 19\n:3000"]
+                FE["⚛️ Web UI\nNext.js\n:3000"]
                 BE["⚙️ Backend\nRust · Axum\n:8080"]
             end
 
@@ -41,13 +45,12 @@ graph TD
                 TV["🛡️ Trivy\n:8090"]
             end
 
-            FE ~~~ BE
             BE --> PG
             BE --> MS
             BE --> TV
         end
 
-        subgraph EBS["💾 EBS gp3 Volume · /data/"]
+        subgraph EBS["💾 Root EBS Volume · /data/"]
             direction LR
             PG_DATA["postgres/"]
             MS_DATA["opensearch/"]
@@ -58,7 +61,8 @@ graph TD
 
     Internet --> UFW --> NGINX
     NGINX -->|"/ → :3000"| FE
-    NGINX -->|"/api · /health → :8080"| BE
+    NGINX -->|"/health → :8080"| BE
+    FE -->|"API and packages"| BE
     PG -.-> PG_DATA
     MS -.-> MS_DATA
     BE -.-> STORAGE
@@ -79,7 +83,7 @@ graph TD
     class PG_DATA,MS_DATA,STORAGE,TV_CACHE ebs
 ```
 
-**Nginx** runs on the host for SSL termination (with optional Let's Encrypt). All application services run as Docker containers managed by Docker Compose. Data is persisted to `/data/` on a dedicated encrypted EBS gp3 volume.
+**Nginx** runs on the host for SSL termination (with optional Let's Encrypt). All application services run as Docker containers managed by Docker Compose. Data is stored in `/data/` on the instance's root volume. The template does not turn on EBS encryption; use your account's default EBS encryption setting if you need it.
 
 ## Prerequisites
 
@@ -87,143 +91,7 @@ graph TD
 - An EC2 key pair for SSH access
 - AWS CLI configured (`aws configure`)
 
-## Option 1: Pre-Built AMI (Quickest)
-
-Launch the official Artifact Keeper AMI directly from the AWS console or CLI.
-
-### Find the AMI
-
-Check the [latest release](https://github.com/artifact-keeper/artifact-keeper/releases) for the AMI ID, or search in the EC2 console:
-
-```bash
-aws ec2 describe-images \
-  --owners self \
-  --filters "Name=name,Values=artifact-keeper-*" \
-  --query 'Images | sort_by(@, &CreationDate) | [-1].[ImageId,Name]' \
-  --output table
-```
-
-### Launch an Instance
-
-```bash
-aws ec2 run-instances \
-  --image-id ami-0123456789abcdef0 \
-  --instance-type t3.medium \
-  --key-name my-key-pair \
-  --security-group-ids sg-abc123 \
-  --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":30,"VolumeType":"gp3"}}]' \
-  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=artifact-keeper}]' \
-  --query 'Instances[0].InstanceId' \
-  --output text
-```
-
-### Retrieve Credentials
-
-On first boot, the instance generates random credentials for all services. SSH in to retrieve them:
-
-```bash
-ssh -i ~/.ssh/my-key-pair.pem ubuntu@<PUBLIC_IP>
-sudo cat /opt/artifact-keeper/.credentials
-```
-
-Output:
-
-```text
-=====================================
-  Artifact Keeper Credentials
-=====================================
-
-Access URL: http://<PUBLIC_IP>
-
-Database Password:    <generated>
-OpenSearch Password:  <generated>
-JWT Secret:           <generated>
-
-Docker Compose Dir: /opt/artifact-keeper
-
-Manage services:
-  cd /opt/artifact-keeper
-  docker compose ps
-  docker compose logs -f backend
-  docker compose restart
-
-=====================================
-```
-
-Open `http://<PUBLIC_IP>` in your browser to access the UI.
-
----
-
-## Option 2: Terraform (Recommended for Production)
-
-The Terraform module provisions the full infrastructure: VPC, security groups, IAM roles, EC2 instance, and a dedicated EBS data volume.
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/artifact-keeper/artifact-keeper.git
-cd artifact-keeper/deploy/aws/terraform
-```
-
-### 2. Configure Variables
-
-```bash
-cp terraform.tfvars.example terraform.tfvars
-```
-
-Edit `terraform.tfvars`:
-
-```hcl
-ami_id        = "ami-0123456789abcdef0"  # From latest release
-aws_region    = "us-east-1"
-instance_type = "t3.medium"
-key_name      = "my-key-pair"
-
-# Restrict SSH to your IP
-allowed_ssh_cidrs = ["203.0.113.0/32"]
-
-# Optional: auto-SSL with Let's Encrypt
-# domain      = "artifacts.example.com"
-# admin_email = "admin@example.com"
-
-# Artifact storage volume (GB)
-data_volume_size = 100
-```
-
-### 3. Deploy
-
-```bash
-terraform init
-terraform plan
-terraform apply
-```
-
-### 4. Access Your Instance
-
-Terraform outputs everything you need:
-
-```bash
-terraform output url
-# http://54.123.45.67
-
-terraform output ssh_command
-# ssh -i ~/.ssh/my-key-pair.pem ubuntu@54.123.45.67
-
-terraform output credentials_command
-# ssh -i ~/.ssh/my-key-pair.pem ubuntu@54.123.45.67 'sudo cat /opt/artifact-keeper/.credentials'
-```
-
-### 5. Tear Down
-
-```bash
-terraform destroy
-```
-
----
-
-## Option 3: Build Your Own AMI with Packer
-
-Use the Packer template to build a custom AMI with your own modifications.
+## Build an AMI with Packer
 
 ### 1. Install Packer
 
@@ -241,20 +109,33 @@ sudo apt-get update && sudo apt-get install packer
 ### 2. Configure the Build
 
 ```bash
-cd deploy/aws/packer
+git clone https://github.com/artifact-keeper/artifact-keeper-iac.git
+cd artifact-keeper-iac/packer
 cp variables.auto.pkrvars.hcl.example variables.auto.pkrvars.hcl
 ```
 
 Edit `variables.auto.pkrvars.hcl`:
 
 ```hcl
-artifact_keeper_version = "0.2.0"
+artifact_keeper_version = "1.13.3"
 aws_region              = "us-east-1"
 instance_type           = "t3.medium"
 
 # Copy to additional regions
 # ami_regions = ["us-west-2", "eu-west-1"]
 ```
+
+`artifact_keeper_version` sets the backend only. Before you build, edit `../aws-scripts/02-artifact-keeper.sh`:
+
+1. Change the web UI default from `1.5.8` to `1.12.2`. Backend 1.12 and later need web UI 1.12.0 or later.
+2. The script creates the data directories as root, but the backend and OpenSearch containers run as other users. Add these lines after the `mkdir -p /data/{postgres,opensearch,storage}` line so they can write:
+
+```bash
+chown 1001:0 /data/storage
+chown 1000:1000 /data/opensearch
+```
+
+OpenSearch alone is given a 1 GB Java heap, so prefer an instance with 8 GB of RAM (`t3.large`) over the template's `t3.medium`.
 
 ### 3. Build
 
@@ -272,11 +153,49 @@ Packer will:
 5. Snapshot the instance as a new AMI
 6. Terminate the temporary instance
 
-The AMI ID is printed at the end of the build. Use it with the Terraform module or launch directly.
+The AMI ID is printed at the end of the build.
+
+### 4. Launch an Instance
+
+Use a security group that allows ports 80 and 443, and port 22 from your own address only. The root volume holds all artifacts, so size it for them.
+
+```bash
+aws ec2 run-instances \
+  --image-id ami-0123456789abcdef0 \
+  --instance-type t3.large \
+  --key-name my-key-pair \
+  --security-group-ids sg-abc123 \
+  --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":100,"VolumeType":"gp3","DeleteOnTermination":false}}]' \
+  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=artifact-keeper}]' \
+  --query 'Instances[0].InstanceId' \
+  --output text
+```
+
+`"DeleteOnTermination":false` keeps the volume if the instance is terminated.
+
+To set up a domain and a Let's Encrypt certificate on first boot, point DNS at the instance's address first and pass both values as user data, for example with `--user-data file://user-data.txt`:
+
+```text
+DOMAIN=artifacts.example.com
+ADMIN_EMAIL=admin@example.com
+```
+
+### 5. Log In
+
+The first boot generates the admin password. Read it over SSH:
+
+```bash
+ssh -i ~/.ssh/my-key-pair.pem ubuntu@<PUBLIC_IP>
+sudo cat /data/storage/admin.password
+```
+
+Open `http://<PUBLIC_IP>`, sign in as `admin` with that password, and change it.
+
+The database password and JWT secret are in `/opt/artifact-keeper/.credentials`. That file does not contain the admin password.
 
 ### Customizing the Build
 
-The provisioning scripts are in `deploy/aws/scripts/`:
+The provisioning scripts are in `aws-scripts/`:
 
 | Script | Purpose |
 |--------|---------|
@@ -288,7 +207,7 @@ Supporting files:
 
 | File | Purpose |
 |------|---------|
-| `docker-compose.yml` | Production compose with GHCR images |
+| `docker-compose.yml` | Compose file with GHCR images |
 | `nginx-host.conf` | Host Nginx config for SSL termination |
 | `first-boot.sh` | Generate secrets, configure Nginx, optional SSL |
 
@@ -321,12 +240,7 @@ Certbot automatically renews certificates via a systemd timer.
 
 Once running, configure your package managers to point at the instance. See the [Package Formats Overview](/docs/package-formats/) for client configuration guides.
 
-Example — configure npm:
-
-```bash
-npm config set registry http://<YOUR_IP_OR_DOMAIN>/npm/my-npm-repo/
-npm login --registry http://<YOUR_IP_OR_DOMAIN>/npm/my-npm-repo/
-```
+Set up SSL first: without it, passwords and tokens cross the network unencrypted.
 
 ### Check Service Status
 
@@ -335,13 +249,13 @@ ssh -i ~/.ssh/my-key-pair.pem ubuntu@<PUBLIC_IP>
 
 # Container status
 cd /opt/artifact-keeper
-docker compose ps
+sudo docker compose ps
 
 # Artifact Keeper logs
-docker compose logs -f backend
+sudo docker compose logs -f backend
 
 # All logs
-docker compose logs -f
+sudo docker compose logs -f
 
 # Health check
 curl http://localhost/health
@@ -349,37 +263,36 @@ curl http://localhost/health
 
 ### Backup
 
-Artifacts are stored on the EBS data volume at `/data/storage`. Create EBS snapshots for point-in-time backups:
+The database and the artifacts are both on the root volume. Stop the stack before you snapshot it, so that they match:
 
 ```bash
-# Find the volume ID
-INSTANCE_ID=$(aws ec2 describe-instances \
-  --filters "Name=tag:Name,Values=artifact-keeper" \
-  --query 'Reservations[0].Instances[0].InstanceId' --output text)
+# On the instance
+sudo systemctl stop artifact-keeper
+```
 
-VOLUME_ID=$(aws ec2 describe-volumes \
-  --filters "Name=attachment.instance-id,Values=${INSTANCE_ID}" \
-            "Name=tag:Name,Values=*data*" \
-  --query 'Volumes[0].VolumeId' --output text)
+```bash
+# From your machine
+INSTANCE_ID=i-0123456789abcdef0
 
-# Create snapshot
+VOLUME_ID=$(aws ec2 describe-instances \
+  --instance-ids "$INSTANCE_ID" \
+  --query 'Reservations[0].Instances[0].BlockDeviceMappings[?DeviceName==`/dev/sda1`].Ebs.VolumeId' \
+  --output text)
+
 aws ec2 create-snapshot \
   --volume-id "$VOLUME_ID" \
   --description "artifact-keeper-backup-$(date +%Y%m%d)" \
   --tag-specifications "ResourceType=snapshot,Tags=[{Key=Name,Value=artifact-keeper-backup}]"
 ```
 
----
+Start the stack again once the command returns:
 
-## Instance Sizing
+```bash
+# On the instance
+sudo systemctl start artifact-keeper
+```
 
-| Workload | Instance Type | vCPU | RAM | Artifacts |
-|----------|--------------|------|-----|-----------|
-| Small team (< 20 devs) | `t3.medium` | 2 | 4 GB | Up to 100 GB |
-| Medium team (20–100 devs) | `t3.large` | 2 | 8 GB | Up to 500 GB |
-| Large team (100+ devs) | `m6i.xlarge` | 4 | 16 GB | 1 TB+ |
-
-All instances use gp3 EBS volumes. Increase the `data_volume_size` Terraform variable for more artifact storage.
+The snapshot includes the credentials and the admin password file, so restrict who can use it.
 
 ---
 
@@ -395,22 +308,24 @@ sudo journalctl -u artifact-keeper-first-boot
 sudo /opt/artifact-keeper/first-boot.sh
 ```
 
+The script does nothing once `/opt/artifact-keeper/.first-boot-complete` exists. Do not delete that file on an instance that has data: the script would generate a new database password and the backend could no longer connect.
+
 ### Artifact Keeper won't start
 
 ```bash
 cd /opt/artifact-keeper
 
 # Check container status
-docker compose ps
+sudo docker compose ps
 
 # Check backend logs
-docker compose logs backend
+sudo docker compose logs backend
 
 # Check if database is healthy
-docker compose logs postgres
+sudo docker compose logs postgres
 
 # Restart everything
-docker compose down && docker compose up -d
+sudo docker compose down && sudo docker compose up -d
 ```
 
 ### Can't connect to the instance
