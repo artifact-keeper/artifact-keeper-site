@@ -32,9 +32,8 @@ graph LR
     Backend --> Search
     Backend --> Trivy
     Backend --> Grype
-    Backend <-->|Borg Replication| Peer1
-    Backend <-->|Borg Replication| Peer2
-    Peer1 <-->|P2P Mesh| Peer2
+    Backend -->|Replication| Peer1
+    Backend -->|Replication| Peer2
 ```
 
 **Five core services** make up a full deployment:
@@ -204,30 +203,24 @@ flowchart LR
 - **API tokens** — Scoped, expiring tokens for CI/CD and automation
 - **Rate limiting** — Per-IP and per-user with configurable windows
 
-## Borg Replication
+## Peer Replication
 
 ```mermaid
-graph TD
-    P1["Peer<br/>US-West"]
-    P2["Peer<br/>EU-Central"]
-    P3["Peer<br/>AP-Southeast"]
-    P4["Peer<br/>US-East"]
+graph LR
+    P1["Peer A<br/>US-East"]
+    P2["Peer B<br/>EU-Central"]
+    P3["Peer C<br/>AP-Southeast"]
 
-    P1 <-->|"Chunked Transfer"| P2
-    P1 <-->|"Chunked Transfer"| P4
-    P2 <-->|"Chunked Transfer"| P3
-    P3 <-->|"Chunked Transfer"| P4
-    P1 <-->|"P2P Mesh"| P3
-    P2 <-->|"P2P Mesh"| P4
+    P1 -->|"push"| P2
+    P1 -->|"push"| P3
 ```
 
-The replication system distributes artifacts across a recursive peer mesh:
+- **Full instances**: Every peer is a complete Artifact Keeper with its own backend, database and storage.
+- **Push based**: The instance that receives an upload sends it to each peer subscribed to that repository. Replicated artifacts are not forwarded again.
+- **Chunked transfers**: Large artifacts are split into chunks.
+- **Per-peer limits**: Each peer can have a daily sync window and a limit on concurrent transfers.
 
-- **Recursive peers** — Every peer is a full Artifact Keeper instance (backend, DB, storage) that can originate replication to other peers.
-- **P2P mesh** — Peers transfer chunks between each other, with no single hub bottleneck.
-- **Chunked transfers** — Large artifacts are split into chunks for reliable delivery.
-- **Network-aware scheduling** — Bandwidth and latency profiles determine transfer priority.
-- **Replication priorities** — Immediate, Scheduled, OnDemand, or LocalOnly per repository.
+See [Peer Replication](/docs/advanced/edge-nodes/) for the setup.
 
 ## WASM Plugin System
 

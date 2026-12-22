@@ -1,452 +1,267 @@
 ---
 title: "Peer Replication"
-description: "Recursive peer-to-peer replication for global artifact distribution"
+description: "Push artifacts from one Artifact Keeper instance to others"
 ---
 
-Peer replication enables distributed artifact storage across multiple Artifact Keeper instances. Every peer is a full instance — same backend, database, and storage — that can originate replication to other peers. There is no distinction between "primary" and "edge"; any peer can push to or pull from any other peer.
+Peer replication copies artifacts from one Artifact Keeper instance to another. Every peer is a full instance with its own backend, database and storage. You register peers and choose what to replicate through the REST API. No environment variable turns replication on.
 
-## Architecture Overview
+## How It Works
 
 ```mermaid
-graph TD
-    DEV["👩‍💻 Developer\nSydney"]
-    CI["🔄 CI/CD\nGitHub Actions"]
-    PM["📦 Package Manager\nnpm · pip · docker"]
-
-    subgraph P1["🏛️ Peer · us-east-1"]
-        direction TB
-        P1_BE["⚙️ Backend"]
-        P1_DB[("🐘 PostgreSQL")]
-        P1_ST["💾 Storage"]
-        P1_MS["🔍 OpenSearch"]
-        P1_BE --> P1_DB
-        P1_BE --> P1_ST
-        P1_BE --> P1_MS
-    end
-
-    subgraph PEERS["🌐 Peer Instances"]
-        direction LR
-
-        subgraph USW["us-west-2"]
-            P2_BE["⚙️ Peer\nFull Instance"]
-        end
-
-        subgraph EU["eu-west-1"]
-            P3_BE["⚙️ Peer\nFull Instance"]
-        end
-
-        subgraph AP["ap-southeast-1"]
-            P4_BE["⚙️ Peer\nFull Instance"]
-        end
-    end
-
-    CI -->|"push"| P1_BE
-    P1_BE <-->|"Chunked\nReplication"| P2_BE
-    P1_BE <-->|"Chunked\nReplication"| P3_BE
-    P1_BE <-->|"Chunked\nReplication"| P4_BE
-
-    P2_BE <-->|"P2P Mesh"| P3_BE
-    P3_BE <-->|"P2P Mesh"| P4_BE
-    P2_BE <-->|"P2P Mesh"| P4_BE
-
-    DEV -->|"pull"| P4_BE
-    PM -->|"install"| P2_BE
-
-    classDef peer fill:#2ea44f,color:#fff,stroke:#2ea44f,font-weight:bold
-    classDef client fill:#6f42c1,color:#fff,stroke:#6f42c1
-    classDef datastore fill:#d97706,color:#fff,stroke:#d97706
-
-    class P1_BE,P2_BE,P3_BE,P4_BE peer
-    class P1_DB,P1_ST,P1_MS datastore
-    class DEV,CI,PM client
+graph LR
+    CI["CI/CD"] -->|"upload"| A["Peer A<br/>us-east-1"]
+    A -->|"push"| B["Peer B<br/>us-west-2"]
+    A -->|"push"| C["Peer C<br/>eu-west-1"]
+    DEV["Developer"] -->|"download"| B
 ```
 
-### Key Concepts
+1. You register peer B on peer A, and subscribe B to one or more of A's repositories.
+2. When an artifact is uploaded to a subscribed repository on A, A queues a sync task for B.
+3. A background worker on A sends the artifact to the repository with the **same key** on B.
+4. Deleting the artifact on A queues a delete for B.
 
-- **Peer Instance**: A full Artifact Keeper deployment (backend, database, storage) that participates in the replication mesh
-- **Recursive Replication**: Any peer can originate replication to any other peer — no fixed hub
-- **Chunked Replication**: Artifacts are split into chunks for reliable, resumable delivery between peers
-- **P2P Mesh**: Peers transfer chunks between each other, distributing load across the network
-- **Network-Aware Routing**: Clients automatically redirected to the nearest healthy peer
+Things to know before you plan a topology:
 
-## Setting Up Peers
+- **Replication is push only.** The instance that holds the artifact sends it. The `pull` mode is refused with `400`.
+- **Replication is one hop.** An artifact that arrives by replication is not sent on to further peers. If A must reach B and C, register both on A.
+- **Each direction is set up separately.** For A and B to feed each other, register B on A and A on B.
+- **Only artifacts replicate.** Users, permissions, repositories and settings do not. Create the repositories on each peer yourself.
+- **Clients are not routed.** Artifact Keeper does not redirect a client to the nearest peer. Use DNS or a load balancer for that.
 
-### Peer Configuration
+Peers are separate instances. Running several backend replicas against one database is a different setup and does not need peer replication.
 
-Each peer is a full Artifact Keeper deployment. Configure peering by pointing peers at each other:
+## Set Up Replication
+
+This example replicates the `libs` repository from peer A to peer B. You need an admin account on both.
+
+### 1. Create the repository on both peers
+
+The repository on peer B must have the same key and format as the one on peer A.
+
+### 2. Create an API token on peer B
+
+Peer A presents this token when it contacts peer B. It must belong to an administrator **of peer B**: B honours the replication rules, such as keeping the source's metadata, only for an administrator.
 
 ```bash
-# Enable peering
-PEER_ENABLED=true
-PEER_SECRET_KEY=generate-secure-secret-here
-
-# Allow automatic peer registration
-PEER_AUTO_REGISTER=true  # Or manually approve
+curl -X POST https://peer-b.example.com/api/v1/auth/tokens \
+  -H "Authorization: Bearer $PEER_B_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "replication-from-peer-a", "scopes": ["admin"], "expires_in_days": 90}'
 ```
 
-### Registering a Peer
+Copy `token` from the response. Replication stops when the token expires, so plan its renewal. See [Replace a peer's token](#replace-a-peers-token).
 
-Peers discover each other on startup or can be registered manually:
+### 3. Register peer B on peer A
 
 ```bash
-# Register a peer via API
 curl -X POST https://peer-a.example.com/api/v1/peers \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Authorization: Bearer $PEER_A_ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "peer-us-west",
+    "name": "peer-b",
+    "endpoint_url": "https://peer-b.example.com",
     "region": "us-west-2",
-    "url": "https://peer-b.example.com",
-    "capacity_mb": 102400
+    "api_key": "<token created on peer B>"
   }'
 ```
 
-## Peer Management
+| Field | Required | Description |
+|-------|----------|-------------|
+| `name` | Yes | Name for the peer |
+| `endpoint_url` | Yes | Base URL of the peer, reachable from this instance |
+| `api_key` | Yes | API token issued by the peer you are registering. Never returned by the API |
+| `region` | No | Free-text label that sync policies can match on |
+| `cache_size_bytes` | No | Informational size, default 10 GiB. It does not limit what is replicated |
+| `sync_filter` | No | JSON object stored with the peer |
 
-### Listing Peers
+`endpoint_url` goes through the same outbound URL check as remote repositories. If the peer has a private address, allow its range on peer A with `AK_SSRF_ALLOW_PRIVATE_CIDRS`, for example `AK_SSRF_ALLOW_PRIVATE_CIDRS=10.20.0.0/16`.
+
+### 4. Subscribe peer B to the repository
+
+Use the peer `id` from the previous response and the repository `id` from peer A.
 
 ```bash
-curl https://peer-a.example.com/api/v1/peers \
-  -H "Authorization: Bearer $TOKEN"
+curl -X POST https://peer-a.example.com/api/v1/peers/$PEER_ID/repositories \
+  -H "Authorization: Bearer $PEER_A_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repository_id": "'"$REPO_ID"'",
+    "replication_mode": "push"
+  }'
 ```
 
-Response:
+| Field | Default | Description |
+|-------|---------|-------------|
+| `repository_id` | required | Repository on this instance |
+| `sync_enabled` | `true` | Set to `false` to pause the subscription |
+| `replication_mode` | `push` | `push`, `mirror` or `none` |
+| `replication_schedule` | none | Cron expression in UTC, used by `mirror` only |
+| `replication_filter` | none | Which artifacts to send, see [Filter artifacts](#filter-artifacts) |
+
+- **`push`** sends each new artifact as it is uploaded.
+- **`mirror`** does the same and, from 1.12.0, also runs a whole-repository pass on `replication_schedule`, which picks up anything the peer has no task for.
+- **`none`** records the assignment and sends nothing.
+
+### 5. Send the existing artifacts
+
+A new subscription covers new uploads. To send what is already in the repository, queue it once:
+
+```bash
+curl -X POST https://peer-a.example.com/api/v1/peers/$PEER_ID/repositories/$REPO_ID/sync \
+  -H "Authorization: Bearer $PEER_A_ADMIN_TOKEN"
+```
+
+The response is `202` with the number of tasks queued:
+
+```json
+{ "status": "queued", "tasks_queued": 42 }
+```
+
+### 6. Check that it works
+
+```bash
+# Peer B should be "online"
+curl https://peer-a.example.com/api/v1/peers \
+  -H "Authorization: Bearer $PEER_A_ADMIN_TOKEN"
+
+# Tasks still waiting to be sent
+curl https://peer-a.example.com/api/v1/peers/$PEER_ID/sync/tasks \
+  -H "Authorization: Bearer $PEER_A_ADMIN_TOKEN"
+```
+
+Then download an artifact from peer B.
+
+## Filter Artifacts
+
+`replication_filter` takes regular expressions, matched against `name:version`, or against the name alone if the artifact has no version. If `include_patterns` is set, at least one must match. Any match in `exclude_patterns` rejects the artifact. For Docker and OCI images the name already contains the tag, so the text to match is `image:tag:tag`.
 
 ```json
 {
-  "nodes": [
-    {
-      "id": "peer-123",
-      "name": "peer-us-west",
-      "region": "us-west-2",
-      "url": "https://peer-b.example.com",
-      "status": "healthy",
-      "last_heartbeat": "2026-02-01T12:34:56Z",
-      "storage_used_mb": 45678,
-      "capacity_mb": 102400,
-      "repositories": ["repo-1", "repo-2"]
-    }
-  ]
+  "replication_filter": {
+    "include_patterns": ["^my-app:"],
+    "exclude_patterns": ["-SNAPSHOT$"]
+  }
 }
 ```
 
-### Heartbeat Mechanism
+## Subscribe Many Repositories With a Sync Policy
 
-Peers exchange periodic heartbeats:
-
-```bash
-# Heartbeat interval
-PEER_HEARTBEAT_INTERVAL=60  # Seconds
-```
-
-If a heartbeat is missed:
-- After 3 minutes: Peer marked as degraded
-- After 10 minutes: Peer marked as offline
-- Clients automatically fail over to other peers
-
-### Assigning Repositories to Peers
-
-Control which repositories are replicated to which peers:
+A sync policy creates the subscriptions for you. This one sends every Maven and npm repository to every peer in `us-west-2`:
 
 ```bash
-# Assign repository to peer
-curl -X POST https://peer-a.example.com/api/v1/peers/peer-123/repositories \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
+curl -X POST https://peer-a.example.com/api/v1/sync-policies \
+  -H "Authorization: Bearer $PEER_A_ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "repo-456",
-    "priority": "high"
-  }'
-
-# Remove repository from peer
-curl -X DELETE https://peer-a.example.com/api/v1/peers/peer-123/repositories/repo-456 \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-```
-
-### Priority Levels
-
-- **high**: Proactively replicate all artifacts
-- **medium**: Replicate on first access (lazy loading)
-- **low**: Cache only frequently accessed artifacts
-
-## Replication
-
-### Automatic Replication
-
-When an artifact is uploaded to any peer:
-
-1. Peer accepts upload and stores artifact
-2. Peer notifies connected peers
-3. Receiving peers download artifact in background
-4. Receiving peers report completion
-
-### Peer-to-Peer Chunk Transfer
-
-For large artifacts, peers can transfer chunks from each other:
-
-```bash
-# Enable P2P transfer
-PEER_P2P_ENABLED=true
-PEER_P2P_MAX_PEERS=5
-```
-
-Transfer flow:
-
-1. Peer A requests artifact from Peer B
-2. Peer B responds with peer list (peers that already have it)
-3. Peer A downloads chunks from multiple peers in parallel
-4. Peer A verifies integrity and serves to clients
-
-### Bandwidth Control
-
-```bash
-# Limit replication bandwidth
-PEER_REPLICATION_BANDWIDTH_MBPS=100
-
-# Replication schedule (off-peak hours)
-PEER_REPLICATION_SCHEDULE="0 2-6 * * *"  # 2 AM - 6 AM
-```
-
-### Selective Sync
-
-Configure what gets replicated:
-
-```bash
-# Only replicate artifacts larger than threshold
-PEER_MIN_ARTIFACT_SIZE_MB=10
-
-# Only replicate recently accessed artifacts
-PEER_SYNC_STRATEGY=lru  # or 'all', 'popular'
-
-# Maximum age of artifacts to replicate
-PEER_MAX_ARTIFACT_AGE_DAYS=90
-```
-
-## Network-Aware Scheduling
-
-Clients are automatically routed to the optimal peer based on:
-
-### Geographic Routing
-
-```bash
-# Client makes request to any peer
-curl https://peer-a.example.com/api/v1/packages/my-app/1.0.0/download
-
-# Peer responds with redirect to nearest peer
-HTTP/1.1 302 Found
-Location: https://peer-usw.example.com/api/v1/packages/my-app/1.0.0/download
-```
-
-### Load Balancing
-
-If multiple peers serve a region:
-
-- Round-robin distribution
-- Least-connections algorithm
-- Health-based routing (avoid degraded nodes)
-
-### Fallback Strategy
-
-If a peer is unavailable:
-
-1. Try next nearest peer
-2. Fall back to any reachable peer
-3. Client retries with exponential backoff
-
-### Client Configuration
-
-Configure client to use peer-aware registry:
-
-```bash
-# Docker
-docker login peer-a.example.com  # Automatically redirected to nearest peer
-
-# Maven
-<mirror>
-  <id>artifact-keeper</id>
-  <url>https://peer-a.example.com/maven2</url>
-</mirror>
-
-# npm (supports redirects)
-npm config set registry https://peer-a.example.com/npm/
-```
-
-## Cache Management
-
-### Cache Size Limits
-
-```bash
-PEER_CACHE_SIZE_MB=102400  # Hard limit
-PEER_CACHE_HIGH_WATER_MARK=90  # Start eviction at 90%
-```
-
-### Eviction Policies
-
-When cache is full:
-
-- **LRU** (Least Recently Used): Default, evict oldest accessed
-- **LFU** (Least Frequently Used): Evict least popular
-- **FIFO** (First In First Out): Evict oldest cached
-
-```bash
-PEER_EVICTION_POLICY=lru
-```
-
-### Cache Warming
-
-Pre-populate cache with important artifacts:
-
-```bash
-curl -X POST https://peer-usw.example.com/api/v1/cache/warm \
-  -H "Authorization: Bearer $PEER_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "repository_id": "repo-123",
-    "package_pattern": "my-app-*",
-    "versions": ["latest", "1.*"]
+    "name": "packages-to-us-west",
+    "repo_selector": { "match_formats": ["maven", "npm"] },
+    "peer_selector": { "match_region": "us-west-2" },
+    "replication_mode": "push"
   }'
 ```
 
-### Cache Invalidation
+| Selector | Fields |
+|----------|--------|
+| `repo_selector` | `match_repos` (IDs), which is used alone when set, or any of `match_formats`, `match_labels` and `match_pattern` (`*` wildcard on the key). A repository must pass every field you set. An empty selector matches nothing |
+| `peer_selector` | `match_peers` (IDs), `all`, `match_region`, `match_labels`. Set one: the first that is set, in this order, is used |
+| `artifact_filter` | `include_paths` and `exclude_paths` (globs), `max_age_days`, `max_size_bytes`, `match_tags` |
 
-Invalidate cached artifacts when updated:
+The policy is evaluated when you create it, and existing artifacts are queued for the subscriptions it creates. To see what a policy would match without saving it, send the same body to `POST /api/v1/sync-policies/preview`.
 
-```bash
-# Invalidate specific artifact
-curl -X DELETE https://peer-usw.example.com/api/v1/cache/artifacts/artifact-789 \
-  -H "Authorization: Bearer $PEER_API_KEY"
+## Docker and OCI Images
 
-# Invalidate entire repository
-curl -X DELETE https://peer-usw.example.com/api/v1/cache/repositories/repo-123 \
-  -H "Authorization: Bearer $PEER_API_KEY"
-```
+From 1.12.0, a replicated image is sent complete: layers and config first, then the manifest, including every platform of a multi-platform image. Version 1.11 does not transfer image layers, so do not rely on it to replicate Docker or OCI repositories.
 
-## Monitoring
+## Limit When and How Much Is Sent
 
-### Peer Metrics
-
-```text
-artifact_keeper_peer_cache_size_bytes
-artifact_keeper_peer_cache_hits_total
-artifact_keeper_peer_cache_misses_total
-artifact_keeper_peer_replication_lag_seconds
-artifact_keeper_peer_p2p_transfers_total
-```
-
-### Health Checks
+Set a daily window and a concurrency limit per peer:
 
 ```bash
-# Check peer health
-curl https://peer-usw.example.com/api/v1/health
-
-# Response
-{
-  "status": "healthy",
-  "cache_size_mb": 45678,
-  "capacity_mb": 102400,
-  "cache_hit_rate": 0.87,
-  "peers_reachable": 3,
-  "last_sync": "2026-02-01T12:30:00Z"
-}
+curl -X PUT https://peer-a.example.com/api/v1/peers/$PEER_ID/network-profile \
+  -H "Authorization: Bearer $PEER_A_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sync_window_start": "22:00:00",
+    "sync_window_end": "06:00:00",
+    "sync_window_timezone": "+01:00",
+    "concurrent_transfers_limit": 2
+  }'
 ```
 
-### Replication Status
+`sync_window_timezone` must be `UTC` or a fixed offset such as `-08:00`. A name such as `Europe/Berlin` is treated as UTC. The profile also accepts `max_bandwidth_bps`, but the value is only stored: transfers are not throttled.
+
+## Peer Health
+
+Each instance probes its registered peers every 60 seconds by calling `GET /api/v1/peers` on them with the stored `api_key`.
+
+| Status | Meaning |
+|--------|---------|
+| `online` | The last successful probe is recent. Tasks are sent |
+| `syncing` | Tasks are sent |
+| `degraded` | Three probes in a row failed (1.12.2 and later). Nothing is sent |
+| `offline` | No successful probe for 5 minutes. Nothing is sent |
+
+Tasks for a peer that is not reachable stay queued and are sent when it returns.
+
+`GET /api/v1/peers` also reports `last_heartbeat_at`, `consecutive_failures`, `backoff_until` and `transfer_failures_total` for each peer. A caller who is not an administrator gets an empty list.
+
+## Replace a Peer's Token
+
+Create a new token on peer B, then announce peer B to peer A under the **same name**. This updates the stored URL and token and keeps the subscriptions:
 
 ```bash
-# Check replication lag
-curl https://peer-a.example.com/api/v1/peers/peer-123/replication-status \
-  -H "Authorization: Bearer $TOKEN"
+curl -X POST https://peer-a.example.com/api/v1/peers/announce \
+  -H "Authorization: Bearer $PEER_A_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "peer_id": "'"$PEER_ID"'",
+    "name": "peer-b",
+    "endpoint_url": "https://peer-b.example.com",
+    "api_key": "<new token created on peer B>"
+  }'
 ```
 
-## Deployment Patterns
+Use the `id` that peer A shows for peer B as `peer_id`.
 
-### Global Distribution Pattern
+## Settings
 
-Deploy peers in each major region:
+All of these are optional and read by the sending instance.
 
-- us-east-1 (Virginia)
-- us-west-2 (Oregon)
-- eu-west-1 (Ireland)
-- ap-southeast-1 (Singapore)
-
-### Office/Site Pattern
-
-Deploy a peer in each office location:
-
-- Headquarters
-- Regional offices
-- Development centers
-- Manufacturing sites
-
-### Hybrid Cloud Pattern
-
-- Cloud peers in AWS, GCP, or Azure
-- On-premises peers for low-latency access
-- Synchronization over VPN or direct connect
-
-## Security Considerations
-
-### API Key Rotation
-
-```bash
-# Generate new peer API key
-curl -X POST https://peer-a.example.com/api/v1/peers/peer-123/rotate-key \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-
-# Update peer configuration
-PEER_API_KEY=new-key-here
-
-# Restart peer
-```
-
-### TLS/mTLS
-
-Use mutual TLS for peer-to-peer communication:
-
-```bash
-# Peer validates other peer certificates
-PEER_MTLS_ENABLED=true
-PEER_CA_CERT=/etc/ssl/ca.crt
-
-# Peer presents client certificate
-PEER_CLIENT_CERT=/etc/ssl/peer.crt
-PEER_CLIENT_KEY=/etc/ssl/peer.key
-```
-
-### Network Segmentation
-
-- Public-facing peers in DMZ or public subnet
-- Internal peers in private subnet
-- Firewall rules limiting peer-to-peer traffic to known peers
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PEER_INSTANCE_NAME` | `artifact-keeper-local` | Name of this instance |
+| `PEER_PUBLIC_ENDPOINT` | `http://localhost:8080` | URL this instance reports as its own |
+| `PEER_API_KEY` | random | Key stored for this instance's own record |
+| `PEER_HEARTBEAT_ENABLED` | `true` | Probe registered peers |
+| `PEER_HEARTBEAT_INTERVAL_SECS` | `60` | Time between probes, at least 10 |
+| `PEER_HEARTBEAT_TIMEOUT_SECS` | `10` | Timeout of one probe |
+| `PEER_STALE_THRESHOLD_MINUTES` | `5` | Time without a successful probe before a peer is `offline` |
+| `SYNC_CHUNKED_THRESHOLD_BYTES` | `104857600` | Artifacts above this size are sent in chunks |
+| `SYNC_CHUNK_SIZE_BYTES` | `52428800` | Chunk size |
+| `SYNC_TASK_MAX_RETRIES` | `3` | Attempts before a task is marked failed |
 
 ## Troubleshooting
 
-### Peer Not Registering
+### The peer never becomes `online`
 
-Check network connectivity:
+- The `api_key` must be a token issued by the remote peer. A placeholder, or a token from the sending instance, gets `401` on every probe.
+- From the sending instance's host, check the URL and token: `curl -i -H "Authorization: Bearer $PEER_B_TOKEN" https://peer-b.example.com/api/v1/peers`.
+- Look for heartbeat warnings in the sending instance's log.
 
-```bash
-curl https://peer-a.example.com/api/v1/health
-```
+### Registering a peer returns `400`
 
-Verify API key:
+If the message says the address is blocked, the peer has a private address. See `AK_SSRF_ALLOW_PRIVATE_CIDRS` in [step 3](#3-register-peer-b-on-peer-a).
 
-```bash
-echo $PEER_API_KEY
-```
+### The peer is `online` but artifacts do not arrive
 
-Check peer logs for registration attempts.
+- Check that the repository exists on the peer with the same key.
+- Check that the token belongs to an administrator of the peer.
+- `GET /api/v1/peers/{id}/repositories/{repo_id}` shows the subscription. `effective: "inactive"` means it is paused or its mode sends nothing.
+- Existing artifacts are sent only after [step 5](#5-send-the-existing-artifacts).
+- Outside the peer's sync window, tasks wait.
 
-### High Replication Lag
+## See Also
 
-- Increase bandwidth allocation
-- Enable P2P transfers
-- Add more peers to distribute load
-- Check network latency between peers
-
-### Low Cache Hit Rate
-
-- Increase cache size
-- Adjust eviction policy
-- Pre-warm cache with popular artifacts
-- Review client access patterns
+- [Environment variables](/docs/reference/environment/)
+- [Storage backends](/docs/advanced/storage/)
+- [Bootstrapping a peer mesh with the Helm chart](https://github.com/artifact-keeper/artifact-keeper-iac/blob/main/docs/mesh-bootstrap.md)
