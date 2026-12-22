@@ -27,10 +27,18 @@ curl -fsSLo docker/Caddyfile https://raw.githubusercontent.com/artifact-keeper/a
 curl -fsSLo docker/init-db.sql https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/docker/init-db.sql
 curl -fsSLo docker/init-pg-ssl.sh https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/docker/init-pg-ssl.sh
 curl -fsSLo docker/init-dtrack.sh https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/docker/init-dtrack.sh
+
+# The backend does not start without a JWT secret
+[ -e .env ] || cat > .env <<EOF
+JWT_SECRET=$(openssl rand -base64 48)
+AK_WEBHOOK_SECRET_KEY=$(openssl rand -base64 32)
+EOF
+chmod 600 .env
+
 docker compose up -d
 ```
 
-### 3. Complete First-Boot Setup
+### 2. Complete First-Boot Setup
 
 ```bash
 # Check service status
@@ -47,7 +55,7 @@ docker exec artifact-keeper-backend cat /data/storage/admin.password && echo
 
 The API is locked until the admin password is changed. See the [Quickstart Guide](/docs/getting-started/quickstart) for step-by-step instructions.
 
-To skip the setup lock, set `ADMIN_PASSWORD` in your `.env` file before starting.
+To skip the setup lock, set `ADMIN_PASSWORD` in your `.env` file before the first start. Later changes to it have no effect.
 
 ## Architecture
 
@@ -58,17 +66,20 @@ The default `docker-compose.yml` runs these services:
 | **Backend** | `ghcr.io/artifact-keeper/artifact-keeper-backend` | 8080 (internal) | Rust API server |
 | **Web UI** | `ghcr.io/artifact-keeper/artifact-keeper-web` | 3000 (internal) | Next.js frontend |
 | **Caddy** | `caddy:2-alpine` | **30080** (HTTP), **30443** (HTTPS) | Reverse proxy |
-| **PostgreSQL** | `postgres:16-alpine` | 30432 | Metadata database |
-| **OpenSearch** | `opensearchproject/opensearch:2.19.1` | 9200 | Full-text search |
-| **Trivy** | `aquasec/trivy:latest` | 8090 | Vulnerability scanning |
+| **PostgreSQL** | `postgres:18-alpine` | 30432 (localhost only) | Metadata database |
+| **OpenSearch** | `opensearchproject/opensearch:2.19.6` | 9200 (localhost only) | Full-text search |
+| **Trivy** | `ghcr.io/aquasecurity/trivy:0.76.0` | 8090 (internal) | Vulnerability scanning |
+| **OpenSCAP** | `ghcr.io/artifact-keeper/artifact-keeper-openscap` | 8091 (internal) | Compliance scanning |
+
+Two more containers, `pg-certs` and `scan-workspace-init`, prepare volumes and then exit. Dependency-Track is not started by default. To run it, set `DEPENDENCY_TRACK_ENABLED=true` in `.env` and start with `docker compose --profile dtrack up -d`.
 
 Caddy routes:
-- `/api/*` and `/health` → Backend (port 8080)
+- `/api/*`, the health endpoints, `/v2/*` and the package format paths such as `/maven/*` → Backend (port 8080)
 - Everything else → Web UI (port 3000)
 
 ### Alternative Registry: Docker Hub
 
-All images are also published to Docker Hub under the `artifactkeeper` organization. If your environment blocks `ghcr.io`, replace the image references:
+The Artifact Keeper images are also published to Docker Hub under the `artifactkeeper` organization. If your environment blocks `ghcr.io`, replace the image references:
 
 | Service | ghcr.io (default) | Docker Hub |
 |---------|-------------------|------------|
@@ -94,8 +105,11 @@ Create a `.env` file in the project root:
 
 ```bash
 # Security (REQUIRED for production)
-JWT_SECRET=your-secure-64-char-secret-here
-# ADMIN_PASSWORD=your-secure-admin-password  # Set to skip first-boot setup lock
+JWT_SECRET=change-me
+AK_WEBHOOK_SECRET_KEY=change-me
+ENVIRONMENT=production
+# Set a password of your own to skip the first-boot setup lock
+# ADMIN_PASSWORD=
 
 # Caddy — set your domain for automatic Let's Encrypt TLS
 SITE_ADDRESS=registry.example.com
@@ -111,11 +125,12 @@ RUST_LOG=info
 CORS_ORIGINS=https://registry.example.com
 ```
 
-Generate secure secrets:
+Generate the secrets. The backend does not start with the `change-me` values:
 
 ```bash
-openssl rand -base64 64   # JWT secret
-openssl rand -base64 32   # Admin password
+openssl rand -base64 48   # JWT_SECRET
+openssl rand -base64 32   # AK_WEBHOOK_SECRET_KEY (needed for webhooks)
+openssl rand -base64 24   # ADMIN_PASSWORD
 ```
 
 ### With S3 Storage
@@ -127,22 +142,28 @@ services:
   backend:
     environment:
       STORAGE_BACKEND: s3
-      S3_ENDPOINT: https://s3.amazonaws.com
       S3_BUCKET: artifact-keeper
       S3_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      # S3_ENDPOINT: https://minio.example.com  # Not needed for AWS S3
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
 ```
 
 Works with AWS S3, MinIO, DigitalOcean Spaces, and other S3-compatible services.
 
 ### With OpenSCAP Scanning
 
-Enable OpenSCAP compliance scanning (requires local build):
+The OpenSCAP container starts by default, but with a standard Docker setup its scans are recorded as `not_applicable`: Docker blocks a system call it needs. To make them run, start its wrapper as root in `docker-compose.yml`:
 
-```bash
-docker compose --profile scanning up -d
+```yaml
+services:
+  openscap:
+    user: "0"
+    environment:
+      OPENSCAP_RUN_AS_ROOT: "true"
 ```
+
+Rootless Podman needs no change. As with the other scanners, turn scanning on for each repository: see [Vulnerability Scanning](/docs/security/scanning/#configuration).
 
 ## Managing Services
 
@@ -179,6 +200,8 @@ docker compose pull
 docker compose up -d
 ```
 
+[Back up the database](#backup-database) first: database migrations run when the new backend starts. `docker compose pull` does not update `docker-compose.yml`. If yours is older than 1.9.0 and you replace it, the bundled PostgreSQL goes from 16 to 18, which cannot read the old volume; see the [1.9.0 release notes](/docs/release-notes/v1-9-0/).
+
 ## Data Persistence
 
 All data is stored in Docker named volumes:
@@ -187,7 +210,8 @@ All data is stored in Docker named volumes:
 |--------|----------|
 | `postgres_data` | Database (users, repositories, metadata) |
 | `artifact_storage` | Uploaded artifacts |
-| `backup_storage` | Automated backups |
+| `backup_storage` | Archives made with the [backup API](/docs/advanced/backup/) |
+| `plugins_storage` | WASM plugin files |
 | `opensearch_data` | Search indexes |
 | `trivy_cache` | Vulnerability database cache |
 | `caddy_data` | TLS certificates |
@@ -195,14 +219,28 @@ All data is stored in Docker named volumes:
 ### Backup Database
 
 ```bash
-docker compose exec postgres pg_dump -U registry artifact_registry | gzip > backup.sql.gz
+docker compose exec -T postgres pg_dump -U registry artifact_registry | gzip > backup.sql.gz
 ```
 
 ### Restore Database
 
+:::caution
+This deletes the current database. A dump cannot be loaded over a database that already has tables, so the commands create an empty one first. A dump that was cut off can load without an error, so check it before you start: the first command must print `PostgreSQL database dump complete`.
+:::
+
 ```bash
-gunzip < backup.sql.gz | docker compose exec -T postgres psql -U registry artifact_registry
+gunzip -c backup.sql.gz | tail -n 5
 ```
+
+```bash
+docker compose stop backend &&
+docker compose exec -T postgres dropdb -U registry artifact_registry &&
+docker compose exec -T postgres createdb -U registry artifact_registry &&
+gunzip -c backup.sql.gz | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U registry artifact_registry &&
+docker compose start backend
+```
+
+If a command fails, the backend stays stopped. Do not start it on a partly restored database: fix the cause and run the commands again. If the database is already gone, leave out the `dropdb` line.
 
 ### Backup Artifacts
 
@@ -212,6 +250,8 @@ docker run --rm \
   -v $(pwd):/backup \
   alpine tar czf /backup/artifacts-backup.tar.gz /data
 ```
+
+The volume name starts with the Compose project name, by default the name of the directory that holds `docker-compose.yml`. Check it with `docker volume ls`: if the name is wrong, Docker creates an empty volume and the archive is empty.
 
 ## Health Checks
 
@@ -226,7 +266,7 @@ curl -s http://localhost:30080/health | jq
 docker compose exec postgres pg_isready -U registry
 
 # OpenSearch
-curl -s -u admin:admin -k https://localhost:9200/_cluster/health | jq
+curl -s http://localhost:9200/_cluster/health | jq
 ```
 
 ## Troubleshooting
@@ -258,15 +298,14 @@ The Compose file defaults to `ENVIRONMENT=development`, which never sets the `Se
 ### Corporate proxy / all services show 503 unhealthy
 
 **Symptom:** On a host that is behind a corporate proxy (`HTTP_PROXY` / `HTTPS_PROXY`
-set in the environment or in the Docker daemon config), every service reports `503` /
-`unhealthy` even though the containers are running. `docker compose ps` shows services
-never becoming healthy, and the backend cannot reach the database, OpenSearch, Trivy, or
-Dependency-Track.
+set in the environment or in the Docker daemon config), `/health` reports `503` /
+`unhealthy` even though the containers are running, and the backend cannot reach
+OpenSearch, Trivy, or Dependency-Track. The database connection does not use the proxy.
 
 **Cause:** Docker and Podman propagate the host's proxy variables into containers. The
 backend uses `reqwest`, which honours `HTTP_PROXY`/`HTTPS_PROXY` natively, so its
-**internal container-to-container** health checks and service calls (e.g. to `opensearch`,
-`trivy`, `postgres`) get routed through the external corporate proxy. The proxy cannot
+**internal container-to-container** health checks and service calls (e.g. to `opensearch`
+and `trivy`) get routed through the external corporate proxy. The proxy cannot
 resolve or reach those internal Compose service names, so the connections fail and the
 services report unhealthy.
 
@@ -314,8 +353,10 @@ and exclude internal hosts with `ALPINE_NO_PROXY` (defaults to `localhost,127.0.
 
 ```bash
 docker system df -v      # Check Docker disk usage
-docker system prune -a   # Clean unused images/containers
+docker system prune -a   # Remove unused images and stopped containers
 ```
+
+`docker system prune -a` applies to the whole Docker host, not only Artifact Keeper. Do not add `--volumes`: it can delete stored data.
 
 ### OpenSearch CrashLoopBackOff or Start Failures
 
@@ -337,33 +378,40 @@ Add `vm.max_map_count=262144` to `/etc/sysctl.conf` to make it permanent.
 
 ```bash
 # 1. Search indexes are derived from PostgreSQL, so deleting them is safe.
-#    The backend re-indexes automatically on startup.
+#    The backend fills an empty index when it starts.
 
 # 2. Stop OpenSearch and delete the volume
-docker compose down opensearch
+docker compose rm -sf opensearch
 docker volume rm artifact-keeper_opensearch_data
 
-# 3. Restart. OpenSearch creates a fresh cluster, backend re-indexes automatically
-docker compose up -d
+# 3. Start a fresh OpenSearch, then restart the backend so it re-indexes
+docker compose up -d --wait opensearch
+docker compose restart backend
 ```
 
 **Fix for data corruption, Kubernetes:**
 
 ```bash
-# 1. Delete the OpenSearch PVC (adjust namespace and name)
-kubectl delete pvc opensearch-data -n <namespace>
+# Helm release "ak" with one OpenSearch replica; adjust the names to yours
 
-# 2. Delete the pod to trigger recreation with a fresh volume
-kubectl delete pod -n <namespace> -l app.kubernetes.io/component=opensearch
+# 1. Stop OpenSearch and delete its PVC
+kubectl scale deployment ak-artifact-keeper-opensearch --replicas=0 -n <namespace>
+kubectl delete pvc ak-artifact-keeper-opensearch -n <namespace>
 
-# 3. The backend re-indexes all artifacts into OpenSearch on reconnection
+# 2. Recreate the PVC and the pod from the chart
+helm upgrade ak artifact-keeper/artifact-keeper -n <namespace> -f my-values.yaml \
+  --version <installed chart version>
+
+# 3. When OpenSearch is ready, restart the backend so it re-indexes
+kubectl rollout status deployment/ak-artifact-keeper-opensearch -n <namespace>
+kubectl rollout restart deployment/ak-artifact-keeper-backend -n <namespace>
 ```
 
-**Note:** OpenSearch search indexes are derived from PostgreSQL data. Deleting and recreating the OpenSearch volume is safe. The backend rebuilds the search index automatically. No artifact data is lost.
+**Note:** OpenSearch search indexes are derived from PostgreSQL data. Deleting and recreating the OpenSearch volume is safe. The backend rebuilds the search index when it starts and finds it empty. No artifact data is lost.
 
 ### OpenSearch High Memory Usage
 
-OpenSearch defaults to a 1 GB JVM heap. On small hosts this can be too much; on large hosts it may be too little to avoid frequent GC. Tune the heap via `OPENSEARCH_JAVA_OPTS`:
+The Compose file gives OpenSearch a 512 MB JVM heap. On large installations that may be too little to avoid frequent GC. Tune the heap via `OPENSEARCH_JAVA_OPTS`:
 
 ```yaml
 # docker-compose.yml
@@ -373,11 +421,12 @@ services:
       OPENSEARCH_JAVA_OPTS: "-Xms2g -Xmx2g"
 ```
 
-Set `-Xms` and `-Xmx` to the same value, and do not exceed 50% of host RAM. For Kubernetes, set the same env var in your Helm values or StatefulSet spec.
+Set `-Xms` and `-Xmx` to the same value, and do not exceed 50% of host RAM. For Kubernetes, set `opensearch.javaOpts` in your Helm values, and raise the memory limit in `opensearch.resources` to match.
 
 ## Production Checklist
 
-- [ ] Set strong `JWT_SECRET` (64+ characters)
+- [ ] Set a random `JWT_SECRET` (at least 32 characters)
+- [ ] Set `ENVIRONMENT=production`
 - [ ] Change the admin password on first login (or set `ADMIN_PASSWORD` env var)
 - [ ] Set `SITE_ADDRESS` to your domain for auto-TLS
 - [ ] Configure S3 or persistent volume for artifact storage

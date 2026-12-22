@@ -32,16 +32,16 @@ For automated deployments, use a silent install:
 
 ```powershell
 .\postgresql-16-windows-x64.exe --mode unattended `
-  --superpassword "YourSuperPassword" `
+  --superpassword "<superuser-password>" `
   --serverport 5432 `
   --prefix "C:\Program Files\PostgreSQL\16"
 ```
 
-Create the database and user:
+Create the database and user. Choose a password for the `registry` user and put it in place of `<db-password>` here and in the later steps. Use letters and digits only, because it becomes part of a URL:
 
 ```powershell
 & "C:\Program Files\PostgreSQL\16\bin\psql.exe" -U postgres `
-  -c "CREATE USER registry WITH PASSWORD 'changeme';" `
+  -c "CREATE USER registry WITH PASSWORD '<db-password>';" `
   -c "CREATE DATABASE artifact_registry OWNER registry;"
 ```
 
@@ -102,8 +102,8 @@ Copy-Item .\artifact-keeper-windows-amd64.exe "C:\Program Files\ArtifactKeeper\a
 Create `C:\ProgramData\ArtifactKeeper\config\.env` with the following:
 
 ```ini
-DATABASE_URL=postgresql://registry:changeme@localhost:5432/artifact_registry
-JWT_SECRET=generate-a-strong-random-secret-at-least-32-bytes
+DATABASE_URL=postgresql://registry:<db-password>@localhost:5432/artifact_registry
+JWT_SECRET=change-me
 STORAGE_PATH='C:\ProgramData\ArtifactKeeper\artifacts'
 BIND_ADDRESS=0.0.0.0:8080
 RUST_LOG=info
@@ -111,11 +111,17 @@ RUST_LOG=info
 
 Keep the single quotes around Windows paths. An unquoted backslash is an escape character in this file: the backend stops reading at that line, without an error, and ignores every setting after it.
 
-Generate a strong JWT secret in PowerShell:
+The backend does not start with `change-me`. Generate a strong JWT secret in PowerShell and put it there:
 
 ```powershell
-[Convert]::ToBase64String((1..64 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]])
+$Bytes = New-Object byte[] 48
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($Bytes)
+[Convert]::ToBase64String($Bytes)
 ```
+
+:::caution[Did you copy an example secret?]
+Earlier versions of this page showed an example `JWT_SECRET` that the backend accepts. If yours is readable text copied from here, replace it: anyone who knows the secret can sign in as any user. Generate a new one with the commands above, but read [Changing `JWT_SECRET`](/docs/getting-started/configuration/#changing-jwt_secret) before you restart the backend. The change makes repository signing keys unreadable, and stored credentials too unless you follow the steps there. Afterwards, check for users and API tokens you do not recognize.
+:::
 
 ### 4. Register the Windows Service
 
@@ -160,13 +166,17 @@ $Password = [System.IO.File]::ReadAllLines("C:\ProgramData\ArtifactKeeper\artifa
 The API is locked until you change the admin password. Log in as `admin` and set a new one:
 
 ```powershell
+$NewPassword = Read-Host "New admin password"
+```
+
+```powershell
 $Api = "http://localhost:8080/api/v1"
 $Login = Invoke-RestMethod -Method Post "$Api/auth/login" -ContentType "application/json" `
   -Body (@{ username = "admin"; password = $Password } | ConvertTo-Json)
 
 Invoke-RestMethod -Method Post "$Api/users/me/password" -ContentType "application/json" `
   -Headers @{ Authorization = "Bearer $($Login.access_token)" } `
-  -Body (@{ current_password = $Password; new_password = "your-new-password" } | ConvertTo-Json)
+  -Body (@{ current_password = $Password; new_password = $NewPassword } | ConvertTo-Json)
 ```
 
 Verify the service is healthy:
@@ -194,7 +204,14 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
 
 1. Download OpenSearch for Windows from [opensearch.org/downloads](https://opensearch.org/downloads.html). Version 2.19.x is recommended.
 
-2. Extract the archive and run the installer, or use the zip distribution and start it as a Windows Service using [NSSM](https://nssm.cc/):
+2. Extract the archive to `C:\Program Files\OpenSearch`. Set the admin password and run the setup script once. It configures security and starts OpenSearch in the window; press Ctrl+C to stop it when it is up:
+
+   ```powershell
+   $env:OPENSEARCH_INITIAL_ADMIN_PASSWORD = "your-admin-password"
+   & "C:\Program Files\OpenSearch\opensearch-windows-install.bat"
+   ```
+
+3. Start it as a Windows Service using [NSSM](https://nssm.cc/):
 
    ```powershell
    nssm install OpenSearch "C:\Program Files\OpenSearch\bin\opensearch.bat"
@@ -202,7 +219,7 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
    nssm start OpenSearch
    ```
 
-3. Set the admin password on first start using the `opensearch-reset-password` tool, then add the following to your Artifact Keeper `.env` file:
+4. Add the following to your Artifact Keeper `.env` file:
 
    ```ini
    OPENSEARCH_URL=https://localhost:9200
@@ -213,7 +230,7 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
 
    Remove `OPENSEARCH_ALLOW_INVALID_CERTS=true` once you install a trusted TLS certificate for the OpenSearch node.
 
-4. Restart the Artifact Keeper service:
+5. Restart the Artifact Keeper service:
 
    ```powershell
    Restart-Service ArtifactKeeper
@@ -225,8 +242,10 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
 
    ```powershell
    & "C:\Program Files\PostgreSQL\16\bin\pg_dump.exe" `
-     -U registry artifact_registry > backup.sql
+     -U registry -f backup.sql artifact_registry
    ```
+
+   Use `-f`, not `>`: in Windows PowerShell, `>` writes UTF-16, which `psql` cannot restore. Keep a copy of the current `artifact-keeper.exe` too.
 
 2. [Download and check the new zip](#1-download-the-binary), then stop the service, replace the binary, and start the service:
 
@@ -251,7 +270,8 @@ The data directory at `C:\ProgramData\ArtifactKeeper\` is preserved. Remove it m
 
 ## Production Checklist
 
-- [ ] Set a strong `JWT_SECRET` (64+ characters)
+- [ ] Set a random `JWT_SECRET` (at least 32 characters)
+- [ ] Set `ENVIRONMENT=production`
 - [ ] Admin password changed from the generated default
 - [ ] TLS configured via reverse proxy (IIS, Caddy, or another proxy)
 - [ ] Firewall rules restrict access to required ports only
