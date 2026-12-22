@@ -1,43 +1,104 @@
 ---
 title: "Vulnerability Scanning"
-description: "Automatic security vulnerability scanning for artifacts in Artifact Keeper"
+description: "Scan uploads and proxied packages for known vulnerabilities, and know which formats are covered and what a failed or missing scan means."
 ---
 
-Artifact Keeper provides integrated vulnerability scanning for artifacts using multiple scanning engines to detect security issues before they reach production.
+Artifact Keeper scans artifacts for known vulnerabilities. Scanning is off until you turn it on for a repository. A scan only reports: to refuse downloads, add a [scan policy](/docs/security/policies) for uploaded artifacts, or turn on [proxy scanning](#proxy-time-scanning) for files from an upstream.
 
-## CVE Data Sources
+:::caution[If you used an earlier version of this page]
+It described features that Artifact Keeper does not have:
 
-Artifact Keeper uses industry-standard vulnerability databases through its scanner integrations. Understanding where CVE data comes from helps you evaluate the coverage and freshness of security scans.
+- **Automatic updates of the Grype database.** The database in the backend image never updates itself. See [Database Updates](#database-updates).
+- **Scanning the images a Helm chart refers to.** Charts are not scanned, and neither are their images.
+- **Incremental image scanning and reuse of layer results.** Results are reused for a whole image, not per layer.
+- **`TRIVY_ADAPTER_URL=http://trivy:8090`.** That is the address of the Trivy server, which is not a scanner-adapter. See [Configuration](#configuration).
+:::
 
-### Primary Data Source: OSV (Open Source Vulnerabilities)
+## Scanners
 
-The default scanner (Trivy) pulls vulnerability data from [osv.dev](https://osv.dev), Google's open source vulnerability database. OSV aggregates data from:
+| Scanner | What it scans | Needs |
+|---------|---------------|-------|
+| Grype | Container images and the packages in uploaded files, except Helm charts | Nothing: it is part of the backend image |
+| Dependency scanner | Packages in npm, PyPI, RubyGems, Cargo, NuGet and Conda repositories, dependency files such as `package.json`, `requirements.txt` or `pom.xml` uploaded on their own, and, since 1.12.0, the libraries inside `.jar`, `.war` and `.ear` files | Outbound access to `api.osv.dev`. With `GITHUB_TOKEN` set, it also asks the GitHub advisory API. |
+| Trivy, container images | Container images | The scanner-adapter |
+| Trivy, files | Archives, packages and dependency files, by file extension | The scanner-adapter |
+| Trivy, Incus | Images in `incus` and `lxc` repositories | The scanner-adapter |
+| Model file scanner | Since 1.12.0. Unsafe content in model files in `huggingface` and `mlmodel` repositories | Nothing |
+| [OpenSCAP](/docs/security/openscap) | Compliance of container images | The OpenSCAP service |
 
-- **NVD (National Vulnerability Database)** — The U.S. government repository of CVE data
-- **GitHub Security Advisories** — Vulnerabilities reported through GitHub's security advisory system
-- **Language-specific databases**:
-  - **npm**: npm security advisories
-  - **PyPI**: Python Packaging Advisory Database
-  - **RubyGems**: Ruby Advisory Database
-  - **Cargo**: RustSec Advisory Database
-  - **Go**: Go Vulnerability Database
-  - **Maven**: OSS Index
+The stock Docker Compose file starts a Trivy server, but the backend image has no Trivy program to use it with. Until you add the scanner-adapter, Trivy scans nothing: its file scans are recorded as `not_applicable`, and it has no image scans.
 
-### Database Update Frequency
+### What Is Not Covered
 
-| Scanner | Update Frequency | Method |
-|---------|------------------|--------|
-| Trivy | Every 6 hours | Automatic background sync |
-| Grype | Every 24 hours | Automatic on startup |
-| Manual | On-demand | `trivy image --download-db-only` |
+- **Helm charts.** Since 1.12.0, Grype records a chart as `not_applicable`; before that, it recorded a scan without findings. The dependency scanner still records a `completed` scan without findings, although it checked nothing in the chart. The images it refers to are scanned only if they are in a repository that has scanning on.
+- **OCI artifacts that are not images**, such as charts, signatures and SBOMs pushed to a container registry.
+- **Files in which a scanner finds no package it knows.** The scan completes with no findings, which does not mean the file is safe. See [Reading a Result](#reading-a-result).
+- **Debian, RPM and Alpine packages without a known release.** They can only be checked against one distribution release. From 1.12.9 on the 1.12 line and 1.13.3 on the 1.13 line, set it with `PUT /api/v1/repositories/{key}/security/os-release` and a body such as `{"os_release": "debian:12"}`.
+- **Files over 10 GiB.** They get no scan result at all.
+- **All platforms of a multi-platform tag.** The scan of the tag covers one platform. The images for the other platforms are scanned under their own digests.
 
-### Retroactive CVE Updates
+## Configuration
 
-When new CVEs are disclosed, Artifact Keeper can re-scan existing artifacts:
+### Turn On Scanning for a Repository
 
-1. **On-demand rescans**: Trigger via API or UI when a new critical CVE is announced
-2. **Rescans after a vulnerability database update** (since 1.12.0): Off by default. Set `SCAN_QUEUE_ENABLED=true` and `SCAN_RESCAN_MAX_PER_DAY` to the most distinct files to rescan per day
-3. **CVE timeline tracking**: The scan results show when the CVE was first published vs. when the artifact was uploaded
+This scans every new upload. It needs an administrator of the repository:
+
+```bash
+curl -X PUT https://registry.example.com/api/v1/repositories/my-repo/security \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"scan_enabled": true, "scan_on_upload": true}'
+```
+
+Both settings are off by default and both are needed. The scan starts after the upload has been accepted, so the upload never waits for it or fails because of it. Artifacts that are already in the repository are not scanned; [start a scan](#trigger-a-scan) for those.
+
+### Add Trivy
+
+Run the scanner-adapter, for example by uncommenting the `scanner-adapter` service in the stock `docker-compose.yml`, and point the backend at it:
+
+```bash
+TRIVY_ADAPTER_URL=http://scanner-adapter:8080
+```
+
+Since 1.5.0, the backend sends file scans to the adapter as well as image scans, up to `MAX_FS_SCAN_UPLOAD_BYTES` (default 64 GiB) per scan. If the adapter cannot be reached, the scan is recorded as `not_applicable`, not as failed. Grype still scans the artifact.
+
+`TRIVY_URL` is the older setting for a Trivy server. It is used only when `TRIVY_ADAPTER_URL` is unset, and it needs a `trivy` program in the backend image, which the stock images do not have.
+
+See [Environment Variables](/docs/reference/environment) for the other scanner settings.
+
+## When Scans Run
+
+| Trigger | Default |
+|---------|---------|
+| Upload to a repository | Off. Set `scan_enabled` and `scan_on_upload`. |
+| Download through a remote repository | Off. Set `scan_on_proxy`. See [Proxy-time Scanning](#proxy-time-scanning). |
+| Request by an administrator | See [Trigger a Scan](#trigger-a-scan) |
+| New vulnerability database, since 1.12.0 | Off. See [Retroactive CVE Updates](#retroactive-cve-updates). |
+
+There is no schedule that rescans artifacts.
+
+### Reused Results
+
+When the same content is scanned again, the earlier result of the same scanner is reused, also across repositories:
+
+- A result with findings is reused for 30 days.
+- A result without findings is reused for 1 day.
+
+A new vulnerability database does not end this period. To scan again at once, set `bypass_dedup` when you [trigger the scan](#trigger-a-scan).
+
+For container images, "the same content" means the same image digest. An image that shares its base layers with another one is scanned on its own.
+
+## Database Updates
+
+A scan finds only what its vulnerability database knows.
+
+| Scanner | How its database is updated |
+|---------|-----------------------------|
+| Grype | Only with a newer backend image. Or set `GRYPE_DB_CACHE_DIR` to a mounted directory that you fill with `grype db update`. |
+| Trivy | The scanner-adapter downloads it. See the [scanner-adapter README](https://github.com/artifact-keeper/artifact-keeper/blob/main/docker/scanner-adapter/README.md). |
+| Dependency scanner | It asks the online services during the scan and keeps an answer for up to 1 hour. |
+
+If you keep running the same backend image, Grype does not find vulnerabilities published after that image was built. Upgrade regularly, or update the database yourself. For a server without internet access, see [Air-Gapped Deployment](/docs/deployment/air-gapped).
 
 ### Checking CVE Freshness
 
@@ -50,85 +111,12 @@ curl -H "Authorization: Bearer $ADMIN_TOKEN" \
 
 Each entry in `engines` has the database `version`, when it was built (`published_at`), its `age_seconds` and a `state`. Set `SCAN_VULN_DB_MAX_AGE_HOURS` to have old databases reported as stale. A stale database is only reported; it does not change scan results.
 
-## Overview
+### Retroactive CVE Updates
 
-Artifact Keeper scans artifacts for known vulnerabilities and security issues using industry-standard scanning tools.
+A finished scan does not change when new CVEs are published. To check existing artifacts again, update the database first, then:
 
-### Integrated Scanners
-
-- **Trivy FS Scanner**: Filesystem and package vulnerability scanning
-- **Grype**: Vulnerability scanner for container images and filesystems
-- **Dependency Scanner**: Language-specific dependency vulnerability detection
-- **Image Scanner**: Container image layer scanning
-
-## Features
-
-### Automatic Scanning
-
-Uploads are **not** scanned until you turn it on for the repository:
-
-- **On-upload scanning**: scans each artifact when it is published. Off by default; see [Configuration](#configuration).
-- **Rescans**: off by default; see [Retroactive CVE Updates](#retroactive-cve-updates).
-- **Manual scanning**: an administrator starts a scan through the [API](#trigger-a-scan) or the UI.
-
-### Hash-Based Deduplication
-
-Scanning results are cached based on content hash:
-
-- Same content = reuse existing scan results
-- Eliminates duplicate work across repositories
-- Significantly reduces scanning time for identical artifacts
-- Automatic cache invalidation when vulnerability databases update
-
-### Scan Coverage
-
-Supported artifact types:
-
-- **Container Images**: Docker, OCI images
-- **Language Packages**: npm, PyPI, Maven, Cargo, Gems
-- **System Packages**: Alpine APK, Debian/Ubuntu DEB, RedHat RPM
-- **Archives**: tar, zip containing dependencies
-- **Helm Charts**: Scans embedded container images
-
-## Configuration
-
-### Environment Variables
-
-Configure Trivy integration:
-
-```bash
-# Scanner-adapter URL (recommended). Routes filesystem/incus and
-# container-image scans over HTTP through the in-repo scanner-adapter,
-# so no trivy CLI binary is required in the image.
-TRIVY_ADAPTER_URL=http://trivy:8090
-
-# Legacy Trivy server URL. Only consulted when TRIVY_ADAPTER_URL is unset;
-# makes the filesystem/incus scanners spawn a bundled local trivy CLI.
-TRIVY_URL=http://trivy:8080
-```
-
-Scan on upload is set per repository, not by an environment variable:
-
-```bash
-curl -X PUT https://registry.example.com/api/v1/repositories/my-repo/security \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"scan_enabled": true, "scan_on_upload": true}'
-```
-
-#### Scanner-adapter routing (hardened image)
-
-Since v1.5.0, filesystem and incus (rootfs) scans route through the in-repo
-scanner-adapter over HTTP. When `TRIVY_ADAPTER_URL` is set, `TrivyFsScanner`
-and `IncusScanner` upload the prepared workspace to the adapter's filesystem
-endpoint instead of shelling out to a local `trivy` binary — restoring
-first-class Trivy filesystem coverage on the hardened, CLI-free image (#2363).
-The adapter drives container-image scans over the same URL.
-
-If the adapter is unavailable, filesystem/incus scans degrade gracefully to
-`not_applicable` rather than failing the whole scan — Grype still covers those
-artifacts, preserving the no-grade-floor contract. The tarred-workspace upload
-budget is tunable via `MAX_FS_SCAN_UPLOAD_BYTES` (default 64 GiB).
+- **Scan on demand**, with `bypass_dedup`. See [Trigger a Scan](#trigger-a-scan).
+- **Rescan after each database update** (since 1.12.0). Off by default. Set `SCAN_QUEUE_ENABLED=true` and `SCAN_RESCAN_MAX_PER_DAY` to the most distinct files to rescan per day. This covers repositories with `scan_enabled` on. The most recently downloaded files go first.
 
 ## Using the API
 
@@ -148,7 +136,9 @@ curl -X POST https://registry.example.com/api/v1/security/scan \
   -d '{"repository_id": "REPOSITORY_UUID"}'
 ```
 
-The scan runs in the background. For a single artifact, the response lists the new scans in `scan_result_ids`. If the same content was scanned recently, that result is reused; add `"bypass_dedup": true` to scan it again.
+The scan runs in the background, even if scanning is off for the repository. For a single artifact, the response lists the new scans in `scan_result_ids`. If the same content was scanned recently, [that result is reused](#reused-results); add `"bypass_dedup": true` to scan it again.
+
+The request answers `404` if the artifact does not exist or is a cached file of a remote repository.
 
 ### Get Scan Results
 
@@ -165,224 +155,78 @@ GET /api/v1/security/scans/{scan_id}/findings
 
 `GET /api/v1/security/scans` lists scans across artifacts. Filter it with `repository_id`, `artifact_id`, `status` or `scan_type`. Without a repository or artifact, it is for administrators only.
 
-### API Error Responses
+A finding has the severity, CVE, affected component and version, a link to the source and, if there is one, the fixed version.
 
-The scan endpoints return explicit error statuses rather than a misleading
-empty payload:
+`GET /api/v1/security/dashboard` returns totals for the whole instance, such as the number of scans and of critical findings (administrators only). For Prometheus, see [Metrics](/docs/monitoring/metrics/).
 
-| Status | When | Body |
-|--------|------|------|
-| `503 Service Unavailable` | No scanner is configured (`TRIVY_ADAPTER_URL`/`TRIVY_URL` unset) when a scan is requested | `Scanner service not configured` |
-| `404 Not Found` | The requested `scan_id` (or its findings) does not exist | `Scan not found` |
-| `404 Not Found` | The `artifact_id` to scan does not exist, or is a cached file of a remote repository | - |
+### Reading a Result
 
-A `503` here is an operational signal ("scanner not configured"), not a server
-bug — configure a scanner backend and retry.
+Each scanner has its own entry, with its own `status`:
 
-## Download-time enforcement
+| Status | Meaning |
+|--------|---------|
+| `completed` | The scanner ran. Check `scan_completeness` before you read "no findings" as clean. For files that are not packages of a supported format, such as Helm charts, even `complete` can mean that there was nothing the scanner could check. |
+| `failed` | The scanner did not finish. The artifact was **not** checked by it. The reason is in `error_message`. |
+| `not_applicable` | The scanner does not support this file, or Trivy is not available. The artifact was **not** checked by it. |
+| `pending`, `running` | No result yet |
 
-Scan policies (`block_unscanned`, `block_on_fail`, `max_severity`) now gate downloads, not just promotion. Every download path (roughly 30 per-format handlers) runs through a shared gate that checks quarantine status first, then evaluates the repository's scan policy: a quarantined artifact returns `409`, and an artifact that violates an enabled scan policy returns `403`. Repositories with no enabled scan policy are unaffected, since policy evaluation no-ops to "allowed" when no policy matches.
+`scan_completeness` is `complete`, `partial` (only part of the file could be checked) or `not_cataloged` (the scanner recognized no package in it). `scan_completeness_reason` says why.
 
-The `403` response deliberately omits which policy was violated or per-artifact finding counts, because download routes are anonymous-readable for public repositories. Authenticated callers can read the specifics from the security scan endpoints.
+An artifact without any scan was never scanned, or was uploaded while scanning was off.
 
-### Proxy-time scanning
+## Download-time Enforcement
 
-For remote (pull-through) repositories, artifacts can be scanned inline as they are fetched from the upstream, before being served to the client. This applies to the PyPI, npm, and OCI manifest proxy paths, and to virtual-repository serves that resolve to a remote member.
+A scan result alone blocks nothing. Without a scan policy, artifacts with critical findings, failed scans or no scan can all be downloaded.
 
-Because the proxy download path streams the upstream body to avoid buffering large files in memory, inline scanning is bounded by two fixed limits (not environment-configurable):
+A scan policy refuses the download with `403`. `block_unscanned` is satisfied as soon as one scanner has finished. Add `block_on_fail`, so that an artifact is refused when any scanner failed on it, and a quarantine period to [wait for every scanner](/docs/security/policies#wait-for-every-scanner). Files that no scanner supports are not refused. See [Security Policies](/docs/security/policies) for the fields and what policies do not cover.
 
-- A byte ceiling on how large an object may be buffered for scanning. Objects larger than this fall back to a streaming serve (fail-open) or a `423` response (fail-closed) instead of an unbounded in-memory buffer.
-- A wall-clock budget for the inline scan itself, so a slow or contended scan cannot stall the pull indefinitely. OCI manifest scans get a wider budget than file-format scans because the gate also eager-fetches config and layer blobs from the upstream before Grype runs.
+An artifact that is on hold for another reason, such as the [upload quarantine](/docs/reference/environment), answers `409`.
 
-A scan that hits either limit is treated as inconclusive: fail-open configurations serve the artifact with the scan left pending, and fail-closed configurations return `423`. See the [environment variable reference](/docs/reference/environment) for the rate limiting and outbound-request controls that apply to the same proxy paths.
+### Proxy-time Scanning
 
-### Viewing Scan Results
-
-The Artifact Keeper UI displays scan results for each artifact:
-
-1. Navigate to the artifact details page
-2. View the "Security" tab
-3. See vulnerability summary and detailed results
-4. Filter by severity level
-5. View CVE details and remediation guidance
-
-### Scan Status Indicators
-
-Artifacts show visual indicators:
-
-- **Green**: No vulnerabilities or only low severity
-- **Yellow**: Medium severity vulnerabilities found
-- **Orange**: High severity vulnerabilities found
-- **Red**: Critical vulnerabilities found
-- **Gray**: Scan in progress or not yet scanned
-
-### Artifact Details
-
-For each vulnerability:
-
-- CVE identifier and title
-- Severity level with color coding
-- Affected package name and version
-- Fixed version (if available)
-- CVSS score and vector
-- Description and impact
-- Links to external references (NVD, vendor advisories)
-- Remediation recommendations
-
-## Scanning Workflows
-
-### Container Image Scanning
-
-When a Docker image is pushed:
+Scan policies do not check the findings in files that a remote repository fetches from its upstream. Proxy scanning does. It scans each package when a client downloads it, and is off by default. Turn it on for the remote repository:
 
 ```bash
-docker push localhost:8080/my-app:1.0.0
+curl -X PUT https://registry.example.com/api/v1/repositories/npm-remote/security \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"scan_on_proxy": true, "proxy_scan_action": "fail_closed"}'
 ```
 
-If scan on upload is on for the repository, Artifact Keeper:
+:::caution
+Set `proxy_scan_action`. With the default, `fail_open`, the first download of every new package is served before it has been scanned.
+:::
 
-1. Calculates image layer hashes
-2. Checks cache for existing scan results
-3. If not cached, triggers Trivy scan
-4. Stores vulnerability results
-5. Applies security policies
-6. Updates UI with scan status
+| `proxy_scan_action` | New package | Vulnerable package | Scan failed or not possible |
+|---------------------|-------------|--------------------|-----------------------------|
+| `fail_open` (default) | Served, scanned in the background | `403` | Served |
+| `fail_closed` | Scanned first, then served | `403` | `423` |
+| `record_only` | Served, scanned in the background | Served, findings are recorded | Served |
 
-### Package Scanning
+By default, any finding of severity `low` or higher makes a package vulnerable. To refuse only serious findings, also set `"block_on_policy_violation": true` and `severity_threshold` to `critical`, `high`, `medium` or `low`.
 
-When a package is published:
+With `fail_closed`, a client gets `423` when the scan takes too long and has to try again later. From 1.12.0, npm downloads get `503` instead while the scan is still running, because npm retries that. A file over 200 MiB is not scanned: `fail_closed` refuses it and the other actions serve it.
 
-```bash
-npm publish  # or cargo publish, mvn deploy, etc.
-```
+A result is reused for up to 30 days, for all repositories. After an update of the scanner or its database, the package is scanned again when it is next downloaded. Since 1.13.0, with `fail_open` and `record_only`, the earlier result still decides for 6 hours after a database update. Change this with `PROXY_SCAN_DB_GRACE_HOURS`.
 
-Artifact Keeper:
+#### Formats
 
-1. Extracts package metadata
-2. Identifies dependencies
-3. Scans for known vulnerabilities
-4. Checks dependency licenses
-5. Reports security findings
+Proxy scanning works for these formats:
 
-### Helm Chart Scanning
+- **All supported versions:** Maven, Gradle, sbt, npm, PyPI, NuGet, Cargo, Conda, container images, VS Code extensions, and formats that share their handler, such as Yarn and Poetry
+- **Since 1.12.0:** Go, RubyGems, Composer, Conan, CocoaPods, Swift, Pub, Debian, RPM and Alpine
 
-When a Helm chart is pushed:
+For every other format, for example Helm, Terraform, Hugging Face and Generic, the setting is accepted but **files are served without a scan**. `GET /api/v1/formats` shows this for each format in `scan_on_proxy`: `enforced`, or `accepted` for a setting without effect.
 
-```bash
-helm cm-push my-chart-1.0.0.tgz artifact-keeper
-```
+Only packages are scanned, not metadata such as POM files and package indexes.
 
-Artifact Keeper:
+#### Virtual Repositories
 
-1. Extracts chart metadata
-2. Identifies referenced container images
-3. Scans each container image
-4. Aggregates vulnerabilities
-5. Reports chart-level security status
-
-## Scanner Details
-
-### Trivy Scanner
-
-Trivy integration provides comprehensive scanning:
-
-- **OS Packages**: Detects vulnerabilities in Alpine, Debian, Ubuntu, RHEL, etc.
-- **Language Dependencies**: Scans npm, PyPI, Maven, Cargo, Bundler, etc.
-- **Container Images**: Full image layer analysis
-- **Filesystem Scanning**: Direct filesystem vulnerability detection
-
-### Grype Scanner
-
-Alternative scanner with different vulnerability database.
-
-### Dependency Scanner
-
-Language-specific vulnerability scanning.
-
-## Performance Optimization
-
-### Scan Caching
-
-Hash-based caching eliminates redundant scans:
-
-```rust
-// Pseudocode example
-async fn scan_artifact(artifact: &Artifact) -> ScanResult {
-    let hash = artifact.content_hash();
-
-    // Check cache
-    if let Some(cached) = cache.get(hash).await {
-        if !cached.is_expired() {
-            return cached.results;
-        }
-    }
-
-    // Perform scan
-    let results = trivy_scan(artifact).await?;
-
-    // Cache results
-    cache.set(hash, results.clone()).await;
-
-    results
-}
-```
-
-### Parallel Scanning
-
-Multiple artifacts scanned concurrently:
-
-- Configurable worker pool
-- Queue-based processing
-- Priority scanning for critical artifacts
-
-### Incremental Scanning
-
-For container images:
-
-- Only scan new layers
-- Reuse results for unchanged base layers
-- Significantly faster for layered builds
-
-## Monitoring and Metrics
-
-### Scan Metrics
-
-Track scanning performance:
-
-- Total scans performed
-- Average scan duration
-- Cache hit rate
-- Vulnerabilities found by severity
-- Scanner availability
-
-### Security Dashboard
-
-Totals for the whole instance, such as the number of scans and of critical findings (administrators only):
-
-```bash
-GET /api/v1/security/dashboard
-```
-
-For scan counts and durations in Prometheus, see [Metrics](/docs/monitoring/metrics/).
+A download through a virtual repository is scanned if `scan_on_proxy` is on for the virtual repository or for the remote member that has the file. The stricter settings of the two apply. If only the virtual repository has it on, clients can still download unscanned files from the member directly. Turn it on for the member too, or do not give clients access to the member.
 
 ## Troubleshooting
 
-### Fail-Closed on Scan Error
-
-Since v1.3.0, a scan that errors **fails closed**: the artifact is no longer
-reported clean when the scanner itself fails (#2240). An errored scan is
-recorded as a failure rather than an empty/clean result, so security policies
-that block on scan status will not be satisfied by a scanner outage. (A scan
-that runs successfully against an unscannable artifact type still records
-`not_applicable` — that is distinct from an error.)
-
-### Scan Failures
-
-Check scanner connectivity:
-
-```bash
-curl http://trivy:8080/healthz
-```
+### Failed Scans
 
 A failed scan has the reason in `error_message`:
 
@@ -390,60 +234,25 @@ A failed scan has the reason in `error_message`:
 GET /api/v1/security/scans/{scan_id}
 ```
 
-There is no scan log in the API. More detail is in the backend's log.
-
-### Slow Scans
-
-Enable debug logging:
+There is no scan log in the API. More detail is in the backend's log. For debug messages, set:
 
 ```bash
 RUST_LOG=info,artifact_keeper_backend=debug
 ```
 
-Monitor scanner resources:
+### Trivy Results Are Missing
+
+If Trivy scans are `not_applicable` or do not appear, check that `TRIVY_ADAPTER_URL` is set and that the adapter is ready. With Docker Compose:
 
 ```bash
-docker stats trivy
+docker compose exec backend curl -i http://scanner-adapter:8080/probe/ready
 ```
 
-### Database Issues
+It answers `200` once the adapter has its vulnerability database.
 
-Update vulnerability database:
+### Scans Stay in `running`
 
-```bash
-# Trivy
-trivy image --download-db-only
-
-# Grype
-grype db update
-```
-
-## Best Practices
-
-### Regular Updates
-
-- Keep scanner databases updated
-- Run periodic rescans for old artifacts
-- Monitor for new CVE disclosures
-
-### Severity Handling
-
-- Set appropriate severity thresholds
-- Automate critical vulnerability alerts
-- Define remediation SLAs by severity
-
-### Integration
-
-- Integrate with CI/CD pipelines
-- Block deployments based on scan results
-- Automate security reporting
-
-### Performance
-
-- Use hash-based caching
-- Enable parallel scanning
-- Monitor cache hit rates
-- Tune scanner timeouts
+Each instance runs 4 scans at a time (`MAX_CONCURRENT_SCAN_EXTRACTIONS`); the others wait. A scan that has been running for 30 minutes (`STUCK_SCAN_THRESHOLD_SECS`) is marked as failed.
 
 ## See Also
 

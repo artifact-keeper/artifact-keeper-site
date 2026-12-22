@@ -56,8 +56,8 @@ curl -X POST https://registry.example.com/api/v1/security/policies \
 | `name` | Yes | - | - |
 | `repository_id` | No | Limits the policy to one repository. Without it, the policy is global. | - |
 | `max_severity` | Yes | Artifacts with an open finding of this severity or higher: `critical`, `high`, `medium` or `low`. `high` refuses high and critical. | Download, promotion |
-| `block_unscanned` | No, default `true` | Artifacts whose scan is missing, still running or failed. Files that no scanner supports are not refused. | Download, promotion |
-| `block_on_fail` | Yes | Artifacts for which the latest scan of any scanner failed | Download |
+| `block_unscanned` | No, default `true` | Artifacts that no scanner has finished scanning. One finished scanner is enough to pass, even if others are still running or have failed: see [Wait for Every Scanner](#wait-for-every-scanner). Files that no scanner supports are not refused. Operating system packages without a [known release](/docs/security/scanning#what-is-not-covered) stay refused in the latest patch releases. | Download, promotion |
+| `block_on_fail` | Yes | Artifacts for which the latest scan of any scanner failed. A scanner that is still running does not count. | Download |
 | `block_uncataloged` | No, default `false` | Since 1.12.0. Artifacts in which a scanner found nothing it could identify, so that "no findings" means nothing. | Download, promotion |
 | `min_staging_hours` | No | Artifacts uploaded less than this many hours ago | Promotion |
 | `max_artifact_age_days` | No | Nothing: older artifacts only get a warning in the promotion result | Promotion |
@@ -66,13 +66,36 @@ curl -X POST https://registry.example.com/api/v1/security/policies \
 
 If several policies apply to a repository, a download must pass all of them, global ones included. A promotion uses one policy, the repository's own before a global one, except that the `predicates` of all of them apply. Have at most one policy per repository to keep promotions predictable.
 
+### Wait for Every Scanner
+
+Several scanners can check one artifact, one after the other. `block_unscanned` stops refusing the artifact when the first of them has finished, so a policy alone can let it be downloaded before a later scanner reports a finding. To close that gap for uploads, combine three settings:
+
+1. `block_unscanned`, for artifacts that no scanner has finished.
+2. `block_on_fail`, for artifacts on which a scanner failed.
+3. An upload quarantine period on the repository, for the time while scanners are running:
+
+```bash
+curl -X PATCH https://registry.example.com/api/v1/repositories/my-repo \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"quarantine_enabled": true, "quarantine_duration_minutes": 240}'
+```
+
+Since 1.11.16, 1.12.8 and 1.13.2, a clean result ends the quarantine only after every scanner has finished or failed. In earlier releases of each series, the first clean result could end it.
+
+**The quarantine also ends when its period is over, even if scanners are still running.** From then on only the policy decides, and one finished scanner is enough for `block_unscanned`. Choose a period longer than all scanners together need for your largest artifact, including the time the scan waits in the queue. The default is 60 minutes.
+
+:::caution
+A quarantine is stricter than `max_severity`. If a scan reports any finding, even a low one, that does not violate a policy, the artifact is **rejected**, and that [cannot be undone](#unblock-an-artifact).
+:::
+
 ### Differences on Promotion
 
 A [promotion](/docs/advanced/staging-promotion#promotion-gates) is checked against the policy of the source repository, but not in the same way as a download:
 
 - An artifact that is on hold is refused. An artifact goes on hold when it violates a policy at the end of a scan, so most violations stop a promotion this way.
 - For an artifact that is not on hold, for example because you created the policy after the scan, medium findings only produce a warning, even with `max_severity` set to `medium` or `low`. Low findings are ignored.
-- `block_on_fail` is not checked at promotion itself. Set `block_unscanned` as well.
+- `block_on_fail` is not checked at promotion itself. A failed scan stops a promotion only if the policy already existed at the time, because the artifact is then on hold. `block_unscanned` refuses only artifacts that no scanner has finished.
 - An administrator can bypass the policy, but not a hold, with `skip_policy_check`. The bypass is recorded in the promotion history.
 
 Without any policy, a promotion is still refused if the artifact has critical findings, but an unscanned artifact is promoted.
@@ -127,7 +150,7 @@ curl -X POST https://registry.example.com/api/v1/quarantine/$ARTIFACT_ID/release
 
 A release lifts only the hold. A policy that still refuses the artifact keeps blocking it.
 
-A **rejected** artifact cannot be unblocked: the release call answers HTTP 409, and neither a clean rescan nor an acknowledged finding clears the rejection. An artifact is rejected by an administrator, or by a scan that reports any finding, without violating a policy, while the artifact is still in the [upload quarantine](/docs/reference/environment).
+A **rejected** artifact cannot be unblocked: the release call answers HTTP 409, and neither a clean rescan nor an acknowledged finding clears the rejection. An artifact is rejected by an administrator, or by the scan of an artifact that was uploaded under an [upload quarantine](/docs/reference/environment), if it reports any finding without violating a policy. This also happens when the scan finishes after the quarantine period is over.
 
 ## Restrict by Origin
 

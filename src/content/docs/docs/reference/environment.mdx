@@ -821,7 +821,7 @@ With Docker Compose, a line in `.env` reaches the backend only if the `environme
 
 Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy).
 
-With `QUARANTINE_ENABLED`, a new artifact cannot be downloaded until its scan finishes or the hold ends (60 minutes by default). If the scan finishes during the hold and reports any finding, even a low one, the artifact is blocked. Unless the findings violate a scan policy, which holds the artifact under that policy, this is a rejection, and neither an administrator's release nor a later clean scan clears it. If no scan finishes in time, the hold ends without a verdict. Leave the setting out if only the severity in the scan policy below should decide.
+With `QUARANTINE_ENABLED`, a new artifact cannot be downloaded until its scan finishes or the hold ends (60 minutes by default). If the scan finishes during the hold and reports any finding, even a low one, the artifact is blocked. Unless the findings violate a scan policy, which holds the artifact under that policy, this is a rejection, and neither an administrator's release nor a later clean scan clears it. If the scanners are not all done in time, the hold ends without a verdict and the artifact can be downloaded, unless a scan policy refuses it. Findings reported after that still block it. Leave the setting out if only the severity in the scan policy below should decide.
 
 To scan every upload and block vulnerable artifacts, make these two calls for each hosted repository:
 
@@ -832,8 +832,8 @@ curl -X PUT https://registry.example.com/api/v1/repositories/my-repo/security \
   -H "Content-Type: application/json" \
   -d '{"scan_enabled": true, "scan_on_upload": true}'
 
-# Refuse downloads of artifacts with high or critical findings, not yet
-# scanned, or whose scan failed. Files that no scanner supports are still served.
+# Refuse downloads of artifacts with high or critical findings, that no
+# scanner has finished scanning, or on which a scanner failed. Files that no scanner supports are still served.
 curl -X POST https://registry.example.com/api/v1/security/policies \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
