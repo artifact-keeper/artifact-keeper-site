@@ -480,6 +480,7 @@ Scanning on upload and blocking are not environment settings:
 |----------|----------|---------|-------------|
 | `DEPENDENCY_TRACK_URL` | No | - | Dependency-Track API URL for vulnerability management |
 | `DEPENDENCY_TRACK_API_KEY` | No | - | Dependency-Track API key |
+| `DEPENDENCY_TRACK_API_KEY_FILE` | No | - | Path to a file with the API key. Used when `DEPENDENCY_TRACK_API_KEY` is not set. The file is read when the key is needed, not at startup, so it may be created after the backend has started. |
 | `DEPENDENCY_TRACK_ENABLED` | No | `false` | Enable Dependency-Track integration. Also needs the URL and an API key. |
 | `DEPENDENCY_TRACK_MAVEN_EXCLUDED_CLASSIFIERS` | No | - | Since 1.13.0. Comma-separated Maven classifiers that are not sent to Dependency-Track, for example `sources,javadoc,tests`. Other scanners still scan them. |
 | `DEPENDENCY_TRACK_AUTO_COLLECTIONS` | No | `false` | Since 1.13.0. `true` groups the versions of a Maven artifact under one collection project. Needs Dependency-Track 4.14. |
