@@ -10,7 +10,7 @@ is a first-class record of a CI/CD run — its name, build number, VCS metadata,
 status, and the artifacts it produced. Your pipeline calls the API to create a build,
 attach the artifacts it published, and mark it complete; the UI then renders it.
 
-All Builds endpoints are mounted under `/api/v1/builds`.
+All Builds endpoints are mounted under `/api/v1/builds`. Send that path without a trailing slash: `/api/v1/builds/` returns `404`.
 
 ## Authentication
 
@@ -21,10 +21,12 @@ Every Builds endpoint requires authentication. Send a bearer token in the
 Authorization: Bearer <access_token>
 ```
 
-You can obtain a token from `POST /auth/login`, or (recommended for pipelines) use a
+You can obtain a token from `POST /api/v1/auth/login`, or (recommended for pipelines) use a
 long-lived API token issued to a service account. See the
 [REST API Reference](/docs/reference/api/) and
 [Authentication & RBAC](/docs/advanced/auth/) for how to obtain and scope tokens.
+
+Creating a build, updating it and attaching artifacts need a token with the `write:artifacts` scope. Only the user who created a build, or an administrator, can update it or attach artifacts to it, so use the same account for every step of a pipeline.
 
 Requests without a valid token receive `401 Authentication required`.
 
@@ -37,12 +39,11 @@ with your own. The API prefix is always `/api/v1`.
 
 | Method | Path | Purpose |
 | ------ | ---- | ------- |
-| `POST` | `/api/v1/builds/` | Create a build (starts in `running`) |
-| `GET`  | `/api/v1/builds/` | List builds (paginated, filterable) |
+| `POST` | `/api/v1/builds` | Create a build (starts in `running`) |
+| `GET`  | `/api/v1/builds` | List builds (paginated, filterable) |
 | `GET`  | `/api/v1/builds/{id}` | Fetch a single build |
 | `PUT`  | `/api/v1/builds/{id}` | Update a build's status (and finish time) |
 | `POST` | `/api/v1/builds/{id}/artifacts` | Attach artifacts to a build |
-| `GET`  | `/api/v1/builds/diff` | Diff the artifacts of two builds |
 
 ## Build status values
 
@@ -67,7 +68,7 @@ enum — so they are the authoritative set the server will accept.
 
 ## Create a build
 
-`POST /api/v1/builds/`
+`POST /api/v1/builds`
 
 Creates a build record. Only `name` and `build_number` are required; the VCS and
 `metadata` fields are optional but recommended so the UI can link back to source.
@@ -107,7 +108,7 @@ Creates a build record. Only `name` and `build_number` are required; the VCS and
 Capture the `id` from this response — you need it to attach artifacts and update status.
 
 ```bash
-BUILD_ID=$(curl -sf -X POST https://registry.example.com/api/v1/builds/ \
+BUILD_ID=$(curl -sf -X POST https://registry.example.com/api/v1/builds \
   -H "Authorization: Bearer $AK_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -125,7 +126,11 @@ BUILD_ID=$(curl -sf -X POST https://registry.example.com/api/v1/builds/ \
 
 Attach one or more artifacts to a build. At least one artifact is required, and each
 artifact must have a non-empty `name` and `path`. `module_name` is optional and groups
-artifacts under a build module.
+artifacts under a build module. `checksum_sha256` and `size_bytes` are required.
+
+Set `path` to `<repository-key>/<path>` of an artifact that is already in Artifact Keeper. Other users see an
+attached artifact only when its `path` names an existing artifact they can read. Attaching records the details; it
+does not upload the file.
 
 **Request body:**
 
@@ -135,7 +140,7 @@ artifacts under a build module.
     {
       "module_name": "server",
       "name": "my-service.tar.gz",
-      "path": "dist/my-service.tar.gz",
+      "path": "generic-local/my-service/42/my-service.tar.gz",
       "checksum_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "size_bytes": 10485760
     }
@@ -150,7 +155,7 @@ curl -sf -X POST "https://registry.example.com/api/v1/builds/$BUILD_ID/artifacts
   -d "{
     \"artifacts\": [{
       \"name\": \"my-service.tar.gz\",
-      \"path\": \"dist/my-service.tar.gz\",
+      \"path\": \"generic-local/my-service/42/my-service.tar.gz\",
       \"checksum_sha256\": \"$(sha256sum dist/my-service.tar.gz | cut -d' ' -f1)\",
       \"size_bytes\": $(stat -c%s dist/my-service.tar.gz)
     }]
@@ -162,7 +167,8 @@ curl -sf -X POST "https://registry.example.com/api/v1/builds/$BUILD_ID/artifacts
 `PUT /api/v1/builds/{id}`
 
 Update the build's status once the pipeline finishes. Include `finished_at` on the
-final update so the backend computes `duration_ms` (from `started_at` to `finished_at`).
+final update so the backend computes `duration_ms` (from `started_at` to `finished_at`). An update without
+`finished_at` clears a finish time that was set before.
 
 **Request body:**
 
@@ -185,7 +191,7 @@ correct outcome.
 
 ## List and inspect builds
 
-`GET /api/v1/builds/` returns a paginated list. Supported query parameters:
+`GET /api/v1/builds` returns a paginated list. Supported query parameters:
 
 - `page` (default `1`)
 - `per_page` (default `20`, max `100`)
@@ -194,26 +200,16 @@ correct outcome.
 - `sort_order` — `asc` (default) or `desc` by build number
 
 ```bash
-curl -sf "https://registry.example.com/api/v1/builds/?status=success&per_page=50&sort_order=desc" \
+curl -sf "https://registry.example.com/api/v1/builds?status=success&per_page=50&sort_order=desc" \
   -H "Authorization: Bearer $AK_TOKEN" | jq
 ```
 
 `GET /api/v1/builds/{id}` returns a single build.
 
-## Diff two builds
-
-`GET /api/v1/builds/diff?build_a=<id>&build_b=<id>` compares the artifacts of two builds
-and returns `added`, `removed`, and `modified` lists:
-
-```bash
-curl -sf "https://registry.example.com/api/v1/builds/diff?build_a=$OLD&build_b=$NEW" \
-  -H "Authorization: Bearer $AK_TOKEN" | jq
-```
-
 ## End-to-end CI example
 
-The example below creates a build, attaches the artifact it produced, and marks the
-build complete — after which the run appears on the Builds screen. Store the instance
+The example below creates a build, uploads the artifact it produced to a Generic repository with the
+key `generic-local`, attaches it, and marks the build complete — after which the run appears on the Builds screen. Store the instance
 URL and token as pipeline secrets.
 
 <Tabs>
@@ -240,7 +236,7 @@ jobs:
 
       - name: Register build
         run: |
-          BUILD_ID=$(curl -sf -X POST "$AK_URL/api/v1/builds/" \
+          BUILD_ID=$(curl -sf -X POST "$AK_URL/api/v1/builds" \
             -H "Authorization: Bearer $AK_TOKEN" \
             -H "Content-Type: application/json" \
             -d "{
@@ -253,6 +249,12 @@ jobs:
             }" | jq -r '.id')
           echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
 
+      - name: Upload artifact
+        run: |
+          curl -sf -T dist/my-service.tar.gz \
+            -H "Authorization: Bearer $AK_TOKEN" \
+            "$AK_URL/api/v1/repositories/generic-local/artifacts/my-service/${{ github.run_number }}/my-service.tar.gz"
+
       - name: Attach artifacts
         run: |
           curl -sf -X POST "$AK_URL/api/v1/builds/$BUILD_ID/artifacts" \
@@ -261,7 +263,7 @@ jobs:
             -d "{
               \"artifacts\": [{
                 \"name\": \"my-service.tar.gz\",
-                \"path\": \"dist/my-service.tar.gz\",
+                \"path\": \"generic-local/my-service/${{ github.run_number }}/my-service.tar.gz\",
                 \"checksum_sha256\": \"$(sha256sum dist/my-service.tar.gz | cut -d' ' -f1)\",
                 \"size_bytes\": $(stat -c%s dist/my-service.tar.gz)
               }]
@@ -298,7 +300,7 @@ publish:
   script:
     - make build   # produces dist/my-service.tar.gz
     - |
-      BUILD_ID=$(curl -sf -X POST "$AK_URL/api/v1/builds/" \
+      BUILD_ID=$(curl -sf -X POST "$AK_URL/api/v1/builds" \
         -H "Authorization: Bearer $AK_TOKEN" \
         -H "Content-Type: application/json" \
         -d "{
@@ -310,13 +312,17 @@ publish:
           \"vcs_branch\": \"${CI_COMMIT_REF_NAME}\"
         }" | jq -r '.id')
     - |
+      curl -sf -T dist/my-service.tar.gz \
+        -H "Authorization: Bearer $AK_TOKEN" \
+        "$AK_URL/api/v1/repositories/generic-local/artifacts/my-service/${CI_PIPELINE_IID}/my-service.tar.gz"
+    - |
       curl -sf -X POST "$AK_URL/api/v1/builds/$BUILD_ID/artifacts" \
         -H "Authorization: Bearer $AK_TOKEN" \
         -H "Content-Type: application/json" \
         -d "{
           \"artifacts\": [{
             \"name\": \"my-service.tar.gz\",
-            \"path\": \"dist/my-service.tar.gz\",
+            \"path\": \"generic-local/my-service/${CI_PIPELINE_IID}/my-service.tar.gz\",
             \"checksum_sha256\": \"$(sha256sum dist/my-service.tar.gz | cut -d' ' -f1)\",
             \"size_bytes\": $(stat -c%s dist/my-service.tar.gz)
           }]
@@ -330,6 +336,8 @@ publish:
 
 </TabItem>
 </Tabs>
+
+The GitLab job has no failure step: if it stops early, the build stays in `running`.
 
 After the pipeline runs, open the **Builds** screen in the web UI — the new build,
 its artifacts, and its final status will be listed.
