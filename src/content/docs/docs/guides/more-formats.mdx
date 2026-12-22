@@ -555,6 +555,8 @@ https://artifacts.example.com/api/v1/repositories/eclipse/download/1.0.0/
 
 This works without a login only if the repository is public. New repositories are private.
 
+By default one client IP can download 30 files per minute from this address. Installing a larger feature then fails with `429`; raise [`RATE_LIMIT_PRESIGN_PER_MIN`](/docs/reference/environment/) on the backend.
+
 ## Generic
 
 Store any file type at an arbitrary path through the repository REST API.

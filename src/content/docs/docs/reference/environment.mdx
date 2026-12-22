@@ -50,7 +50,7 @@ This works for:
 - **Integrations:** `SMTP_PASSWORD`, `OPENSEARCH_PASSWORD`, `PEER_API_KEY`, `GITHUB_TOKEN`, `DEPENDENCY_TRACK_API_KEY`, `TRIVY_ADAPTER_TOKEN`, `TRIVY_ADAPTER_VULNDB_TOKEN`
 - **Encryption keys:** `AK_WEBHOOK_SECRET_KEY`, `MIGRATION_ENCRYPTION_KEY`
 
-If both variables are set, the one without `_FILE` is used. Spaces and line breaks around the secret in the file are ignored. A file that is missing or empty is an error, not an unset secret: for `DATABASE_URL`, `JWT_SECRET`, `ADMIN_PASSWORD`, `OIDC_CLIENT_SECRET`, `OPENSEARCH_PASSWORD`, `PEER_API_KEY` and `SMTP_PASSWORD` the backend does not start. For `LDAP_BIND_PASSWORD` and `GITHUB_TOKEN` it logs an error and goes on without the secret.
+If both variables are set, the one without `_FILE` is used. Spaces and line breaks around the secret in the file are ignored. A file that is missing or empty is an error, not an unset secret: for `DATABASE_URL`, `JWT_SECRET`, `ADMIN_PASSWORD`, `OIDC_CLIENT_SECRET`, `OPENSEARCH_PASSWORD`, `PEER_API_KEY` and `SMTP_PASSWORD` the backend does not start. For `LDAP_BIND_PASSWORD` and `GITHUB_TOKEN` it logs an error and goes on without the secret. `DEPENDENCY_TRACK_API_KEY_FILE` is an exception: it is read when the key is needed, and until the file exists Dependency-Track is only reported as not ready.
 
 ## Database
 
@@ -81,7 +81,7 @@ If both variables are set, the one without `_FILE` is used. Spaces and line brea
 | `ADMIN_PASSWORD` | No | auto-generated | Admin password for first-time setup. If not set, a random password is generated and written to `{STORAGE_PATH}/admin.password` (default: `/data/storage/admin.password`). The API is locked until the admin changes this password. Set this env var to skip the setup lock entirely. |
 | `SKIP_ADMIN_PROVISIONING` | No | `false` | Skip built-in admin user creation on first boot. Use for SSO-only deployments where admin roles are assigned via OIDC/LDAP/SAML group mapping. |
 | `SSO_ENCRYPTION_KEY` | No | `JWT_SECRET` | Encryption key for storing OIDC/LDAP/SAML client secrets in the database. When unset, `JWT_SECRET` is used. |
-| `ALLOW_LOCAL_ADMIN_LOGIN` | No | `false` | While an SSO provider is enabled, the login page hides the username and password form. `true` shows it. This setting changes the login page only: local administrators can always log in with their password, and other local users cannot, whether it is set or not. To refuse local administrator logins too, use `SSO_DISABLE_ADMIN_BREAK_GLASS` under [Security Hardening](#security-hardening). |
+| `ALLOW_LOCAL_ADMIN_LOGIN` | No | `false` | While an SSO provider is enabled, the login page hides the username and password form. `true` shows it. This setting changes the login page only: in the web UI and the API, local administrators can log in with their password and other local users cannot, whether it is set or not. To refuse local administrator logins too, use `SSO_DISABLE_ADMIN_BREAK_GLASS` under [Security Hardening](#security-hardening). |
 | `SETUP_PASSWORD_HINT` | No | - | Free-text hint shown alongside the setup lock, telling operators how to retrieve the generated admin password (e.g. a `kubectl exec` command or a link to internal documentation). Leave unset to keep the built-in Docker Compose default. Whitespace-only values are ignored. |
 | `MIGRATION_ENCRYPTION_KEY` | No | built-in key | Encrypts the credentials of saved [migration](/docs/migration/from-nexus) source connections. The built-in key is the same in every installation, so set your own before you save a connection. |
 | `API_TOKEN_EXPIRATION_REQUIRED` | No | - | Fixes the expiration policy for new API tokens. `true` makes every new token expire, `false` does not. When it is set, the policy comes from these `API_TOKEN_EXPIRATION_*` variables and cannot be changed through the API. When it is unset, the other four are ignored and the policy is the one set with `PUT /api/v1/admin/settings/token-policy`. Tokens that already exist are never changed. |
@@ -115,7 +115,7 @@ Since 1.12.0. With this on, a client without a browser, such as the `ak` CLI, sh
 | `DEVICE_AUTH_CODE_REQUESTS_PER_WINDOW` | No | `10` | Codes one client IP may request per `RATE_LIMIT_WINDOW_SECS` |
 | `DEVICE_AUTH_MAX_FAILED_ATTEMPTS_PER_USER` | No | `5` | Wrong codes one user may enter per window before further attempts get `429` |
 | `DEVICE_AUTH_MAX_FAILED_ATTEMPTS_PER_IP` | No | `20` | The same limit per client IP |
-| `DEVICE_AUTH_FAILED_ATTEMPT_WINDOW_SECS` | No | `900` | Window for the two limits above, in seconds |
+| `DEVICE_AUTH_FAILED_ATTEMPT_WINDOW_SECS` | No | `900` | Window for the two limits above, in seconds (`60` to `86400`) |
 
 ## Password Policy
 
@@ -171,7 +171,7 @@ These settings apply to local users only. SSO users authenticate through their i
 | `LDAP_ADMIN_GROUP_DN` | No | - | DN of the group whose members are administrators. Unsetting it also removes an admin group that was set on this provider through the API. |
 | `LDAP_USE_STARTTLS` | No | `false` | Upgrade an `ldap://` connection to TLS with STARTTLS |
 | `LDAP_CA_CERT_PATH` | No | `CUSTOM_CA_CERT_PATH` | PEM file with the CA certificate for the LDAP server |
-| `LDAP_INSECURE_TLS` | No | `false` | `true` accepts any certificate from the LDAP server. **For testing only:** anyone on the network path can then read the passwords users log in with. Use `LDAP_CA_CERT_PATH` for a private CA. |
+| `LDAP_INSECURE_TLS` | No | `false` | `true` accepts any certificate from the LDAP server, for every LDAP provider. **For testing only:** anyone on the network path can then read the passwords users log in with, or pretend to be the directory and log in as any LDAP user, including an administrator. Use `LDAP_CA_CERT_PATH` for a private CA. |
 | `LDAP_SYNC_DEACTIVATE` | No | `false` | `true` deactivates users who are gone from the directory, or no longer match `LDAP_USER_FILTER`, and revokes their tokens and sessions. By default the sync only logs them, so **their API tokens keep working** until you deactivate them. |
 | `LDAP_SYNC_MAX_DEACTIVATE` | No | `25` | Safety limit: if one sync would deactivate more users of a provider than this, it deactivates none and logs an error |
 | `LDAP_SYNC_MAX_DEACTIVATE_PERCENT` | No | `10` | The same limit as a percentage of the provider's users. It does not apply to a single user. |
@@ -185,7 +185,7 @@ Since 1.12.0. By default, npm, Maven, pip and other package clients cannot log i
 | `LDAP_BASIC_AUTH_PASSTHROUGH` | No | `false` | Accept LDAP usernames and passwords from package clients. Docker and other OCI clients are not affected. |
 | `LDAP_BASIC_AUTH_CACHE_TTL_SECS` | No | `300` | How long an accepted password is reused without asking the directory. `0` asks every time. |
 | `LDAP_BASIC_AUTH_FAILURE_TTL_SECS` | No | `60` | The same for a refused password |
-| `LDAP_BASIC_AUTH_MAX_FAILED_PASSWORDS` | No | `3` | Different wrong passwords for one username that are passed on to the directory per window. Keep it below the lockout threshold of your directory. `0` removes the limit. |
+| `LDAP_BASIC_AUTH_MAX_FAILED_PASSWORDS` | No | `3` | Different wrong passwords for one username that are passed on to the directory per window. After that, every password that is not already cached is refused until the window ends. Each backend instance counts for itself, so keep this number times the number of instances below the lockout threshold of your directory. `0` removes the limit. |
 | `LDAP_BASIC_AUTH_FAILED_WINDOW_SECS` | No | `1800` | That window, in seconds. Make it at least as long as the lockout window of your directory. |
 
 :::caution
@@ -289,7 +289,7 @@ All storage variables are read by the **backend** process.
 | `STORAGE_DISK_BLOCK_PERCENT` | No | `0` (off) | Since 1.13.0. Measured on the same volumes as `STORAGE_DISK_WARN_PERCENT`. When the fullest is this full, writes that store new bytes are refused with `403 DISK_THRESHOLD_EXCEEDED` before the body is read. Downloads, deletes, lifecycle and garbage collection keep working. |
 | `STORAGE_DISK_CHECK_INTERVAL_SECS` | No | `5` | Since 1.13.0. How often the volume's usage is measured, in seconds (minimum `1`). Requests read the cached measurement. |
 | `DOWNLOAD_VERIFY_SKIP_CLIENT_VERIFIED` | No | - | Since 1.13.0. Set to `oci` to skip serve-time SHA-256 verification of OCI blob pulls, where the client checks the digest itself. Saves backend CPU on large pulls. Other values are logged and ignored; every other route keeps verifying. |
-| `DOWNLOAD_VERIFY_CHECKSUMS` | No | `true` | Check the SHA-256 of a stored file while it is downloaded, and refuse or abort the download if it does not match. `false` turns the check off: **a file that was damaged or changed in storage is then served without a warning.** Leave it on unless your clients check every file themselves. |
+| `DOWNLOAD_VERIFY_CHECKSUMS` | No | `true` | Check the SHA-256 of a stored file while it is downloaded, and refuse or abort the download if it does not match. Downloads redirected to a presigned URL are not checked, because they do not pass through the backend. `false` turns the check off: **a file that was damaged or changed in storage is then served without a warning.** Leave it on unless your clients check every file themselves. |
 | `STORAGE_SCRUB_INTERVAL_SECS` | No | `0` (off) | How often a background job reads stored files again and records the ones that are corrupt or missing, in seconds (minimum `60`). It only reports; it changes nothing. `POST /api/v1/admin/storage-scrub` starts a pass by hand. |
 | `STORAGE_SCRUB_MAX_OBJECTS` | No | `500` | Files checked per pass |
 | `STORAGE_SCRUB_MAX_BYTES` | No | `2147483648` | Bytes read per pass (2 GiB) |
@@ -301,8 +301,8 @@ These bound how long a request waits when the object store cannot be reached. Th
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `STORAGE_CONNECT_TIMEOUT_SECS` | No | `3` | Longest wait for one connection attempt |
-| `STORAGE_OPERATION_TIMEOUT_SECS` | No | `15` | How long a failing check, list or delete request is retried |
-| `STORAGE_BULK_RETRY_TIMEOUT_SECS` | No | `180` | How long a failing upload or download of an object is retried, counted from its start. Keep it longer than your slowest transfer, or that transfer gets no retry. |
+| `STORAGE_OPERATION_TIMEOUT_SECS` | No | `15` | S3 only. How long a failing check, list or delete request is retried |
+| `STORAGE_BULK_RETRY_TIMEOUT_SECS` | No | `180` | S3 only. How long a failing upload or download of an object is retried, counted from its start. Keep it longer than your slowest transfer, or that transfer gets no retry. |
 
 ### Instance Quotas
 
@@ -461,7 +461,7 @@ Delivery timeout and retry count are built in: each attempt times out after 30 s
 | `SCAN_WORKER_ENABLED` | No | `true` | Since 1.12.0. With the queue on, whether this instance runs scan jobs. Set `false` on instances that should only serve requests, and keep at least one with `true`. |
 | `SCAN_WORKER_CONCURRENCY` | No | `4` | Since 1.12.0. Queued scan jobs this instance runs at once. The default is lower if `MAX_CONCURRENT_SCAN_EXTRACTIONS` is; raise both together. |
 | `SCAN_WORKER_TRIVY_ADAPTER_URL` | No | `TRIVY_ADAPTER_URL` | Since 1.12.0. A different scanner-adapter for the queued scans of this instance |
-| `AK_PROXY_SCAN_QUEUE_WAIT_SECS` | No | `60` | Since 1.12.0. How long a download from a remote repository waits for its scan to start |
+| `AK_PROXY_SCAN_QUEUE_WAIT_SECS` | No | `60` | Since 1.12.0. How long a download from a remote repository that must be scanned first waits for its scan to start |
 | `GITHUB_TOKEN` | No | - | GitHub token for downloading advisory databases during scanning |
 | `SCAN_VULN_DB_MAX_AGE_HOURS` | No | - (off) | Since 1.13.0. Marks a scanner's vulnerability database stale, with a warning and the `ak_scanner_vuln_db_stale` gauge, when it is older than this many hours. Unset or `0`: never stale. A stale database only reports; verdicts are unchanged. |
 | `PROXY_SCAN_DB_GRACE_HOURS` | No | `6` | Since 1.13.0. After a vulnerability database update, how long a cached proxy package's previous verdict still decides pulls on `fail_open` and `record_only` repositories while it is re-graded in the background (maximum `72`). `0` re-scans on the next pull, as before. |
@@ -517,11 +517,11 @@ The built-in rate limiter is per-instance (in-memory). For multi-instance deploy
 | `RATE_LIMIT_REGISTRY_PER_MIN` | No | `100000` | Since 1.13.0. Requests per window on package and Docker/OCI routes, per user or token owner |
 | `RATE_LIMIT_REGISTRY_PER_IP_PER_MIN` | No | `50000` | Since 1.13.0. The same per client IP. It applies to anonymous clients, and to signed-in ones only when `RATE_LIMIT_TRUSTED_PROXY_CIDRS` is set. |
 | `RATE_LIMIT_SEARCH_PER_MIN` | No | `300` | Search requests per window |
-| `RATE_LIMIT_PRESIGN_PER_MIN` | No | `30` | Requests for presigned download URLs per window and client IP |
+| `RATE_LIMIT_PRESIGN_PER_MIN` | No | `30` | Downloads through `/api/v1/repositories/{key}/download/` per window and client IP, for signed-in users too and whether or not presigned URLs are on. Further downloads get `429`. Raise it if clients fetch many files this way, for example from an Eclipse update site. |
 | `RATE_LIMIT_WINDOW_SECS` | No | `60` | Window duration in seconds for the auth/API buckets |
 | `RATE_LIMIT_EXEMPT_USERNAMES` | No | - | Comma-separated list of usernames exempt from rate limiting. Useful for CI/CD pipelines, automation bots, and build systems. |
 | `RATE_LIMIT_EXEMPT_SERVICE_ACCOUNTS` | No | `false` | Exempt all service accounts from rate limiting |
-| `RATE_LIMIT_TRUSTED_CIDRS` | No | - | Comma-separated CIDRs whose requests are never rate limited. **This includes the login limiter, so passwords can be guessed without limit from these addresses.** List only single hosts or small ranges that you control, never a range that contains your reverse proxy or your users. Not to be confused with `RATE_LIMIT_TRUSTED_PROXY_CIDRS` below. |
+| `RATE_LIMIT_TRUSTED_CIDRS` | No | - | Comma-separated CIDRs that are exempt from the request and login rate limits. **This includes the login limiter, so passwords can be guessed without limit from these addresses.** List only single hosts or small ranges that you control, never a range that contains your reverse proxy or your users. Not to be confused with `RATE_LIMIT_TRUSTED_PROXY_CIDRS` below. |
 
 ### Login and Password-Change Limiter
 
@@ -557,7 +557,7 @@ There is no `CACHE_TTL_SECONDS` environment variable. In a **remote/proxy reposi
 | `GC_SCHEDULE` | No | `0 0 * * * *` | Cron schedule for storage garbage collection (6-field: sec min hour day month weekday). Default: hourly. |
 | `BLOB_GC_ENABLED` | No | `false` | Opt in to live blob deletion during the GC pass. When `false` (default) the pass dry-runs and only logs what it would remove. |
 | `STORAGE_STATS_SCHEDULE` | No | `0 0 */4 * * *` | Cron schedule (6-field) for recalculating the storage statistics. Default: every 4 hours. |
-| `RPM_VERSION_RETENTION_KEEP` | No | `0` (off) | Number of published versions of a curated RPM repository to keep. **An hourly job permanently deletes the older ones**, so clients pinned to such a version (`@N`) stop working. The active version is always kept. |
+| `RPM_VERSION_RETENTION_KEEP` | No | `0` (off) | Number of published versions of a curated RPM repository to keep. **An hourly job permanently deletes the older ones**, and drafts older than the newest published version, so clients pinned to such a version (`@N`) stop working. The active version is always kept. |
 | `LIFECYCLE_CHECK_INTERVAL_SECS` | No | `60` | How often (in seconds) the lifecycle scheduler checks for due policies |
 | `HEALTH_LOG_RETENTION_DAYS` | No | `30` | Since 1.13.0. Health monitor log rows older than this are deleted by an hourly pass. `0` keeps every row. Rows older than 30 days are deleted on the first passes after upgrading; set `0` before upgrading to keep them. |
 | `METRICS_SNAPSHOT_RETENTION_DAYS` | No | `400` | Since 1.13.0. Daily storage and repository metric snapshots older than this are deleted by a daily pass. `0` keeps every snapshot. |
@@ -713,7 +713,7 @@ Every server-initiated outbound request (remote/proxy upstreams, peer replicatio
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `EXPOSE_DETAILED_HEALTH` | No | `false` | When `false`, the public `/health` response hides the git commit SHA and live DB-pool internals. Enable only for trusted internal monitoring. |
-| `SSO_DISABLE_ADMIN_BREAK_GLASS` | No | `false` | By default, local administrators can still log in with their password while an SSO provider is enabled. `true` refuses those logins too, so every administrator must use SSO. To recover from an SSO outage you then have to restart the backend without it. |
+| `SSO_DISABLE_ADMIN_BREAK_GLASS` | No | `false` | By default, local administrators can still log in with their password while an SSO provider is enabled. `true` refuses those logins to the web UI and the API too. To recover from an SSO outage you then have to restart the backend without it. |
 
 ## Example Configuration Files
 
