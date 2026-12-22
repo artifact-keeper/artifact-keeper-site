@@ -7,7 +7,7 @@ Artifact Keeper supports C/C++ package management through Conan v2 and Bazel, en
 
 ## Conan (v2)
 
-Artifact Keeper provides full support for Conan v2, the modern C/C++ package manager.
+Artifact Keeper serves the Conan v2 API.
 
 ### Configuration
 
@@ -26,13 +26,13 @@ conan remote add artifact-keeper https://artifacts.example.com/conan/main
 # List configured remotes
 conan remote list
 
-# Set remote as default
-conan remote set-default artifact-keeper
+# Search it before the other remotes
+conan remote update artifact-keeper --index 0
 ```
 
 ### Authentication
 
-Authenticate with your Artifact Keeper credentials:
+Authenticate with your Artifact Keeper credentials. New repositories are private, so installing needs a login too. An API token works as the password:
 
 ```bash
 # Login to remote
@@ -45,12 +45,18 @@ conan remote login artifact-keeper <username> -p <password>
 conan remote list-users
 ```
 
-Alternatively, configure authentication in your `~/.conan2/global.conf`:
+Alternatively, put the credentials in `~/.conan2/credentials.json`:
 
-```ini
-[credentials]
-artifact-keeper:user=<username>
-artifact-keeper:password=<password>
+```json
+{
+  "credentials": [
+    {
+      "remote": "artifact-keeper",
+      "user": "<username>",
+      "password": "<password>"
+    }
+  ]
+}
 ```
 
 ### Publishing Packages
@@ -62,10 +68,10 @@ Upload your Conan packages to Artifact Keeper:
 conan create . --user=mycompany --channel=stable
 
 # Upload package to remote
-conan upload mylibrary/1.0.0@mycompany/stable -r artifact-keeper --all
+conan upload mylibrary/1.0.0@mycompany/stable -r artifact-keeper
 
 # Upload all packages
-conan upload "*" -r artifact-keeper --all --confirm
+conan upload "*" -r artifact-keeper --confirm
 ```
 
 ### Installing Packages
@@ -74,7 +80,7 @@ Install packages from Artifact Keeper:
 
 ```bash
 # Install specific package
-conan install mylibrary/1.0.0@mycompany/stable -r artifact-keeper
+conan install --requires=mylibrary/1.0.0@mycompany/stable -r artifact-keeper
 
 # Install from conanfile.txt
 conan install . -r artifact-keeper
@@ -170,7 +176,7 @@ CMakeDeps
 CMakeToolchain
 
 [options]
-boost:shared=False
+boost/*:shared=False
 ```
 
 Then install dependencies:
@@ -217,15 +223,9 @@ common --registry=https://artifacts.example.com/bazel/main
 common --registry=https://bcr.bazel.build  # Fallback to public BCR
 ```
 
-Or configure via environment variable:
-
-```bash
-export BAZEL_REGISTRY=https://artifacts.example.com/bazel/main
-```
-
 ### Authentication
 
-Configure authentication in your `.netrc` file:
+New repositories are private. Configure authentication in your `.netrc` file:
 
 ```text
 # ~/.netrc
@@ -259,38 +259,29 @@ single_version_override(
 
 ### Publishing Modules
 
-To publish a Bazel module to Artifact Keeper, create the module metadata:
-
-```json
-// metadata.json
-{
-  "homepage": "https://github.com/myorg/my-library",
-  "maintainers": [
-    {
-      "email": "team@example.com",
-      "name": "My Team"
-    }
-  ],
-  "versions": ["1.0.0", "1.1.0"],
-  "yanked_versions": {}
-}
-```
-
-Create module source archive and upload:
+A published version needs two files, `MODULE.bazel` and `source.json`. Upload each with `PUT` to `modules/{name}/{version}/{file}`; you can store the source archive next to them. The server generates `metadata.json` from the versions that have a `MODULE.bazel`, and rejects an upload of it.
 
 ```bash
-# Create module archive
-tar czf my_cpp_library-1.0.0.tar.gz MODULE.bazel src/ BUILD.bazel
+BASE=https://artifacts.example.com/bazel/main/modules/my_cpp_library/1.0.0
 
-# Calculate integrity hash
-sha256sum my_cpp_library-1.0.0.tar.gz
+# Create the source archive and its integrity hash
+tar czf my_cpp_library-1.0.0.tar.gz MODULE.bazel src/ include/ BUILD.bazel
+INTEGRITY="sha256-$(openssl dgst -sha256 -binary my_cpp_library-1.0.0.tar.gz | base64)"
 
-# Upload via HTTP API (see Generic section for details)
-curl -X POST \
-  -H "Authorization: Bearer $TOKEN" \
-  -F "file=@my_cpp_library-1.0.0.tar.gz" \
-  https://artifacts.example.com/bazel/main/modules/my_cpp_library/1.0.0/source.json
+cat > source.json <<EOF
+{
+  "url": "$BASE/my_cpp_library-1.0.0.tar.gz",
+  "integrity": "$INTEGRITY"
+}
+EOF
+
+# Upload the archive first and MODULE.bazel last, which makes the version visible
+for f in my_cpp_library-1.0.0.tar.gz source.json MODULE.bazel; do
+  curl -f -T "$f" -H "Authorization: Bearer $TOKEN" "$BASE/$f"
+done
 ```
+
+A file that is already published cannot be replaced: uploading it again returns `409`.
 
 ### MODULE.bazel Example
 
@@ -370,7 +361,7 @@ jobs:
       - name: Create and Upload Package
         run: |
           conan create . --user=mycompany --channel=stable
-          conan upload "*" -r artifact-keeper --all --confirm
+          conan upload "*" -r artifact-keeper --confirm
 ```
 
 ### Security
@@ -378,7 +369,6 @@ jobs:
 - Use token authentication in CI/CD
 - Rotate credentials regularly
 - Restrict write access to production repositories
-- Enable audit logging for package uploads
 
 ## Troubleshooting
 
@@ -405,7 +395,7 @@ conan list "*"
 conan remote login artifact-keeper <username> -p <password>
 
 # Verbose output
-conan upload mylibrary/1.0.0 -r artifact-keeper --all -vv
+conan upload mylibrary/1.0.0@mycompany/stable -r artifact-keeper -vv
 ```
 
 ### Bazel Issues
@@ -413,10 +403,10 @@ conan upload mylibrary/1.0.0 -r artifact-keeper --all -vv
 **Module not found:**
 ```bash
 # Verify registry configuration
-bazel config --show_flags | grep registry
+bazel build //... --announce_rc
 
 # Check network connectivity
-curl -I https://artifacts.example.com/bazel/main
+curl -n https://artifacts.example.com/bazel/main/bazel_registry.json
 
 # Verbose output
 bazel build //... --verbose_failures
@@ -428,7 +418,7 @@ bazel build //... --verbose_failures
 cat ~/.netrc
 
 # Test authentication
-curl -n https://artifacts.example.com/bazel/main
+curl -n https://artifacts.example.com/bazel/main/modules/my_cpp_library/metadata.json
 ```
 
 ## Remote & Virtual Repositories
@@ -440,7 +430,7 @@ Use Artifact Keeper as a pull-through cache for Conan Center or aggregate multip
 Create a remote repository to cache packages from Conan Center:
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/repositories \
+curl -X POST http://localhost:30080/api/v1/repositories \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{
@@ -448,14 +438,14 @@ curl -X POST http://localhost:8080/api/v1/repositories \
     "name": "Conan Center Remote",
     "format": "conan",
     "repo_type": "remote",
-    "upstream_url": "https://center.conan.io"
+    "upstream_url": "https://center2.conan.io"
   }'
 ```
 
 Add the remote to Conan:
 
 ```bash
-conan remote add ak-cache http://localhost:8080/conan/conan-remote/
+conan remote add ak-cache http://localhost:30080/conan/conan-remote
 ```
 
 ### Virtual Repository
@@ -463,17 +453,17 @@ conan remote add ak-cache http://localhost:8080/conan/conan-remote/
 Combine internal recipes with a Conan Center cache:
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/repositories \
+curl -X POST http://localhost:30080/api/v1/repositories \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"key":"conan-virtual","name":"Conan Virtual","format":"conan","repo_type":"virtual"}'
 
-curl -X POST http://localhost:8080/api/v1/repositories/conan-virtual/members \
+curl -X POST http://localhost:30080/api/v1/repositories/conan-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"member_key":"conan-local","priority":1}'
 
-curl -X POST http://localhost:8080/api/v1/repositories/conan-virtual/members \
+curl -X POST http://localhost:30080/api/v1/repositories/conan-virtual/members \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"member_key":"conan-remote","priority":2}'

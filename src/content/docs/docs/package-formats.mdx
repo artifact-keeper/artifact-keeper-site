@@ -1,11 +1,11 @@
 ---
 title: "Package Formats"
-description: "All 39 native package formats (55 with client aliases) supported by Artifact Keeper"
+description: "All 40 built-in package formats, and 19 aliases, supported by Artifact Keeper"
 ---
 
 # Package Formats
 
-Artifact Keeper supports **39 native package formats (55 with client aliases)** out of the box. Every format is included at no extra cost — no feature gates, no tier restrictions. Each speaks the native wire protocol that your package manager already expects.
+Artifact Keeper supports **40 package formats, plus 19 aliases,** out of the box. Every format is included at no extra cost — no feature gates, no tier restrictions. 35 of them speak the protocol that your package manager already expects. The other five (Vagrant, OPKG, P2, ML Model and Generic) store files that you upload and download over HTTP.
 
 This page is a quick reference index. Click through to the detailed guide pages for configuration examples, native client setup, and best practices.
 
@@ -13,7 +13,7 @@ This page is a quick reference index. Click through to the detailed guide pages 
 
 ## Complete Format Reference
 
-**39 native formats** with full wire-protocol support, plus **16 aliases** for alternative clients that share an underlying protocol. Custom formats can be added at any time via [WASM plugins](/docs/advanced/plugins/).
+**40 formats**, plus **19 aliases** for other clients and labels that share a format's handler. The key is the value of `format` when you create a repository. Custom formats can be added at any time via [WASM plugins](/docs/advanced/plugins/).
 
 | # | Format | Key | Category | Native Clients |
 |---|--------|-----|----------|----------------|
@@ -34,28 +34,29 @@ This page is a quick reference index. Click through to the detailed guide pages 
 | 15 | Conda | `conda_native` | Languages | conda, mamba, micromamba |
 | 16 | Protobuf / BSR | `protobuf` | Schemas | buf CLI |
 | 17 | Docker / OCI | `docker` | Containers | Docker, Podman, Buildx, ORAS |
-| 18 | Incus / LXC | `incus` | Containers | incus, lxc |
+| 18 | Incus / LXC | `incus` | Containers | curl, then `incus image import` |
 | 19 | Helm | `helm` | Infrastructure | helm |
 | 20 | Terraform | `terraform` | Infrastructure | terraform, tofu |
-| 21 | Vagrant | `vagrant` | Infrastructure | vagrant |
-| 22 | Chef | `chef` | Infrastructure | knife, Berkshelf |
+| 21 | Vagrant | `vagrant` | Infrastructure | None (file storage) |
+| 22 | Chef | `chef` | Infrastructure | curl (Supermarket API subset) |
 | 23 | Puppet | `puppet` | Infrastructure | puppet module |
 | 24 | Ansible | `ansible` | Infrastructure | ansible-galaxy |
 | 25 | Debian / APT | `debian` | System Packages | apt, dpkg |
 | 26 | RPM / YUM | `rpm` | System Packages | yum, dnf, zypper |
 | 27 | Alpine / APK | `alpine` | System Packages | apk |
-| 28 | OPKG | `opkg` | System Packages | opkg (OpenWrt) |
-| 29 | Conan | `conan` | C / C++ | conan (v2) |
-| 30 | Bazel | `bazel` | C / C++ | bazel, bazelisk |
-| 31 | HuggingFace | `huggingface` | ML / AI | huggingface_hub, transformers |
-| 32 | ML Model | `mlmodel` | ML / AI | Generic model storage |
-| 33 | VS Code | `vscode` | Editor Extensions | VS Code, Cursor, Windsurf, Kiro |
-| 34 | JetBrains | `jetbrains` | Editor Extensions | IntelliJ, PyCharm, WebStorm |
-| 35 | Agent Plugins | `agentplugins` | Editor Extensions | Claude Code (native); Cursor, Codex, GitHub Copilot / VS Code (via `ak`) |
-| 36 | MCP Registry | `mcp` | Editor Extensions | VS Code, GitHub Copilot, mcp-publisher |
-| 37 | Git LFS | `gitlfs` | Other | git lfs |
-| 38 | P2 | `p2` | Other | Eclipse IDE |
-| 39 | Generic | `generic` | Other | curl, wget, any HTTP client |
+| 28 | Pacman | `pacman` | System Packages | pacman |
+| 29 | OPKG | `opkg` | System Packages | None (file storage) |
+| 30 | Conan | `conan` | C / C++ | conan (v2) |
+| 31 | Bazel | `bazel` | C / C++ | bazel, bazelisk |
+| 32 | HuggingFace | `huggingface` | ML / AI | huggingface_hub, transformers |
+| 33 | ML Model | `mlmodel` | ML / AI | Generic model storage |
+| 34 | VS Code | `vscode` | Editor Extensions | VS Code, Cursor, Windsurf, Kiro |
+| 35 | JetBrains | `jetbrains` | Editor Extensions | IntelliJ, PyCharm, WebStorm |
+| 36 | Agent Plugins | `agentplugins` | Editor Extensions | Claude Code (native); Cursor, Codex, GitHub Copilot / VS Code (via `ak`) |
+| 37 | MCP Registry | `mcp` | Editor Extensions | VS Code, GitHub Copilot, mcp-publisher |
+| 38 | Git LFS | `gitlfs` | Other | git lfs |
+| 39 | P2 | `p2` | Other | None (file storage) |
+| 40 | Generic | `generic` | Other | curl, wget, any HTTP client |
 
 ---
 
@@ -98,9 +99,9 @@ BSR-compatible Connect RPC endpoints for hosting protobuf modules with commit tr
 | Format | Key | Native Clients | Guide |
 |--------|-----|----------------|-------|
 | **Docker / OCI** | `docker` | Docker, Podman, Buildx, ORAS, Helm OCI, WASM OCI | [Docker & OCI Guide](/docs/guides/docker/) |
-| **Incus / LXC** | `incus` | incus, lxc | [Incus / LXC Guide](/docs/guides/incus/) |
+| **Incus / LXC** | `incus` | curl, then `incus image import` | [Incus / LXC Guide](/docs/guides/incus/) |
 
-Full OCI Distribution Spec implementation for Docker containers, plus SimpleStreams protocol support for Incus/LXC system containers and VM images.
+Full OCI Distribution Spec implementation for Docker containers, plus storage for Incus/LXC system container and VM images.
 
 ---
 
@@ -110,8 +111,8 @@ Full OCI Distribution Spec implementation for Docker containers, plus SimpleStre
 |--------|-----|----------------|-------|
 | **Helm** | `helm` | helm | [Helm Guide](/docs/guides/helm/) |
 | **Terraform** | `terraform` | terraform, tofu | [Infrastructure Guide](/docs/guides/infrastructure/) |
-| **Vagrant** | `vagrant` | vagrant | [Infrastructure Guide](/docs/guides/infrastructure/) |
-| **Chef** | `chef` | knife, Berkshelf | [Infrastructure Guide](/docs/guides/infrastructure/) |
+| **Vagrant** | `vagrant` | None (file storage) | [Infrastructure Guide](/docs/guides/infrastructure/) |
+| **Chef** | `chef` | curl (Supermarket API subset) | [Infrastructure Guide](/docs/guides/infrastructure/) |
 | **Puppet** | `puppet` | puppet module | [Infrastructure Guide](/docs/guides/infrastructure/) |
 | **Ansible** | `ansible` | ansible-galaxy | [Infrastructure Guide](/docs/guides/infrastructure/) |
 
@@ -124,10 +125,11 @@ Full OCI Distribution Spec implementation for Docker containers, plus SimpleStre
 | **Debian / APT** | `debian` | apt, dpkg | [System Packages Guide](/docs/guides/system-packages/) |
 | **RPM / YUM** | `rpm` | yum, dnf, zypper | [System Packages Guide](/docs/guides/system-packages/) |
 | **Alpine / APK** | `alpine` | apk | [System Packages Guide](/docs/guides/system-packages/) |
-| **OPKG** | `opkg` | opkg (OpenWrt) | [System Packages Guide](/docs/guides/system-packages/) |
+| **Pacman** | `pacman` | pacman | Local repositories only |
+| **OPKG** | `opkg` | None (file storage) | [System Packages Guide](/docs/guides/system-packages/) |
 
 :::note[Package signing]
-Debian, RPM, Alpine, and Conda repositories support GPG/RSA signing for repository metadata. See [Artifact Signing](/docs/security/signing/) for setup.
+Debian, RPM, Alpine, Pacman, Conda, Hex and Terraform repositories can sign their repository metadata. See [Artifact Signing](/docs/security/signing/) for setup.
 :::
 
 ---
@@ -172,7 +174,7 @@ Debian, RPM, Alpine, and Conda repositories support GPG/RSA signing for reposito
 | Format | Key | Native Clients | Guide |
 |--------|-----|----------------|-------|
 | **Git LFS** | `gitlfs` | git lfs | [More Formats](/docs/guides/more-formats/) |
-| **P2** | `p2` | Eclipse IDE | [More Formats](/docs/guides/more-formats/) |
+| **P2** | `p2` | None (file storage) | [More Formats](/docs/guides/more-formats/) |
 | **Generic** | `generic` | curl, wget, any HTTP client | [More Formats](/docs/guides/more-formats/) |
 
 The **Generic** format is useful for build outputs, documentation bundles, or any custom file types.
@@ -181,7 +183,7 @@ The **Generic** format is useful for build outputs, documentation bundles, or an
 
 ## Format Aliases
 
-Many package managers share underlying protocols. These aliases automatically resolve to their primary handlers:
+Many package managers share underlying protocols. These aliases automatically resolve to their primary handlers. `github`, `mise` and `aqua` are available from 1.11.0:
 
 | Alias | Resolves To | Alias | Resolves To |
 |-------|-------------|-------|-------------|
@@ -190,9 +192,11 @@ Many package managers share underlying protocols. These aliases automatically re
 | `pnpm` | npm | `oras` | docker |
 | `gradle` | maven | `wasm_oci` | docker |
 | `poetry` | pypi | `helm_oci` | docker |
-| `conda` | pypi | `chocolatey` | nuget |
+| `conda` | conda_native | `chocolatey` | nuget |
 | `powershell` | nuget | `opentofu` | terraform |
 | `lxc` | incus | `jupyter` | pypi |
+| `github` | generic | `mise` | generic |
+| `aqua` | generic | | |
 
 The `jupyter` alias ("JupyterLab Extensions" in the repository format dropdown) is served by the PyPI handler and is available from Artifact Keeper 1.10.0. See [JupyterLab Extensions](/docs/guides/more-formats/#jupyterlab-extensions).
 
@@ -200,19 +204,19 @@ The `jupyter` alias ("JupyterLab Extensions" in the repository format dropdown) 
 
 ## Feature Matrix
 
-Every format supports the full Artifact Keeper feature set:
+Most features work with every format:
 
 | Feature | Availability |
 |---------|--------------|
 | Upload / Download | All formats |
-| Versioning | All formats |
+| [Artifact Versioning](/docs/advanced/versioning) (revisions of one path) | Generic, ML Model |
 | Metadata Indexing | All formats |
-| Full-Text Search | All formats (via OpenSearch) |
+| Search | All formats (OpenSearch is optional) |
 | Access Control (RBAC) | All formats |
 | Vulnerability Scanning | Language packages, containers, archives |
-| Repository Metadata Signing | Debian, RPM, Alpine, Conda |
+| Repository Metadata Signing | Debian, RPM, Alpine, Pacman, Conda, Hex, Terraform |
 | Peer Replication | All formats |
-| Virtual Repositories | All formats except Agent Plugins (hosted and remote only) |
+| Virtual Repositories | All formats except Agent Plugins, Incus / LXC and Pacman. Chef resolves downloads only |
 | Webhooks | All formats |
 
 ---

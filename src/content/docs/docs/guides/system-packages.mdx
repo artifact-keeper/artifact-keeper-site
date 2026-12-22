@@ -9,6 +9,14 @@ Artifact Keeper provides native repository support for major Linux package forma
 The examples use `localhost:30080`, the HTTP port Caddy serves in the stock Docker Compose stack from the [Quickstart](/docs/getting-started/quickstart). Use `:8080` only if you expose the backend directly. Uploads use HTTP basic auth; an API token works as the password (`-u username:$TOKEN`). The token needs the `write:artifacts` scope.
 :::
 
+:::note[Private repositories]
+New repositories are private, so package managers need credentials to read them. A token with read access is enough.
+
+- **apt**: add a line to `/etc/apt/auth.conf.d/artifact-keeper.conf`: `machine http://localhost:30080 login username password your-token`. Without `http://`, apt uses the entry for HTTPS only.
+- **yum and dnf**: add `username=` and `password=` lines to the repository section of the `.repo` file.
+- **apk**: put the credentials in the repository URL: `http://username:your-token@localhost:30080/alpine/...`.
+:::
+
 :::caution[Package files are write-once]
 Each package file name can be uploaded to a repository once. Uploading the same file name again returns **HTTP 409 Conflict** and the stored file is kept, even if the new bytes differ. To ship a change, bump the version or release (for example `-1` to `-2` for RPM, `-r0` to `-r1` for Alpine) rather than re-uploading. Rebuilt packages are generally not byte-identical (rpmbuild output, for instance, is not reproducible by default), so a rebuilt "same" package is a different file.
 :::
@@ -35,11 +43,11 @@ debian
 
 ### Configuration
 
-Add the Artifact Keeper repository to your APT sources:
+Add the Artifact Keeper repository to your APT sources. The two words after the URL are the suite and the component. A hosted repository serves the same packages under any suite name; packages uploaded as shown below are in the `main` component. `trusted=yes` turns off signature checks:
 
 ```bash
 # Add repository to sources.list.d
-echo "deb [trusted=yes] http://localhost:30080/debian/stable main" | \
+echo "deb [trusted=yes] http://localhost:30080/debian/stable main main" | \
   sudo tee /etc/apt/sources.list.d/artifact-keeper.list
 
 # Update package index
@@ -48,15 +56,15 @@ sudo apt update
 
 ### GPG Key Import
 
-For signed repositories, import the GPG key from `GET /debian/{repo_key}/gpg-key.asc`:
+A repository is signed only after you give it a `gpg` signing key (see the [Repository Signing Guide](/docs/security/signing/)). Then import the key from `GET /debian/{repo_key}/gpg-key.asc`:
 
 ```bash
 # Download and add GPG key
-curl -fsSL http://localhost:30080/debian/stable/gpg-key.asc | \
-  sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/artifact-keeper.gpg
+curl -fsSL -u "username:$TOKEN" http://localhost:30080/debian/stable/gpg-key.asc | \
+  sudo gpg --dearmor -o /usr/share/keyrings/artifact-keeper.gpg
 
 # Configure with signed repository (legacy sources.list format)
-echo "deb [signed-by=/etc/apt/trusted.gpg.d/artifact-keeper.gpg] http://localhost:30080/debian/stable main" | \
+echo "deb [signed-by=/usr/share/keyrings/artifact-keeper.gpg] http://localhost:30080/debian/stable main main" | \
   sudo tee /etc/apt/sources.list.d/artifact-keeper.list
 
 sudo apt update
@@ -68,7 +76,7 @@ Modern APT (2.4+) prefers the DEB822 `.sources` format over `sources.list` entri
 
 ```bash
 # Fetch the key once, keyring is referenced by path
-curl -fsSL http://localhost:30080/debian/stable/gpg-key.asc | \
+curl -fsSL -u "username:$TOKEN" http://localhost:30080/debian/stable/gpg-key.asc | \
   sudo gpg --dearmor -o /usr/share/keyrings/artifact-keeper.gpg
 
 sudo tee /etc/apt/sources.list.d/artifact-keeper.sources <<'EOF'
@@ -86,7 +94,7 @@ Both formats are supported side by side; use whichever your distribution's APT v
 
 ### Repository Metadata Fields
 
-The `Release` file's `Origin`, `Label`, `Version`, and `Description` fields are configurable per repository, read back from `repository_config`:
+The `Release` file's `Origin`, `Label`, `Version`, and `Description` fields are configurable on each hosted Debian repository:
 
 | Field | Config Key | Description |
 |-------|-----------|--------------|
@@ -151,11 +159,11 @@ Support multiple Debian distributions:
 
 ```bash
 # Ubuntu focal
-echo "deb [trusted=yes] http://localhost:30080/debian/ubuntu-focal main" | \
+echo "deb [trusted=yes] http://localhost:30080/debian/ubuntu-focal main main" | \
   sudo tee /etc/apt/sources.list.d/artifact-keeper.list
 
 # Debian bullseye
-echo "deb [trusted=yes] http://localhost:30080/debian/debian-bullseye main" | \
+echo "deb [trusted=yes] http://localhost:30080/debian/debian-bullseye main main" | \
   sudo tee /etc/apt/sources.list.d/artifact-keeper.list
 ```
 
@@ -214,18 +222,23 @@ For signed repositories:
 
 ```bash
 # Import GPG key
-sudo rpm --import http://localhost:30080/rpm/stable/repodata/repomd.xml.key
+curl -fsSL -u "username:$TOKEN" -o repomd.xml.key \
+  http://localhost:30080/rpm/stable/repodata/repomd.xml.key
+sudo rpm --import repomd.xml.key
 
-# Enable GPG checking
+# Check the signature on the repository metadata
 sudo tee /etc/yum.repos.d/artifact-keeper.repo <<EOF
 [artifact-keeper]
 name=Artifact Keeper Repository
 baseurl=http://localhost:30080/rpm/stable
 enabled=1
-gpgcheck=1
+gpgcheck=0
+repo_gpgcheck=1
 gpgkey=http://localhost:30080/rpm/stable/repodata/repomd.xml.key
 EOF
 ```
+
+The server signs the repository metadata, not the packages. Set `gpgcheck=1` only if you sign the RPM files yourself, and add that key to `gpgkey`.
 
 ### Publishing Packages
 
@@ -307,16 +320,19 @@ echo "http://localhost:30080/alpine/alpine-local/v3.18/main" | \
   sudo tee -a /etc/apk/repositories
 
 # Update package index
-sudo apk update
+sudo apk update --allow-untrusted
 ```
+
+`--allow-untrusted` skips signature checks. It is needed while the repository has no signing key.
 
 ### Repository Signing
 
-For signed repositories, import the public key:
+A repository is signed only after you give it an `rsa` signing key. Then import the public key, which signs the package index. Packages carry the signature of whoever built them, so `apk` also needs that builder's key:
 
 ```bash
 # Download public key
-curl -fsSL http://localhost:30080/alpine/alpine-local/v3.18/keys/artifact-keeper.rsa.pub \
+sudo curl -fsSL -u "username:$TOKEN" \
+  http://localhost:30080/alpine/alpine-local/v3.18/keys/artifact-keeper.rsa.pub \
   -o /etc/apk/keys/artifact-keeper.rsa.pub
 
 # Add signed repository
@@ -516,13 +532,13 @@ If packages are not visible after publishing:
 
 ```bash
 # Verify repository metadata was generated
-curl http://localhost:30080/debian/stable/dists/main/Release
-curl http://localhost:30080/rpm/stable/repodata/repomd.xml
-curl -o /dev/null -w '%{http_code}\n' \
+curl -u "username:$TOKEN" http://localhost:30080/debian/stable/dists/main/Release
+curl -u "username:$TOKEN" http://localhost:30080/rpm/stable/repodata/repomd.xml
+curl -u "username:$TOKEN" -o /dev/null -w '%{http_code}\n' \
   http://localhost:30080/alpine/alpine-local/v3.18/main/x86_64/APKINDEX.tar.gz
 ```
 
-Metadata is regenerated by the server on upload; there is no separate reindex step. If a package is missing, check that the upload returned HTTP 201 (not 409 for an existing file name, or 4xx for a file name that does not match the package metadata).
+Metadata is regenerated by the server on upload, so you do not need to reindex. If a package is missing, check that the upload returned HTTP 201 (not 409 for an existing file name, or 4xx for a file name that does not match the package metadata).
 
 ### GPG Verification Failures
 
@@ -530,8 +546,7 @@ If package installation fails with GPG errors:
 
 ```bash
 # Debian/Ubuntu: verify key is imported
-apt-key list
-gpg --list-keys
+gpg --show-keys /usr/share/keyrings/artifact-keeper.gpg
 
 # RHEL/CentOS: verify key is imported
 rpm -q gpg-pubkey --qf '%{NAME}-%{VERSION}-%{RELEASE}\t%{SUMMARY}\n'
@@ -561,7 +576,7 @@ If unable to reach the repository:
 
 ```bash
 # Test connectivity
-curl -I http://localhost:30080/debian/stable/
+curl -I -u "username:$TOKEN" http://localhost:30080/debian/stable/dists/main/Release
 
 # Check DNS resolution
 nslookup registry.example.com
@@ -666,7 +681,7 @@ via `AK_SSRF_ALLOW_PRIVATE_CIDRS`.
 ### Pull-Through Cache Examples
 
 ```bash
-# RPM - cache from CentOS/EPEL
+# RPM - cache from Rocky Linux
 curl -X POST http://localhost:30080/api/v1/repositories \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
@@ -675,7 +690,7 @@ curl -X POST http://localhost:30080/api/v1/repositories \
     "name": "RPM Remote",
     "format": "rpm",
     "repo_type": "remote",
-    "upstream_url": "https://mirror.centos.org/centos/8/BaseOS/x86_64/os"
+    "upstream_url": "https://dl.rockylinux.org/pub/rocky/9/BaseOS/x86_64/os"
   }'
 
 # Debian - cache from Ubuntu archive
