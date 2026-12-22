@@ -16,13 +16,11 @@ This page covers the most common issues when running Artifact Keeper on Windows,
 **Diagnostics:**
 
 ```powershell
-# Check the Windows Event Viewer for service errors
-Get-EventLog -LogName Application -Source ArtifactKeeper -Newest 20
-
 # Verify the service configuration
 Get-Service ArtifactKeeper | Format-List *
 
-# Try running the binary directly to see error output
+# Stop the service, then run the binary directly to see error output
+Stop-Service ArtifactKeeper -ErrorAction SilentlyContinue
 & "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
 ```
 
@@ -46,7 +44,7 @@ Get-Service ArtifactKeeper | Format-List *
 
 ## Port Conflicts
 
-**Symptoms:** The service starts but immediately exits. Event Viewer shows "address already in use" or a bind error on port 8080.
+**Symptoms:** The service starts but immediately exits. Running the binary in a terminal shows "address already in use" or a bind error on port 8080.
 
 **Diagnostics:**
 
@@ -156,43 +154,32 @@ For third-party antivirus software, consult your vendor's documentation on addin
 
 **Symptoms:** You expect log output but find nothing in the log directory or Event Viewer.
 
-**Diagnostics:**
+**Cause:** The backend writes its logs to standard output only. It does not write to the Windows Event Log or to `C:\ProgramData\ArtifactKeeper\logs`, and standard output is not shown when it runs as a service.
+
+**Fix:** Stop the service and run the binary in a terminal to see its logs:
 
 ```powershell
-# Check the RUST_LOG setting in your .env
-Select-String -Path "C:\ProgramData\ArtifactKeeper\config\.env" -Pattern "RUST_LOG"
-
-# Check Event Viewer application logs
-Get-EventLog -LogName Application -Source ArtifactKeeper -Newest 10
+Stop-Service ArtifactKeeper
+& "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
 ```
 
-**Fix:**
+Press Ctrl+C to stop it, then start the service again.
 
-1. Verify `RUST_LOG` is set in your `.env` file. A missing value means no log output:
+`RUST_LOG` sets the log level. If it is unset, the backend logs at `debug` level, so a missing value does not turn logging off. For less output, set it in your `.env` file:
 
-   ```ini
-   RUST_LOG=info
-   ```
-
-2. Confirm the log directory is writable by the service account:
-
-   ```powershell
-   icacls "C:\ProgramData\ArtifactKeeper\logs"
-   ```
-
-3. When running manually (not as a service), logs go to stdout. When running as a service, logs are written to the Windows Event Log and to the log directory. If neither has output, the binary may not be starting at all. Run it directly from a terminal to see error output.
+```ini
+RUST_LOG=info
+```
 
 ## Upgrade Fails
 
-**Symptoms:** After replacing the binary, the service fails to start. Event Viewer shows database migration errors.
+**Symptoms:** After replacing the binary, the service fails to start. Running the binary in a terminal shows database migration errors.
 
 **Diagnostics:**
 
 ```powershell
-# Check Event Viewer for migration errors
-Get-EventLog -LogName Application -Source ArtifactKeeper -Newest 20
-
-# Try running the binary directly to see the full error
+# Stop the service, then run the binary directly to see the full error
+Stop-Service ArtifactKeeper -ErrorAction SilentlyContinue
 & "C:\Program Files\ArtifactKeeper\artifact-keeper.exe"
 ```
 
