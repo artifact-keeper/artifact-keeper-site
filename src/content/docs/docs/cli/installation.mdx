@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper-cli
 To choose the directory or the release:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper-cli/main/install.sh | sh -s -- --install-dir ~/bin --version v1.11.0
+curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper-cli/main/install.sh | sh -s -- --install-dir ~/bin --version v1.12.0
 ```
 
 </TabItem>
@@ -69,11 +69,15 @@ Linux binaries and packages are statically linked against musl, so they run on a
 
 ## Supported Server Versions
 
-The first two numbers of the `ak` version tell you the server version it's built for. The last number is the CLI's own and doesn't match the server's patch number, so `ak` 1.11.0 is built from API 1.11.10. New commands may ship in CLI patch releases (1.11.x).
+The first two numbers of the `ak` version tell you the server version it's built for. The last number is the CLI's own and doesn't match the server's patch number: `ak` 1.12.0 is built from API 1.12.1.
 
-A 1.11.x CLI supports servers on 1.10 and 1.11. Each `ak` minor supports the server minor it's built for and the one before.
+Each `ak` minor supports the server minor it's built for and the one before, so `ak` 1.12 supports servers on 1.11 and 1.12.
 
-Other server versions aren't tested. `ak doctor` shows each server's version and warns when it's unsupported: upgrade the server if it's older, or `ak` if the server is newer.
+:::note
+The latest CLI is 1.12.0. There's no 1.13 release of `ak` yet. Against a 1.13 server, `ak doctor` warns that the server is newer than `ak`. Other commands don't check the server's version.
+:::
+
+`ak doctor` shows each server's version and warns when it's unsupported: upgrade the server if it's older, or `ak` if the server is newer.
 
 ## Verify Installation
 
@@ -86,7 +90,7 @@ ak --version
 Expected output:
 
 ```
-ak 1.11.0
+ak 1.12.0
 ```
 
 ## Shell Completions
@@ -128,8 +132,9 @@ These flags apply to every `ak` command.
 |------|---------|-------------|
 | `--format <table\|json\|yaml\|quiet>` | `AK_FORMAT` | Output format. Auto-detects: table for TTY, json for pipes. |
 | `-q, --quiet` | | Shorthand for `--format quiet` |
-| `--instance <name>` | `AK_INSTANCE` | Target instance (overrides the default) |
-| `--no-input` | `AK_NO_INPUT` | Disable interactive prompts |
+| `--instance <name>` | `AK_INSTANCE` | Target instance, as a name or a URL (overrides the default) |
+| `--no-input` | `AK_NO_INPUT` | Never prompt. Commands that ask for confirmation, such as `ak repo delete`, then fail unless you add `--yes` |
+| `--ca-cert <path>` | `AK_CA_CERT` | PEM file of extra root CA certificates to trust, for a server behind a private CA |
 | `--color <auto\|always\|never>` | `AK_COLOR` | Color output mode |
 
 ## Environment Variables
@@ -142,14 +147,24 @@ Set these in your shell profile or CI environment to customize default behavior.
 | `AK_INSTANCE` | Override default instance |
 | `AK_TOKEN` | API token (alternative to keychain) |
 | `AK_NO_INPUT` | Disable interactive prompts |
+| `AK_CA_CERT` | PEM file of extra root CA certificates to trust |
+| `AK_NO_BROWSER` | Set to any value to stop `ak auth login` from opening a browser. It still prints the URL |
 | `AK_COLOR` | Color mode (`auto`/`always`/`never`) |
 | `AK_CREDENTIAL_STORE` | Set to `file` to skip the OS keychain and keep credentials in a 0600 file |
-| `AK_CONFIG_DIR` | Override config directory (default: `~/.config/artifact-keeper/`) |
+| `AK_CONFIG_DIR` | Override the [config directory](#configuration) |
 | `NO_COLOR` | Standard no-color flag (see [no-color.org](https://no-color.org)) |
 
 ## Configuration
 
-The CLI stores its configuration in `~/.config/artifact-keeper/config.toml`. You can edit this file directly or manage it through `ak instance` commands.
+The CLI stores its configuration in `config.toml`, in this directory:
+
+| Platform | Directory |
+|----------|-----------|
+| Linux | `~/.config/artifact-keeper/` |
+| macOS | `~/Library/Application Support/artifact-keeper/` |
+| Windows | `%APPDATA%\artifact-keeper\` |
+
+`ak config path` prints the full path. You can edit this file directly or manage it through `ak instance` and `ak config` commands.
 
 ```toml
 default_instance = "prod"

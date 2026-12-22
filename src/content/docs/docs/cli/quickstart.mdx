@@ -24,7 +24,7 @@ Get up and running with `ak`, the Artifact Keeper CLI.
    </TabItem>
    <TabItem label="Cargo">
    ```bash
-   cargo install artifact-keeper-cli
+   cargo install --locked --git https://github.com/artifact-keeper/artifact-keeper-cli artifact-keeper-cli
    ```
    </TabItem>
    </Tabs>
@@ -41,7 +41,7 @@ Get up and running with `ak`, the Artifact Keeper CLI.
    ak instance add myserver https://registry.company.com
    ```
 
-   This saves the server URL locally and sets it as your default instance.
+   This saves the server URL locally. The first instance you add becomes the default.
 
 3. **Log in**
 
@@ -49,11 +49,9 @@ Get up and running with `ak`, the Artifact Keeper CLI.
    ak auth login
    ```
 
-   This asks for your username and password, or for a token. For CI/headless environments, go straight to token auth:
+   If the server offers browser sign-in, this prints a code, opens your browser, and waits for you to approve it there. Otherwise it asks for your username and password, or for a token.
 
-   ```bash
-   ak auth login --token
-   ```
+   In CI, skip the login and set the `AK_TOKEN` environment variable to an API token.
 
 4. **Browse repositories**
 
@@ -83,12 +81,12 @@ Get up and running with `ak`, the Artifact Keeper CLI.
 6. **Download an artifact**
 
    ```bash
-   ak artifact pull my-repo org/my-package/1.0.0/my-package-1.0.0.jar
+   ak artifact pull my-repo my-package-1.0.0.tar.gz
    ```
 
 7. **Configure your package manager**
 
-   Auto-detect your project's toolchains and configure them all at once:
+   Run this in your project directory to detect its toolchains and configure them all at once:
 
    ```bash
    ak setup auto
@@ -106,7 +104,7 @@ Get up and running with `ak`, the Artifact Keeper CLI.
 
 ## What's Next?
 
-- **Search artifacts**: `ak artifact search "log4j" --format maven`
+- **Search artifacts**: `ak artifact search "log4j" --pkg-format maven`
 - **Run security scans**: `ak scan run my-repo path/to/artifact`
 - **Check diagnostics**: `ak doctor`
 - **Launch the TUI**: `ak tui`
@@ -135,12 +133,12 @@ ak repo list --instance prod
 ak repo list
 
 # JSON (default when piped)
-ak repo list --format json | jq '.[] | .key'
+ak repo list --format json | jq '.items[].key'
 
 # YAML
 ak repo list --format yaml
 
-# Quiet (IDs only, great for scripting)
+# Quiet (repository keys only, great for scripting)
 ak repo list --format quiet | xargs -I{} ak repo show {}
 ```
 
