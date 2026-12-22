@@ -107,7 +107,7 @@ The `Release` file's `Origin`, `Label`, `Version`, and `Description` fields are 
 Set them via the repository update endpoint:
 
 ```bash
-curl -X PUT http://localhost:30080/api/v1/repositories/stable \
+curl -X PATCH http://localhost:30080/api/v1/repositories/stable \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
