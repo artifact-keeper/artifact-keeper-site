@@ -6,7 +6,7 @@ description: "Run Artifact Keeper with rootless Podman on RHEL, Fedora and other
 The standard `docker-compose.yml` also works with rootless Podman. What matters most is which program reads the file: use `podman compose` with Docker Compose as its provider.
 
 :::note[What was tested]
-On December 21, 2026, the standard Compose file was started with Artifact Keeper 1.13.3 on Bazzite, a system based on Fedora, with rootless Podman 6.2.1, Docker Compose 5.8.1 and SELinux enforcing. Login, uploads, downloads, `podman push`, `podman pull` and exporting the artifact volume worked. The installation of the packages, a restart after a reboot, access through a proxy, and RHEL itself were not tested. If a step fails for you, please [open an issue](https://github.com/artifact-keeper/artifact-keeper-site/issues).
+On December 21, 2026, the standard Compose file was started with Artifact Keeper 1.13.3 on Bazzite, a system based on Fedora, with rootless Podman 6.2.1, Docker Compose 5.8.1 and SELinux enforcing. Login, uploads, downloads, `podman push`, `podman pull` and exporting the artifact volume worked. Artifact Keeper has also been run on RHEL: [an earlier version was tested on RHEL 8.10](https://github.com/artifact-keeper/artifact-keeper/issues/194) with Podman 4.9.4 and podman-compose 1.5.0, which cannot start the current file. The December test did not cover installing the packages, a restart after a reboot, or access through a proxy. If a step fails for you, please [open an issue](https://github.com/artifact-keeper/artifact-keeper-site/issues).
 :::
 
 ## Choose a Compose Provider
