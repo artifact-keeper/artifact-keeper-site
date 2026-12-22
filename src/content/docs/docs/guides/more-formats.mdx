@@ -162,28 +162,27 @@ for how filters work in every format.
 
 ### ML Model (Generic)
 
-For models not using HuggingFace format, use the generic ML model endpoint.
+For models that do not use the HuggingFace layout, create a repository with the format `mlmodel`. It has no protocol of its own: you upload and download through the repository REST API, as with a [generic](#generic) repository.
 
-**Endpoint Format:** `/mlmodel/{repo}`
+**Upload:** `PUT /api/v1/repositories/{key}/artifacts/{path}` (raw request body)
+**Download:** `GET /api/v1/repositories/{key}/download/{path}`
 **Repository Key:** `mlmodel`
 
 :::tip
 Enable [artifact versioning](/docs/advanced/versioning) on an `mlmodel` repository to keep an immutable revision history of each model path — re-uploads append a new revision instead of overwriting, so you can retrieve and roll back to any prior version.
 :::
 
-Upload models via HTTP API:
-
 ```bash
 # Upload model file
-curl -X POST \
+curl -fsS -X PUT \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@model.onnx" \
-  -F "metadata={\"framework\":\"onnx\",\"version\":\"1.0.0\"}" \
-  https://artifacts.example.com/mlmodel/main/models/my-model/1.0.0
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @model.onnx \
+  https://artifacts.example.com/api/v1/repositories/models/artifacts/my-model/1.0.0/model.onnx
 
 # Download model
-curl -H "Authorization: Bearer $TOKEN" \
-  https://artifacts.example.com/mlmodel/main/models/my-model/1.0.0/model.onnx \
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://artifacts.example.com/api/v1/repositories/models/download/my-model/1.0.0/model.onnx \
   -o model.onnx
 ```
 
@@ -192,20 +191,21 @@ Python example:
 ```python
 import requests
 
+base = "https://artifacts.example.com/api/v1/repositories/models"
+headers = {"Authorization": f"Bearer {token}"}
+
 # Upload
 with open("model.onnx", "rb") as f:
-    response = requests.post(
-        "https://artifacts.example.com/mlmodel/main/models/my-model/1.0.0",
-        headers={"Authorization": f"Bearer {token}"},
-        files={"file": f},
-        data={"metadata": '{"framework":"onnx","version":"1.0.0"}'},
+    response = requests.put(
+        f"{base}/artifacts/my-model/1.0.0/model.onnx",
+        headers={**headers, "Content-Type": "application/octet-stream"},
+        data=f,
     )
+response.raise_for_status()  # 409 if the path already exists and versioning is off
 
 # Download
-response = requests.get(
-    "https://artifacts.example.com/mlmodel/main/models/my-model/1.0.0/model.onnx",
-    headers={"Authorization": f"Bearer {token}"},
-)
+response = requests.get(f"{base}/download/my-model/1.0.0/model.onnx", headers=headers)
+response.raise_for_status()
 with open("model.onnx", "wb") as f:
     f.write(response.content)
 ```
@@ -229,13 +229,16 @@ a supported `settings.json` key for replacing the Microsoft Marketplace.
 ```json
 {
   "extensionsGallery": {
-    "serviceUrl": "https://artifacts.example.com/vscode/main",
+    "serviceUrl": "https://artifacts.example.com/vscode/main/gallery",
     "itemUrl": "https://artifacts.example.com/vscode/main/item",
-    "resourceUrlTemplate": "https://artifacts.example.com/vscode/main/{publisher}/{name}/{version}",
-    "extensionUrlTemplate": "https://artifacts.example.com/vscode/main/{publisher}/{name}/latest"
+    "extensionUrlTemplate": "https://artifacts.example.com/vscode/main/gallery/{publisher}/{name}/latest"
   }
 }
 ```
+
+:::caution[The gallery needs a public repository]
+Editors cannot send a credential to a gallery, so the gallery routes answer `403` unless the repository is public. New repositories are private. If yours has to stay private, download the `.vsix` with a token and install it from the file, as shown [below](#installing-private-extensions).
+:::
 
 For VSCodium, edit `product.json` as documented in its custom extension gallery
 guide. For editors that do not support `product.json` edits, use a gallery
@@ -255,19 +258,25 @@ vsce package
 # Publish to Artifact Keeper
 curl -X POST \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@my-extension-1.0.0.vsix" \
-  https://artifacts.example.com/vscode/main/extensions
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @my-extension-1.0.0.vsix \
+  https://artifacts.example.com/vscode/main/api/extensions
 ```
+
+The publisher, name and version are read from the package. A version that already exists answers `409`.
 
 #### Installing Private Extensions
 
 Install extensions from your private marketplace:
 
-```bash
-# Via command line
-code --install-extension myorg.my-extension
+With the gallery configured, search in the Extensions view. Without it, download the package and install the file:
 
-# Or search in Extensions view (if marketplace is configured)
+```bash
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://artifacts.example.com/vscode/main/extensions/myorg/my-extension/1.0.0/download \
+  -o my-extension-1.0.0.vsix
+
+code --install-extension my-extension-1.0.0.vsix
 ```
 
 ### JetBrains Plugins
@@ -276,21 +285,6 @@ Host private IntelliJ IDEA, PyCharm, WebStorm, and other JetBrains IDE plugins.
 
 **Endpoint Format:** `/jetbrains/{repo}`
 **Repository Key:** `jetbrains`
-
-#### Custom Plugin Repository Configuration
-
-Add your custom repository in JetBrains IDE:
-
-1. Open Settings/Preferences
-2. Go to Plugins
-3. Click the gear icon → Manage Plugin Repositories
-4. Add: `https://artifacts.example.com/jetbrains/main/updatePlugins.xml`
-
-Or configure via `idea.properties`:
-
-```properties
-idea.plugins.host=https://artifacts.example.com/jetbrains/main
-```
 
 #### Publishing Plugins
 
@@ -303,22 +297,22 @@ Build and publish your plugin:
 # Upload to Artifact Keeper
 curl -X POST \
   -H "Authorization: Bearer $TOKEN" \
+  -F "name=my-plugin" \
+  -F "version=1.0.0" \
   -F "file=@build/distributions/my-plugin-1.0.0.zip" \
-  https://artifacts.example.com/jetbrains/main/plugins
+  https://artifacts.example.com/jetbrains/main/plugin/uploadPlugin
 ```
 
-Or use Gradle plugin:
+A version that already exists answers `409`.
 
-```kotlin
-// build.gradle.kts
-publishPlugin {
-    host.set("https://artifacts.example.com/jetbrains/main")
-    token.set(System.getenv("ARTIFACT_KEEPER_TOKEN"))
-}
-```
+#### Installing Plugins
+
+Artifact Keeper does not serve the `updatePlugins.xml` file that JetBrains IDEs expect from a custom plugin repository, so you cannot add it under **Manage Plugin Repositories**. Download the plugin, then choose **Install Plugin from Disk** under **Settings > Plugins** in the IDE:
 
 ```bash
-./gradlew publishPlugin
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://artifacts.example.com/jetbrains/main/plugin/download/my-plugin/1.0.0 \
+  -o my-plugin-1.0.0.zip
 ```
 
 ### Agent Plugins
@@ -524,49 +518,42 @@ git lfs prune
 
 ## Eclipse P2
 
-Host Eclipse IDE plugins and update sites.
+Host the files of an Eclipse update site in a repository with the format `p2`. It has no protocol of its own: you upload and download the files through the repository REST API, as with a [generic](#generic) repository.
 
-**Endpoint Format:** `/p2/{repo}`
+**Upload:** `PUT /api/v1/repositories/{key}/artifacts/{path}` (raw request body)
+**Download:** `GET /api/v1/repositories/{key}/download/{path}`
 **Repository Key:** `p2`
-
-### Eclipse IDE Update Site Configuration
-
-Add your P2 repository in Eclipse:
-
-1. Help → Install New Software
-2. Click "Add..."
-3. Enter:
-   - Name: `My Private Plugins`
-   - Location: `https://artifacts.example.com/p2/main`
-
-Or configure via `p2.inf`:
-
-```ini
-# p2.inf
-instructions.configure=\
-  addRepository(type:0,location:https${#58}//artifacts.example.com/p2/main);\
-  addRepository(type:1,location:https${#58}//artifacts.example.com/p2/main);
-```
 
 ### Publishing P2 Content
 
-Upload update site content:
+Build the site, then upload every file under its own path:
 
 ```bash
 # Build P2 repository with Tycho
 mvn clean package
 
-# Upload content
-curl -X POST \
-  -H "Authorization: Bearer $TOKEN" \
-  -F "file=@target/repository/content.xml" \
-  https://artifacts.example.com/p2/main/
-
-curl -X POST \
-  -H "Authorization: Bearer $TOKEN" \
-  -F "file=@target/repository/artifacts.xml" \
-  https://artifacts.example.com/p2/main/
+# Upload the whole site
+cd target/repository
+find . -type f | sed 's|^\./||' | while read -r f; do
+  curl -fsS -X PUT \
+    -H "Authorization: Bearer $TOKEN" \
+    -H "Content-Type: application/octet-stream" \
+    --data-binary "@$f" \
+    "https://artifacts.example.com/api/v1/repositories/eclipse/artifacts/1.0.0/$f" || exit 1
+done
 ```
+
+Paths are write-once: a second upload of `content.jar` or `artifacts.jar` answers `409`. Put each release of the site in its own directory, as `1.0.0` here.
+
+### Eclipse IDE Update Site Configuration
+
+The address of the site is the download address of its directory. In Eclipse, open **Help > Install New Software**, click **Add...** and enter it as **Location**:
+
+```
+https://artifacts.example.com/api/v1/repositories/eclipse/download/1.0.0/
+```
+
+This works without a login only if the repository is public. New repositories are private.
 
 ## Generic
 
@@ -584,7 +571,7 @@ Uploading to a path that already holds an artifact returns **HTTP 409** (`Artifa
 :::
 
 :::note
-The backend also serves read-only downloads at `GET /general/{key}/{path}`, but the stock Docker Compose Caddyfile in 1.10.x does not route `/general/`, so behind it requests to that path reach the web UI instead. Use the `/api/v1/repositories/{key}/download/{path}` route unless you expose the backend directly.
+The backend also serves read-only downloads at `GET /general/{key}/{path}`, but the stock Docker Compose Caddyfile in 1.10.x does not route `/general/`, so behind that version requests to the path reach the web UI instead. Use the `/api/v1/repositories/{key}/download/{path}` route unless you expose the backend directly.
 :::
 
 ### Upload Examples

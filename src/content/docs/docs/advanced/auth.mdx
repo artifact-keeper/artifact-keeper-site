@@ -416,7 +416,7 @@ Set `admin_group` on the provider to the IdP group whose members get the admin r
 
 ### Group-to-Group Membership Mapping
 
-Separately from the admin group above, a SAML provider can reflect its assertion `groups` attribute values as membership in local Artifact Keeper groups, rather than (or in addition to) granting the admin role. This is opt-in per provider via `map_groups_to_groups` on the SAML provider config (`POST`/`PUT /api/v1/admin/sso/saml`), and defaults to `false` so existing providers keep their pre-existing behavior (groups are only compared with `admin_group`) on upgrade.
+Separately from the admin group above, a SAML provider can reflect its assertion `groups` attribute values as membership in local Artifact Keeper groups, rather than (or in addition to) granting the admin role. This is opt-in per provider via `map_groups_to_groups` on the SAML provider config (`POST /api/v1/admin/sso/saml` or `PUT /api/v1/admin/sso/saml/{id}`), and defaults to `false` so existing providers keep their pre-existing behavior (groups are only compared with `admin_group`) on upgrade.
 
 When enabled, groups named by the assertion are auto-created (tagged with `external_source = "saml"` and the provider id) and membership rows are kept in sync on every login: memberships are upserted for groups the assertion lists and pruned for groups it no longer lists, scoped to that provider so SAML-managed, OIDC-managed, and operator-managed groups never interfere with each other.
 

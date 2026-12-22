@@ -41,28 +41,18 @@ When new CVEs are disclosed, Artifact Keeper can re-scan existing artifacts:
 
 ### Checking CVE Freshness
 
-View the CVE database update timestamp:
+Since 1.13.0, administrators can see how old each scanner's vulnerability database is:
 
 ```bash
-GET /api/v1/security/database/status
+curl -H "Authorization: Bearer $ADMIN_TOKEN" \
+  https://registry.example.com/api/v1/admin/security/vuln-db
 ```
 
-```json
-{
-  "databases": {
-    "trivy": {
-      "version": "2024-01-15T10:00:00Z",
-      "cve_count": 245892,
-      "last_updated": "2024-01-15T12:30:00Z",
-      "next_update": "2024-01-15T18:30:00Z"
-    }
-  }
-}
-```
+Each entry in `engines` has the database `version`, when it was built (`published_at`), its `age_seconds` and a `state`. Set `SCAN_VULN_DB_MAX_AGE_HOURS` to have old databases reported as stale. A stale database is only reported; it does not change scan results.
 
 ## Overview
 
-Artifact Keeper automatically scans uploaded artifacts for known vulnerabilities and security issues using industry-standard scanning tools.
+Artifact Keeper scans artifacts for known vulnerabilities and security issues using industry-standard scanning tools.
 
 ### Integrated Scanners
 
@@ -75,11 +65,11 @@ Artifact Keeper automatically scans uploaded artifacts for known vulnerabilities
 
 ### Automatic Scanning
 
-All artifacts are automatically scanned upon upload:
+Uploads are **not** scanned until you turn it on for the repository:
 
-- **On-Upload Scanning**: Triggers immediately when artifacts are published
-- **Scheduled Scanning**: Periodic rescans to catch newly disclosed vulnerabilities
-- **Manual Scanning**: Trigger scans via API or UI
+- **On-upload scanning**: scans each artifact when it is published. Off by default; see [Configuration](#configuration).
+- **Rescans**: off by default; see [Retroactive CVE Updates](#retroactive-cve-updates).
+- **Manual scanning**: an administrator starts a scan through the [API](#trigger-a-scan) or the UI.
 
 ### Hash-Based Deduplication
 
@@ -140,117 +130,40 @@ If the adapter is unavailable, filesystem/incus scans degrade gracefully to
 artifacts, preserving the no-grade-floor contract. The tarred-workspace upload
 budget is tunable via `MAX_FS_SCAN_UPLOAD_BYTES` (default 64 GiB).
 
-### Database Configuration
+## Using the API
 
-Scanning results are stored in PostgreSQL:
+### Trigger a Scan
 
-```sql
--- Scan results table
-CREATE TABLE scan_results (
-    id SERIAL PRIMARY KEY,
-    artifact_hash VARCHAR(64) NOT NULL,
-    scanner_name VARCHAR(50) NOT NULL,
-    scan_date TIMESTAMP NOT NULL,
-    vulnerabilities JSONB,
-    summary JSONB,
-    created_at TIMESTAMP DEFAULT NOW()
-);
+Administrators only. Give the ID of an artifact, or of a repository to scan everything in it:
 
-CREATE INDEX idx_artifact_hash ON scan_results(artifact_hash);
-CREATE INDEX idx_scan_date ON scan_results(scan_date);
+```bash
+curl -X POST https://registry.example.com/api/v1/security/scan \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"artifact_id": "ARTIFACT_UUID"}'
+
+curl -X POST https://registry.example.com/api/v1/security/scan \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"repository_id": "REPOSITORY_UUID"}'
 ```
 
-## Using the API
+The scan runs in the background. For a single artifact, the response lists the new scans in `scan_result_ids`. If the same content was scanned recently, that result is reused; add `"bypass_dedup": true` to scan it again.
 
 ### Get Scan Results
 
-Retrieve scan results for an artifact:
-
 ```bash
-GET /api/v1/security/scans?artifact=my-image&version=1.0.0
+# All scans of an artifact, which is also its scan history
+GET /api/v1/security/artifacts/{artifact_id}/scans
+
+# One scan: status, number of findings per severity, and the error if it failed
+GET /api/v1/security/scans/{scan_id}
+
+# The vulnerabilities it found
+GET /api/v1/security/scans/{scan_id}/findings
 ```
 
-Response:
-
-```json
-{
-  "artifact": {
-    "name": "my-image",
-    "version": "1.0.0",
-    "type": "docker",
-    "hash": "sha256:abc123..."
-  },
-  "scan": {
-    "status": "completed",
-    "scanner": "trivy",
-    "scanned_at": "2024-01-15T10:30:00Z",
-    "duration_ms": 1234
-  },
-  "summary": {
-    "total": 15,
-    "critical": 2,
-    "high": 5,
-    "medium": 6,
-    "low": 2,
-    "negligible": 0
-  },
-  "vulnerabilities": [
-    {
-      "id": "CVE-2024-1234",
-      "severity": "CRITICAL",
-      "package": "openssl",
-      "version": "1.1.1k",
-      "fixed_version": "1.1.1w",
-      "title": "OpenSSL vulnerability",
-      "description": "Critical vulnerability in OpenSSL",
-      "references": [
-        "https://nvd.nist.gov/vuln/detail/CVE-2024-1234"
-      ]
-    }
-  ]
-}
-```
-
-### Trigger Manual Scan
-
-Initiate a scan manually:
-
-```bash
-POST /api/v1/security/scans
-Content-Type: application/json
-
-{
-  "artifact": "my-image",
-  "version": "1.0.0",
-  "scanner": "trivy"
-}
-```
-
-### Get Scan History
-
-View scan history for an artifact:
-
-```bash
-GET /api/v1/security/scans/history?artifact=my-image&version=1.0.0
-```
-
-### Bulk Scan
-
-Trigger scans for multiple artifacts:
-
-```bash
-POST /api/v1/security/scans/bulk
-Content-Type: application/json
-
-{
-  "artifacts": [
-    {"name": "image-a", "version": "1.0.0"},
-    {"name": "image-b", "version": "2.1.0"},
-    {"name": "image-c", "version": "1.5.0"}
-  ],
-  "scanner": "trivy"
-}
-```
+`GET /api/v1/security/scans` lists scans across artifacts. Filter it with `repository_id`, `artifact_id`, `status` or `scan_type`. Without a repository or artifact, it is for administrators only.
 
 ### API Error Responses
 
@@ -261,6 +174,7 @@ empty payload:
 |--------|------|------|
 | `503 Service Unavailable` | No scanner is configured (`TRIVY_ADAPTER_URL`/`TRIVY_URL` unset) when a scan is requested | `Scanner service not configured` |
 | `404 Not Found` | The requested `scan_id` (or its findings) does not exist | `Scan not found` |
+| `404 Not Found` | The `artifact_id` to scan does not exist, or is a cached file of a remote repository | - |
 
 A `503` here is an operational signal ("scanner not configured"), not a server
 bug — configure a scanner backend and retry.
@@ -325,7 +239,7 @@ When a Docker image is pushed:
 docker push localhost:8080/my-app:1.0.0
 ```
 
-Artifact Keeper automatically:
+If scan on upload is on for the repository, Artifact Keeper:
 
 1. Calculates image layer hashes
 2. Checks cache for existing scan results
@@ -377,60 +291,13 @@ Trivy integration provides comprehensive scanning:
 - **Container Images**: Full image layer analysis
 - **Filesystem Scanning**: Direct filesystem vulnerability detection
 
-Configuration:
-
-```yaml
-# config/trivy.yaml
-scanner:
-  trivy:
-    enabled: true
-    url: "${TRIVY_URL}"
-    timeout: 300
-    cache_ttl: 3600
-    severity:
-      - CRITICAL
-      - HIGH
-      - MEDIUM
-      - LOW
-    security_checks:
-      - vuln
-      - config
-      - secret
-```
-
 ### Grype Scanner
 
-Alternative scanner with different vulnerability database:
-
-```yaml
-# config/grype.yaml
-scanner:
-  grype:
-    enabled: true
-    db_auto_update: true
-    severity_threshold: medium
-```
+Alternative scanner with different vulnerability database.
 
 ### Dependency Scanner
 
-Language-specific vulnerability scanning:
-
-```yaml
-# config/dependency-scanner.yaml
-scanner:
-  dependencies:
-    enabled: true
-    languages:
-      - javascript
-      - python
-      - java
-      - rust
-    check_licenses: true
-    allow_licenses:
-      - MIT
-      - Apache-2.0
-      - BSD-3-Clause
-```
+Language-specific vulnerability scanning.
 
 ## Performance Optimization
 
@@ -488,39 +355,15 @@ Track scanning performance:
 - Vulnerabilities found by severity
 - Scanner availability
 
-### API Metrics
+### Security Dashboard
+
+Totals for the whole instance, such as the number of scans and of critical findings (administrators only):
 
 ```bash
-GET /api/v1/security/scans/metrics
+GET /api/v1/security/dashboard
 ```
 
-Response:
-
-```json
-{
-  "scans": {
-    "total": 1500,
-    "today": 45,
-    "in_progress": 3,
-    "failed": 2
-  },
-  "cache": {
-    "hit_rate": 0.78,
-    "size_mb": 150
-  },
-  "vulnerabilities": {
-    "critical": 12,
-    "high": 45,
-    "medium": 120,
-    "low": 78
-  },
-  "performance": {
-    "avg_scan_time_ms": 2500,
-    "p95_scan_time_ms": 4500,
-    "p99_scan_time_ms": 8000
-  }
-}
-```
+For scan counts and durations in Prometheus, see [Metrics](/docs/monitoring/metrics/).
 
 ## Troubleshooting
 
@@ -541,11 +384,13 @@ Check scanner connectivity:
 curl http://trivy:8080/healthz
 ```
 
-View scan logs:
+A failed scan has the reason in `error_message`:
 
 ```bash
-GET /api/v1/security/scans/{scan_id}/logs
+GET /api/v1/security/scans/{scan_id}
 ```
+
+There is no scan log in the API. More detail is in the backend's log.
 
 ### Slow Scans
 
