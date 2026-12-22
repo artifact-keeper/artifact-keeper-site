@@ -40,6 +40,12 @@ jobs:
       - name: Test upgrade advice
         run: npm test
 
+      # Fails when the API reference pages don't match src/data/openapi.json and
+      # src/data/api-corrections.json. Fix: npm run api-reference. No dependencies.
+      - name: Check API reference is up to date
+        if: github.event_name == 'pull_request'
+        run: node scripts/build-api-reference.mjs --check
+
       # The prebuild step (scripts/build-upgrade-data.mjs) reads releases, tags, advisories and
       # upgrade notes from artifact-keeper/artifact-keeper; the token only raises the rate limit.
       - name: Build site

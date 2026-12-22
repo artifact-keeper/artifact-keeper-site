@@ -613,7 +613,7 @@ curl -X PUT http://localhost:8080/api/v1/repositories/npm-remote/npm-scope-polic
 
 `allowed_scopes` is an allow-list of `@scope` literals; an empty list places no scope restriction. `allow_unscoped` controls whether unscoped package names may resolve at all.
 
-For finer-grained control beyond exact scopes, set `npm_allowed_name_patterns` on the repository itself (via `PUT /repositories/:key`, not the scope-policy endpoint): a list of case-insensitive glob patterns (`*`/`?`) such as `@acme/*` or `internal-*`. A package name is allowed if its scope is in `allowed_scopes` **or** any glob pattern matches the full name; the two lists are additive. There is no separate deny/block list; a name that matches neither list is refused.
+For finer-grained control beyond exact scopes, set `npm_allowed_name_patterns` on the repository itself (via `PATCH /repositories/:key`, not the scope-policy endpoint): a list of case-insensitive glob patterns (`*`/`?`) such as `@acme/*` or `internal-*`. A package name is allowed if its scope is in `allowed_scopes` **or** any glob pattern matches the full name; the two lists are additive. There is no separate deny/block list; a name that matches neither list is refused.
 
 The policy is enforced on package metadata (packument) resolution and tarball downloads, both when the Remote repository is a virtual-repository member and when it is accessed directly. Only Remote (proxy) npm repositories can carry a policy; setting one on a Local, Virtual, or Staging repository, or a non-npm repository, is rejected.
 
