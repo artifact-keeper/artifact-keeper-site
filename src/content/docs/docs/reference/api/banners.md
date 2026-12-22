@@ -122,7 +122,7 @@ GET /api/v1/banners
 
 ### ActiveBannersResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `banners` | array of [PublicBanner](#publicbanner) | Yes | Active banners, most severe first. |
 
@@ -132,7 +132,7 @@ An admin's view of a banner: everything stored, plus whether it is displayed rig
 
 Has every field of [Banner](#banner), and these.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `active` | boolean | Yes | Enabled and inside its display window at the time of the request. |
 
@@ -140,7 +140,7 @@ Has every field of [Banner](#banner), and these.
 
 A banner as stored.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `created_by` | string (uuid) or null | No |  |
@@ -160,7 +160,7 @@ A banner as stored.
 
 Create / full-replace payload.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean or null | No | Defaults to `true`. |
 | `ends_at` | string (date-time) or null | No |  |
@@ -173,7 +173,7 @@ Create / full-replace payload.
 
 ### BannerListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `banners` | array of [AdminBanner](#adminbanner) | Yes |  |
 
@@ -193,7 +193,7 @@ One of: `all`, `ui`, `api`.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
@@ -202,7 +202,7 @@ Standard error response body returned by all endpoints on failure.
 
 A banner as shown to readers: no authorship or enable flag.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `ends_at` | string (date-time) or null | No |  |
 | `id` | string (uuid) | Yes |  |

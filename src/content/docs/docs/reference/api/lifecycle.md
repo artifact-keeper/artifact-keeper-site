@@ -219,7 +219,7 @@ DELETE /api/v1/admin/lifecycle/{id}/repositories/{repository_id}
 
 Request to create a lifecycle policy.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `applies_to_all` | boolean | No |  |
 | `config` | object | Yes |  |
@@ -234,7 +234,7 @@ Request to create a lifecycle policy.
 
 ### LifecycleCapabilities
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `explicit_repository_assignment` | boolean | Yes |  |
 
@@ -242,7 +242,7 @@ Request to create a lifecycle policy.
 
 A reusable policy with explicit global opt-in or repository assignments.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `applies_to_all` | boolean | Yes | Apply to all current and future repositories. |
 | `config` | object | Yes |  |
@@ -264,7 +264,7 @@ A reusable policy with explicit global opt-in or repository assignments.
 
 Result of a lifecycle policy dry-run or execution.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_matched` | integer (int64) | Yes |  |
 | `artifacts_removed` | integer (int64) | Yes |  |
@@ -280,7 +280,7 @@ Result of a lifecycle policy dry-run or execution.
 
 Proxy-cache side of a policy run, reported separately from the `artifacts` counters.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bytes_freed` | integer (int64) | Yes | Bytes reclaimed by `entries_removed`: the catalogued size of each removed entry whose objects were actually present and deleted. Always zero for a dry run. |
 | `bytes_matched` | integer (int64) | Yes | Bytes held by `entries_matched`. |
@@ -292,7 +292,7 @@ Proxy-cache side of a policy run, reported separately from the `artifacts` count
 
 Request to update a lifecycle policy.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `applies_to_all` | boolean or null | No | Omission preserves scope. Global policies must have no explicit assignments. |
 | `config` | object or null | No |  |

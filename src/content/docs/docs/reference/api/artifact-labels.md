@@ -97,20 +97,20 @@ DELETE /api/v1/artifacts/{id}/labels/{label_key}
 
 ### AddArtifactLabelRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `value` | string | No |  |
 
 ### ArtifactLabelEntrySchema
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `key` | string | Yes |  |
 | `value` | string | No |  |
 
 ### ArtifactLabelResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -120,13 +120,13 @@ DELETE /api/v1/artifacts/{id}/labels/{label_key}
 
 ### ArtifactLabelsListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ArtifactLabelResponse](#artifactlabelresponse) | Yes |  |
 | `total` | integer | Yes |  |
 
 ### SetArtifactLabelsRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `labels` | array of [ArtifactLabelEntrySchema](#artifactlabelentryschema) | Yes |  |

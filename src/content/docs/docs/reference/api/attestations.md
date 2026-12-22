@@ -30,7 +30,7 @@ GET /api/v1/attestations/policy
 
 The response body of `GET /api/v1/attestations/policy`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `identities` | array of string | Yes | Identity patterns accepted on keyless bundles (empty: any). |
 | `issuers` | array of string | Yes | OIDC issuers accepted on keyless bundles. |
@@ -41,7 +41,7 @@ The response body of `GET /api/v1/attestations/policy`.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
@@ -50,7 +50,7 @@ Standard error response body returned by all endpoints on failure.
 
 The public, serializable description of a configured key.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `algorithm` | string | Yes |  |
 | `fingerprint` | string | Yes |  |

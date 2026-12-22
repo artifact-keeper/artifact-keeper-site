@@ -46,7 +46,7 @@ GET /api/v1/system/quota
 
 Authentication provider availability.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_break_glass_enabled` | boolean or null | No | Whether the verified-admin break-glass local login path is available. |
 | `device_authorization_enabled` | boolean | Yes | Whether the Device Authorization Grant (RFC 8628) is enabled: `POST /api/v1/auth/device/code` and the `/device` approval page. `DEVICE_AUTH_ENABLED` (default `false`). |
@@ -60,7 +60,7 @@ Authentication provider availability.
 
 One volume's `statvfs` figures, in bytes.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `free_bytes` | integer (int64) | Yes | Bytes an unprivileged writer can still use (`f_bavail`). |
 | `total_bytes` | integer (int64) | Yes | The filesystem's size (`f_blocks`). |
@@ -76,7 +76,7 @@ One of: `ok`, `warning`, `blocked`.
 
 The `disk` object of `GET /api/v1/system/quota`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `block_percent` | integer (int32) | Yes | `STORAGE_DISK_BLOCK_PERCENT`; `0` is off. |
 | `enabled` | boolean | Yes | Whether any threshold is on and a volume is measured. |
@@ -90,7 +90,7 @@ The `disk` object of `GET /api/v1/system/quota`.
 
 Fine-grained permissions enforcement status.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enforcement_enabled` | boolean | Yes | Whether those rules are actively enforced on API requests. |
 | `rules_exist` | boolean | Yes | When true, an administrator has configured permission rules. |
@@ -99,7 +99,7 @@ Fine-grained permissions enforcement status.
 
 Plugin signature-verification (supply-chain) policy status.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `required` | boolean | Yes | Whether a valid signature is required to install a WASM plugin. |
 | `trusted_key_configured` | boolean | Yes | Whether an operator trusted public key has been configured. When `required` is true but this is false, every install is rejected (fail-closed). |
@@ -108,7 +108,7 @@ Plugin signature-verification (supply-chain) policy status.
 
 The quota figures `GET /api/v1/system/quota` answers and `GET /api/v1/admin/stats` embeds.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `disk` | [DiskStatus](#diskstatus) | Yes | The disk usage thresholds and the storage volume's last reading. |
 | `max_upload_bytes` | integer (int64) | Yes | `MAX_UPLOAD_SIZE` in bytes; `0` means no limit. |
@@ -120,7 +120,7 @@ The quota figures `GET /api/v1/system/quota` answers and `GET /api/v1/admin/stat
 
 Scanner availability flags.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `dependency_track_enabled` | boolean | Yes | Whether the Dependency-Track integration is configured. |
 | `openscap_enabled` | boolean | Yes | Whether the OpenSCAP compliance scanner is configured. |
@@ -130,7 +130,7 @@ Scanner availability flags.
 
 The `storage_quota` object of `GET /api/v1/system/quota`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 | `percent` | number (double) or null | No |  |
@@ -149,7 +149,7 @@ One of: `ok`, `warning`, `exceeded`.
 
 Runtime configuration values.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `auth` | [AuthConfig](#authconfig) | Yes | Authentication provider availability. Needed by the login UI before the user authenticates, so this is public-safe. |
 | `demo_mode` | boolean | Yes | Whether the instance is running in demo mode (writes blocked). |
@@ -167,7 +167,7 @@ Runtime configuration values.
 
 The `transfer_quota` object of `GET /api/v1/system/quota`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 | `grace_percent` | integer (int32) | Yes |  |
@@ -190,6 +190,6 @@ One of: `ok`, `warning`, `over`, `refusing`.
 
 Web UI presentation settings an administrator chose for every user.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `hidden_nav_items` | array of string | Yes | Navigation entries the web UI hides from its sidebar, as opaque identifiers the web UI defines (route paths such as `/peers`). Display only: hidden pages stay reachable and keep their permission checks. |

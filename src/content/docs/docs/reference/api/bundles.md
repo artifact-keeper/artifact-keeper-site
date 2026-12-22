@@ -142,7 +142,7 @@ POST /api/v1/bundles/manifest/validate
 
 What this server reads and writes.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `container` | string | Yes | Container: always an uncompressed `tar`. |
 | `export_available` | boolean | Yes | Whether this build can produce and ingest bundles yet. |
@@ -159,7 +159,7 @@ What this server reads and writes.
 
 A bundle export or import job.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bundle_id` | string (uuid) or null | No |  |
 | `bundle_kind` | string | Yes |  |
@@ -187,7 +187,7 @@ A bundle export or import job.
 
 One artifact record within a job.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) or null | No |  |
 | `blob_path` | string | Yes |  |
@@ -204,7 +204,7 @@ One artifact record within a job.
 
 ### BundleJobItemListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [BundleJobItem](#bundlejobitem) | Yes |  |
 | `page` | integer (int64) | Yes |  |
@@ -212,7 +212,7 @@ One artifact record within a job.
 
 ### BundleJobListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [BundleJob](#bundlejob) | Yes |  |
 | `page` | integer (int64) | Yes |  |
@@ -228,7 +228,7 @@ One of: `full`, `baseline`, `cumulative`.
 
 `manifest.json`, schema version 1.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bundle_id` | string (uuid) | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -245,7 +245,7 @@ One of: `full`, `baseline`, `cumulative`.
 
 ### BundleNotImplementedResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes |  |
 | `message` | string | Yes |  |
@@ -255,7 +255,7 @@ One of: `full`, `baseline`, `cumulative`.
 
 Request to export repositories into a bundle.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `media_control_number` | string or null | No | Custodian's media control number, recorded in the manifest. |
 | `media_profile` | null or [MediaProfile](#mediaprofile) | No |  |
@@ -265,7 +265,7 @@ Request to export repositories into a bundle.
 
 One artifact record.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `blob_path` | string | Yes | `blobs/<sha[0..2]>/<sha256><.ext>`. |
 | `content_type` | string or null | No |  |
@@ -280,7 +280,7 @@ One artifact record.
 
 Result of validating a `manifest.json`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bundle_id` | string (uuid) or null | No |  |
 | `importable` | boolean | Yes | `supported_by_importer` AND this build can import at all (`import_available` in `/format`). A UI should offer an import only when this is true. |
@@ -307,7 +307,7 @@ One of: `unbounded`, `dvd_r`, `dvd_r_dl`, `bd_r`, `bd_r_xl`.
 
 One media profile and its nominal capacity.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `capacity_bytes` | integer (int64) or null | No | Nominal bytes per volume; absent for `unbounded`. |
 | `profile` | [MediaProfile](#mediaprofile) | Yes |  |
@@ -316,7 +316,7 @@ One media profile and its nominal capacity.
 
 Who produced the bundle.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `instance_id` | string (uuid) or null | No | Producing instance, when it has a stable identity. |
 | `product` | string | Yes | Always `artifact-keeper` for bundles this product writes. |
@@ -324,7 +324,7 @@ Who produced the bundle.
 
 ### RecordSignature
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `algorithm` | string | Yes |  |
 | `key_id` | string | Yes |  |
@@ -334,7 +334,7 @@ Who produced the bundle.
 
 One repository carried by the bundle.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_path` | string | Yes | `repos/<key>/artifacts.json`. |
 | `format` | string | Yes | Package format (`maven`, `npm`, `docker`, ...). |
@@ -347,7 +347,7 @@ One repository carried by the bundle.
 
 Low-side scan evidence for one artifact digest. Evidence is for a human reviewer, at most a reason to reprioritise a local rescan; it is imported into `bundle_scan_evidence` and NEVER into `scan_results`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_sha256` | string | Yes |  |
 | `critical_count` | integer (int32) | Yes |  |
@@ -365,7 +365,7 @@ Low-side scan evidence for one artifact digest. Evidence is for a human reviewer
 
 Anti-replay sequence for baseline/cumulative sets (P2, reserved). The receiver keeps a per-stream high-water mark and refuses a set at or below it; content is cumulative since the baseline so gaps are recoverable.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `baseline_sequence_number` | integer (int64) | Yes | Sequence number of the baseline this set is cumulative from. |
 | `sequence_number` | integer (int64) | Yes | Signed, strictly increasing per stream. |
@@ -375,7 +375,7 @@ Anti-replay sequence for baseline/cumulative sets (P2, reserved). The receiver k
 
 Whole-set signing block (P3, reserved). Validity is evaluated against the signed `signed_at`, not import time, and revocation against a key status list carried on the media (`key_status_list_path`).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `algorithm` | string | Yes |  |
 | `key_status_list_path` | string or null | No |  |
@@ -387,7 +387,7 @@ Whole-set signing block (P3, reserved). Validity is evaluated against the signed
 
 The volume set this manifest belongs to. The total volume count is in the manifest so a missing volume is detectable; the media control number is for the custodian's records.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `media_control_number` | string or null | No |  |
 | `media_profile` | [MediaProfile](#mediaprofile) | Yes |  |

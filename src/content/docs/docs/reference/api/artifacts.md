@@ -89,7 +89,7 @@ GET /api/v1/artifacts/{id}/stats
 
 One advisory against one vendored component.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | string | Yes | `CVE-2023-4863`, a `GHSA-` id, or the feed's own identifier. |
 | `severity` | string | Yes | `critical` / `high` / `medium` / `low` / `info`. An open union: a client that does not recognise a value renders it neutrally rather than dropping the advisory. |
@@ -100,14 +100,14 @@ One advisory against one vendored component.
 
 The advisory-feed status behind a component list.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `reason` | string or null | No | Why, as a sentence rendered to the user verbatim. Non-null exactly when `status` is not `ok`, mirroring the CHECK that governs `completeness.reason`. |
 | `status` | string | Yes | `ok`, `not_run` or `partial`. An open union: a client that does not recognise a value must narrow to "unknown", asserting neither that the feed answered nor that it failed. |
 
 ### ArtifactMetadataResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `format` | string | Yes |  |
@@ -118,7 +118,7 @@ The advisory-feed status behind a component list.
 
 The immutable origin record stamped on every artifact at ingest.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `kind` | string | Yes | How the artifact entered the registry: `hosted`, `proxy`, `virtual` or `migration`. |
 | `repository_key` | string | Yes | Key of the repository the artifact was uploaded to, fetched through, or imported into. |
@@ -127,7 +127,7 @@ The immutable origin record stamped on every artifact at ingest.
 
 ### ArtifactResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `analyzable` | boolean | Yes | Whether this artifact can have an SBOM generated or a security scan run against it. `true` for hosted artifacts, which carry a real DB id. |
 | `cache_cached_at` | string (date-time) or null | No | When the proxy cache entry for this artifact was last written. Only populated for Remote (proxy) repositories whose proxy service is configured AND that have a cache-metadata blob for this path. |
@@ -154,7 +154,7 @@ The immutable origin record stamped on every artifact at ingest.
 
 ### ArtifactStatsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `download_count` | integer (int64) | Yes |  |
@@ -165,7 +165,7 @@ The immutable origin record stamped on every artifact at ingest.
 
 How much of the package we managed to read.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `files_read` | integer (int32) or null | No |  |
 | `files_total` | integer (int32) or null | No |  |
@@ -176,7 +176,7 @@ How much of the package we managed to read.
 
 One candidate CPE for a vendored component, as the API exposes it.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `confidence` | string | Yes | `high`, `medium` or `low`. An open union: a client that does not recognise a value must narrow to "unknown", not to any confidence. |
 | `cpe` | string | Yes | The full CPE 2.3 formatted string, e.g. `cpe:2.3:a:webmproject:libwebp:1.3.0:*:*:*:*:*:*:*`. |
@@ -188,7 +188,7 @@ One candidate CPE for a vendored component, as the API exposes it.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
@@ -197,7 +197,7 @@ Standard error response body returned by all endpoints on failure.
 
 An install-time script and its static-analysis findings.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `analysis_skipped_reason` | string or null | No | Why analysis was skipped. Non-null exactly when `findings` is null. |
 | `content_available` | boolean | Yes | False when the script was detected but its bytes could not be read. |
@@ -211,7 +211,7 @@ An install-time script and its static-analysis findings.
 
 The most recent successful promotion of an artifact out of its repository. Lets a client badge a staging artifact as "promoted -> target" without cross-referencing the promotion-history view.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `promoted_at` | string (date-time) | Yes | When the promotion was recorded. |
 | `status` | string | Yes | Always `promoted`; rejected and pending attempts are never reported here. |
@@ -221,7 +221,7 @@ The most recent successful promotion of an artifact out of its repository. Lets 
 
 Everything we learned by reading an artifact's own bytes.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `advisory_scan` | null or [AdvisoryScanResponse](#advisoryscanresponse) | No |  |
 | `analyzed_at` | string or null | No |  |
@@ -234,7 +234,7 @@ Everything we learned by reading an artifact's own bytes.
 
 A native library compiled into the package, as declared by its recipe.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `abi_version` | string or null | No | The ELF/libtool ABI version, kept DELIBERATELY SEPARATE from `version`. |
 | `advisories` | array of [AdvisoryResponse](#advisoryresponse) or null | No | Known advisories against this component, or `null` when nothing has asked. |

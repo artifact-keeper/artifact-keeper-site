@@ -170,7 +170,7 @@ GET /api/v1/repositories/{key}/environments/{id}/advisories
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |

@@ -363,13 +363,13 @@ GET /api/v1/setup/status
 
 ### CiTokenRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `provider_id` | string (uuid) or null | No | Leave it out - and omit the body entirely - to have the provider resolved from the assertion's own `iss` claim. The UUID is server-generated and only published by the admin-only `GET /api/v1/admin/ci-oidc`, so requiring it here meant a keyless CI job had to authenticate with the admin password first. |
 
 ### CiTokenResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `access_token` | string | Yes | Short-lived Artifact Keeper access token. |
 | `expires_in` | integer (int64) | Yes | Lifetime in seconds (default 900 = 15 min). |
@@ -380,7 +380,7 @@ GET /api/v1/setup/status
 
 Create API token request.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expires_in_days` | integer (int64) or null | No |  |
 | `name` | string | Yes |  |
@@ -391,7 +391,7 @@ Create API token request.
 
 Create API token response.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expires_at` | string (date-time) or null | No | Authoritative from the mint, including any expiration the instance policy applied. |
 | `id` | string (uuid) | Yes |  |
@@ -401,7 +401,7 @@ Create API token response.
 
 ### CreateTicketRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `purpose` | string | Yes |  |
 | `resource_path` | string or null | No |  |
@@ -410,7 +410,7 @@ Create API token response.
 
 RFC 8628 §3.1 device authorization request. Sent as `application/x-www-form-urlencoded` by standard OAuth clients; a JSON body with the same fields is also accepted.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `client_id` | string | Yes | Client identifier. Unregistered; 1-128 printable ASCII characters. |
 | `scope` | string or null | No | Space-delimited AK scopes, e.g. `read:artifacts write:artifacts`. Defaults to `read:artifacts`. |
@@ -420,7 +420,7 @@ RFC 8628 §3.1 device authorization request. Sent as `application/x-www-form-url
 
 RFC 8628 §3.2 device authorization response.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `device_code` | string | Yes |  |
 | `expires_in` | integer (int64) | Yes |  |
@@ -432,7 +432,7 @@ RFC 8628 §3.2 device authorization response.
 
 Outcome of an approve or deny.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `scopes` | array of string | Yes | Scopes granted (empty for a denial). |
 | `status` | string | Yes | `approved` or `denied`. |
@@ -441,7 +441,7 @@ Outcome of an approve or deny.
 
 RFC 8628 §3.4 device access token request (`application/x-www-form-urlencoded`).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `client_id` | string | Yes | Must equal the `client_id` of the device authorization request. |
 | `device_code` | string | Yes |  |
@@ -451,21 +451,21 @@ RFC 8628 §3.4 device access token request (`application/x-www-form-urlencoded`)
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### LoginRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `password` | string | Yes |  |
 | `username` | string | Yes |  |
 
 ### LoginResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `access_token` | string | Yes |  |
 | `expires_in` | integer (int64) | Yes | Seconds until `access_token` expires (`JWT_ACCESS_TOKEN_EXPIRY_MINUTES`, 30 minutes by default). Login sessions are short-lived: renew with the refresh token, or have automation mint an API token (`POST /api/v1/auth/tokens`) instead of logging in. |
@@ -480,7 +480,7 @@ Standard error response body returned by all endpoints on failure.
 
 Response body of `POST /api/v1/auth/logout`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `end_session_url` | string or null | No | Where to send the browser to end the identity provider's session too (OIDC RP-initiated logout). Present only when this browser signed in through an OIDC provider whose `attribute_mapping` sets `rp_initiated_logout: true` (it then holds that login's id_token in an HttpOnly cookie) and the provider's discovery document advertises an `end_session_endpoint`. |
 
@@ -488,14 +488,14 @@ Response body of `POST /api/v1/auth/logout`.
 
 RFC 6749 §5.2 error response, used by both public device endpoints.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `error` | string | Yes |  |
 | `error_description` | string | Yes |  |
 
 ### RefreshTokenRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `refresh_token` | string or null | No |  |
 
@@ -503,14 +503,14 @@ RFC 6749 §5.2 error response, used by both public device endpoints.
 
 Response body for the setup status endpoint.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `setup_password_hint` | string or null | No | Optional deployment-aware instruction for retrieving the generated initial admin password, sourced from the `SETUP_PASSWORD_HINT` env var. Present only when an operator has configured it; when absent, the web UI falls back to its built-in Docker Compose instruction. |
 | `setup_required` | boolean | Yes | Whether the initial admin password change is still required. |
 
 ### TicketResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expires_in` | integer (int64) | Yes |  |
 | `ticket` | string | Yes |  |
@@ -519,7 +519,7 @@ Response body for the setup status endpoint.
 
 RFC 6749 §5.1 access token response.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `access_token` | string | Yes |  |
 | `expires_in` | integer (int64) | Yes |  |
@@ -529,20 +529,20 @@ RFC 6749 §5.1 access token response.
 
 ### TotpCodeRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes |  |
 
 ### TotpDisableRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes |  |
 | `password` | string | Yes |  |
 
 ### TotpEnableResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `backup_codes` | array of string | Yes |  |
 
@@ -550,7 +550,7 @@ RFC 6749 §5.1 access token response.
 
 Request body completing forced enrollment.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | The current 6-digit code from the authenticator that scanned the secret. |
 | `totp_token` | string | Yes | The `totp_token` returned alongside `totp_enrollment_required: true`. |
@@ -559,7 +559,7 @@ Request body completing forced enrollment.
 
 Successful forced enrollment: a real session \*plus\* the backup codes.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `access_token` | string | Yes |  |
 | `backup_codes` | array of string | Yes | One-time recovery codes. Shown exactly once - they are stored hashed. |
@@ -572,20 +572,20 @@ Successful forced enrollment: a real session \*plus\* the backup codes.
 
 Request body carrying an enrollment ticket issued by `POST /auth/login`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `totp_token` | string | Yes | The `totp_token` returned alongside `totp_enrollment_required: true`. |
 
 ### TotpSetupResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `qr_code_url` | string | Yes |  |
 | `secret` | string | Yes |  |
 
 ### TotpVerifyRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes |  |
 | `totp_token` | string | Yes |  |
@@ -594,13 +594,13 @@ Request body carrying an enrollment ticket issued by `POST /auth/login`.
 
 A user code typed by the signed-in user. Case and hyphens are ignored.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `user_code` | string | Yes |  |
 
 ### UserResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `display_name` | string or null | No |  |
 | `email` | string | Yes |  |
@@ -613,7 +613,7 @@ A user code typed by the signed-in user. Case and hyphens are ignored.
 
 What the user is about to approve.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expires_in` | integer (int64) | Yes | Seconds until the code expires. |
 | `requested_from` | string or null | No | Client IP that started the request, as resolved through the trusted proxies, if known. |

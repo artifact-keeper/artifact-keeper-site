@@ -320,7 +320,7 @@ One of: `rated`, `incomplete`, `any`.
 
 ### ArtifactHealthResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `checks` | array of [CheckSummary](#checksummary) | Yes |  |
@@ -338,7 +338,7 @@ One of: `rated`, `incomplete`, `any`.
 
 ### CheckResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `check_type` | string | Yes |  |
@@ -362,7 +362,7 @@ One of: `rated`, `incomplete`, `any`.
 
 ### CheckSummary
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `check_type` | string | Yes |  |
 | `completed_at` | string (date-time) or null | No |  |
@@ -373,7 +373,7 @@ One of: `rated`, `incomplete`, `any`.
 
 ### CreateGateRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `accepted_grade_status` | [AcceptedGradeStatus](#acceptedgradestatus) | No | Default: `"rated"`. |
 | `action` | string | No |  |
@@ -395,14 +395,14 @@ One of: `rated`, `incomplete`, `any`.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### GateEvaluationResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | string | Yes |  |
 | `component_scores` | object | Yes |  |
@@ -414,7 +414,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### GateResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `accepted_grade_status` | [AcceptedGradeStatus](#acceptedgradestatus) | Yes | The weakest repository grade status `min_security_score` and `min_health_score` accept: `rated` (default: a repository whose scans failed, cataloged nothing or assessed only in part fails the gate even at a score of 100), `incomplete` (only a repository with nothing assessed fails) or `any` (the score alone decides, the behaviour before 1.12). Not checked when neither threshold is set. |
 | `action` | string | Yes |  |
@@ -438,7 +438,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### GateViolationResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `actual` | string | Yes |  |
 | `expected` | string | Yes |  |
@@ -447,7 +447,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### HealthDashboardResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `avg_health_score` | integer (int32) | Yes |  |
 | `repos_grade_a` | integer (int64) | Yes |  |
@@ -461,7 +461,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### IssueResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `category` | string | Yes |  |
@@ -481,7 +481,7 @@ Standard error response body returned by all endpoints on failure.
 
 Paginated admin quality-check list response.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [CheckResponse](#checkresponse) | Yes |  |
 | `page` | integer (int32) | Yes |  |
@@ -490,7 +490,7 @@ Paginated admin quality-check list response.
 
 ### RepoHealthResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_evaluated` | integer (int32) | Yes |  |
 | `artifacts_failing` | integer (int32) | Yes |  |
@@ -507,27 +507,27 @@ Paginated admin quality-check list response.
 
 ### SuppressIssueRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `reason` | string | Yes |  |
 
 ### TriggerChecksRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) or null | No |  |
 | `repository_id` | string (uuid) or null | No |  |
 
 ### TriggerChecksResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_queued` | integer (int32) | Yes |  |
 | `message` | string | Yes |  |
 
 ### UpdateGateRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `accepted_grade_status` | null or [AcceptedGradeStatus](#acceptedgradestatus) | No |  |
 | `action` | string or null | No |  |

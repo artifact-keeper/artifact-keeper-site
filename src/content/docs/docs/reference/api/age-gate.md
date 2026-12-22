@@ -225,7 +225,7 @@ POST /api/v1/repositories/{key}/age-gate/reviews/{id}/{decision}
 
 ### AgeGateConfigResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 | `instance_locked` | boolean | Yes | An instance administrator set this policy, so a repository administrator may tighten it but not relax it. Returned on the read too, so a client can explain a refused write before attempting it. |
@@ -235,14 +235,14 @@ POST /api/v1/repositories/{key}/age-gate/reviews/{id}/{decision}
 
 ### AgeGateReviewListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [AgeGateReviewResponse](#agegatereviewresponse) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
 
 ### AgeGateReviewResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | string (uuid) | Yes |  |
 | `instance_locked` | boolean | Yes | An instance administrator has decided this review, so a repository administrator may reject it but not approve or reopen it. |
@@ -264,7 +264,7 @@ POST /api/v1/repositories/{key}/age-gate/reviews/{id}/{decision}
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -273,7 +273,7 @@ Pagination metadata for list responses.
 
 ### ReviewActionRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `reason` | string or null | No |  |
 
@@ -285,7 +285,7 @@ One of: `approve`, `reject`, `reopen`.
 
 ### UpdateAgeGateConfigRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 | `instance_locked` | boolean or null | No | Instance administrators only: `false` hands the policy back to the repository's administrators, `true` locks it. Omitted from an instance administrator locks it - an instance write is an instance decision unless it says otherwise. |

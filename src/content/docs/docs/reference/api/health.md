@@ -69,7 +69,7 @@ Answers 200 once the database is reachable and migrations have run. Other servic
 
 ### CheckStatus
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `message` | string or null | No |  |
 | `status` | string | Yes |  |
@@ -78,7 +78,7 @@ Answers 200 once the database is reachable and migrations have run. Other servic
 
 Per-path TLS key exchange report, as served under `/health` `crypto`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `native_tls` | [TlsPath](#tlspath) | Yes | native-tls: the linked OpenSSL on Linux (outbound HTTP, object storage, OpenSearch, LDAP, SMTP). |
 | `postgres` | [TlsPath](#tlspath) | Yes |  |
@@ -88,7 +88,7 @@ Per-path TLS key exchange report, as served under `/health` `crypto`.
 
 Database connection pool statistics.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `active_connections` | integer (int32) | Yes |  |
 | `idle_connections` | integer (int32) | Yes |  |
@@ -99,7 +99,7 @@ Database connection pool statistics.
 
 Status of one dependency on `/readyz`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `message` | string or null | No |  |
 | `required` | boolean | Yes |  |
@@ -107,7 +107,7 @@ Status of one dependency on `/readyz`.
 
 ### HealthChecks
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `database` | [CheckStatus](#checkstatus) | Yes |  |
 | `ldap` | null or [CheckStatus](#checkstatus) | No |  |
@@ -117,7 +117,7 @@ Status of one dependency on `/readyz`.
 
 ### HealthResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checks` | [HealthChecks](#healthchecks) | Yes |  |
 | `commit` | string or null | No |  |
@@ -133,13 +133,13 @@ Status of one dependency on `/readyz`.
 
 Lightweight liveness response.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `status` | string | Yes |  |
 
 ### ReadyzChecks
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `database` | [CheckStatus](#checkstatus) | Yes |  |
 | `migrations` | [CheckStatus](#checkstatus) | Yes |  |
@@ -149,7 +149,7 @@ Lightweight liveness response.
 
 The dependencies `/readyz` reports.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `ldap` | [DependencyStatus](#dependencystatus) | Yes |  |
 | `opensearch` | [DependencyStatus](#dependencystatus) | Yes |  |
@@ -160,7 +160,7 @@ The dependencies `/readyz` reports.
 
 Readiness response with per-check detail.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checks` | [ReadyzChecks](#readyzchecks) | Yes |  |
 | `degraded` | array of string | No | Dependencies that are unhealthy but do not gate readiness: storage while the object store is unreachable or full, and equally OpenSearch, the scanner or LDAP when unhealthy and not required. The replica stays ready, since every replica shares the same store and pulling them all would only turn a storage outage into a total one, but a probe reader sees the degradation without reading each dependency. |
@@ -172,7 +172,7 @@ Readiness response with per-check detail.
 
 One storage backend that was configured but skipped at startup.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `backend` | string | Yes | Backend name (`s3`, `azure`, `gcs`), the value a repository's `storage_backend` names. |
 | `error` | string | Yes | The configuration error that skipped it, safe to publish: it names the environment variable and why its value was refused, never credentials (the public-endpoint parser redacts userinfo). |
@@ -181,7 +181,7 @@ One storage backend that was configured but skipped at startup.
 
 One TLS stack and what it offers.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `error` | string or null | No | Why the groups could not be determined. Generic unless `EXPOSE_DETAILED_HEALTH` is on. |
 | `kx_groups` | array of string or null | No | The key exchange groups offered, in preference order. `null` when they could not be determined (see `error`). |

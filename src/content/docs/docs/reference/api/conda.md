@@ -112,14 +112,14 @@ Items that are already cached stay cached.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### StartWarmRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `environmentId` | string (uuid) | Yes | A stored environment's id (`POST /api/v1/repositories/{key}/environments`). |
 | `platform` | string or null | No | Warm only this platform's packages (`linux-64`, ...). Default: every platform the lockfile resolves. |

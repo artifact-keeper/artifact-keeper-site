@@ -71,14 +71,14 @@ GET /api/v1/packages/{id}/versions
 
 ### PackageListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [PackageResponse](#packageresponse) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
 
 ### PackageResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `description` | string or null | No |  |
@@ -94,7 +94,7 @@ GET /api/v1/packages/{id}/versions
 
 ### PackageVersionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -104,7 +104,7 @@ GET /api/v1/packages/{id}/versions
 
 ### PackageVersionsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `versions` | array of [PackageVersionResponse](#packageversionresponse) | Yes |  |
 
@@ -112,7 +112,7 @@ GET /api/v1/packages/{id}/versions
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |

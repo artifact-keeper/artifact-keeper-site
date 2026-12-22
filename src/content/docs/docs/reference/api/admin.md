@@ -1440,7 +1440,7 @@ DELETE /api/v1/instances/{id}/proxy/{path}
 
 One principal that can read an affected artifact but has not downloaded it.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `reason` | string | Yes | Always `has-access` for this endpoint (accessible minus downloaded). |
 | `user_id` | string (uuid) | Yes |  |
@@ -1451,7 +1451,7 @@ One principal that can read an affected artifact but has not downloaded it.
 
 Full accessible-but-not-downloaded report for a CVE or artifact, scoped to one restricted repository.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `accessible_not_downloaded` | array of [AccessibleUser](#accessibleuser) | Yes | The page of accessible-but-not-downloaded principals. Empty when `exposure != "enumerable"`. |
 | `exposure` | string | Yes | `enumerable` \| `everyone` \| `effectively-everyone`. |
@@ -1465,7 +1465,7 @@ Full accessible-but-not-downloaded report for a CVE or artifact, scoped to one r
 
 One affected artifact, for `group_by=artifact`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `artifact_path` | string | Yes |  |
@@ -1480,7 +1480,7 @@ One affected artifact, for `group_by=artifact`.
 
 One repository containing an affected artifact, with its access exposure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `access_scope` | string | Yes |  |
 | `is_public` | boolean | Yes | Deprecated mirror of `access_scope == "public"`; kept so existing admin dashboards keep rendering. Read `access_scope` instead: it is the field that distinguishes `internal` from the restricted states. |
@@ -1497,7 +1497,7 @@ One of: `built_in_only`, `loaded`, `stale`.
 
 `GET /api/v1/admin/security/conda-alias-map`, the map's state as an operator sees it.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `age_seconds` | integer (int64) or null | No | `checked_at - fetched_at`, clamped at zero. |
 | `builtin_fallback` | boolean | Yes | Whether the vendored table still answers for names the map lacks. |
@@ -1518,7 +1518,7 @@ One of: `built_in_only`, `loaded`, `stale`.
 
 The API token expiration policy, as stored and as served by the admin API.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `apply_to_service_accounts` | boolean | No | Whether service-account token mints are subject to the policy. Defaults to false: expiring the credential a pipeline runs on is an outage on a schedule, so it must be an explicit opt-in. |
 | `default_days` | integer (int64) or null | No | Applied when an enforced request omits `expires_in_days`. |
@@ -1528,7 +1528,7 @@ The API token expiration policy, as stored and as served by the admin API.
 
 ### AuditLogItem
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | string | Yes |  |
 | `actor_username` | string or null | No | Username of the acting user, embedded server-side. `null` for system/non-user actors and for actors that have since been deleted. |
@@ -1545,7 +1545,7 @@ The API token expiration policy, as stored and as served by the admin API.
 
 Paginated audit-log query response.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [AuditLogItem](#auditlogitem) | Yes |  |
 | `page` | integer (int32) | Yes |  |
@@ -1554,14 +1554,14 @@ Paginated audit-log query response.
 
 ### BackupListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [BackupResponse](#backupresponse) | Yes |  |
 | `total` | integer (int64) | Yes |  |
 
 ### BackupResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_count` | integer (int64) | Yes |  |
 | `completed_at` | string (date-time) or null | No |  |
@@ -1579,7 +1579,7 @@ Paginated audit-log query response.
 
 One downloader (or the anonymous bucket) of an affected artifact.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `distinct_ip_count` | integer (int64) | Yes |  |
 | `download_count` | integer (int64) | Yes |  |
@@ -1593,7 +1593,7 @@ One downloader (or the anonymous bucket) of an affected artifact.
 
 Full blast-radius report for a CVE or artifact.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `affected_repos` | array of [AffectedRepo](#affectedrepo) | Yes |  |
 | `downloaders` | array of [BlastDownloader](#blastdownloader) | Yes | Paginated distinct downloaders, most recent first. |
@@ -1608,7 +1608,7 @@ Full blast-radius report for a CVE or artifact.
 
 Aggregate exposure counts, scoped to the requested download window.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `affected_artifact_count` | integer (int64) | Yes | Affected artifacts with at least one download in the window. |
 | `affected_repo_count` | integer (int64) | Yes | Repositories holding those downloaded artifacts. |
@@ -1621,14 +1621,14 @@ Aggregate exposure counts, scoped to the requested download window.
 
 Echo of what the blast radius was computed for.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `kind` | string | Yes | `cve` or `artifact`. |
 | `value` | string | Yes | The CVE id or artifact id. |
 
 ### CiOidcMappingResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allowed_repo_ids` | array of string (uuid) or null | No |  |
 | `claim_filters` | any | Yes |  |
@@ -1645,7 +1645,7 @@ Echo of what the blast radius was computed for.
 
 ### CiOidcProviderResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `audience` | string | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -1664,13 +1664,13 @@ Echo of what the blast radius was computed for.
 
 Body for toggle endpoint.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 
 ### CleanupRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cleanup_audit_logs` | boolean or null | No |  |
 | `cleanup_old_backups` | boolean or null | No |  |
@@ -1679,7 +1679,7 @@ Body for toggle endpoint.
 
 ### CleanupResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `audit_logs_deleted` | integer (int64) | Yes |  |
 | `backups_deleted` | integer (int64) | Yes |  |
@@ -1690,7 +1690,7 @@ Body for toggle endpoint.
 
 The AWS provider settings. They carry no secret: the identity comes from the process's AWS credential chain.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `domain` | string or null | No |  |
 | `domain_owner` | string or null | No |  |
@@ -1702,7 +1702,7 @@ The AWS provider settings. They carry no secret: the identity comes from the pro
 
 The whole document.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `exported_at` | string (date-time) or null | No | When the export was taken. Ignored on import. |
 | `producer` | string or null | No | `artifact-keeper <version>` of the exporting server. Ignored on import. |
@@ -1711,7 +1711,7 @@ The whole document.
 
 ### ConfigEgressProxy
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `mode` | string | Yes | `direct` or `explicit`. |
 | `no_proxy` | string or null | No |  |
@@ -1726,14 +1726,14 @@ One of: `plan`, `apply`.
 
 Import body. A bare document (no `document` key) is accepted too, with no secrets.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `document` | [ConfigDocument](#configdocument) | Yes |  |
 | `secrets` | map of string to string | No | Values for the document's `secret_ref` placeholders, by name (`upstream_auth/<key>`: password or token; `upstream_url/<key>` and `egress_proxy/<key>`: percent-encoded `user:password` userinfo). |
 
 ### ConfigNpmScopePolicy
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_unscoped` | boolean | Yes |  |
 | `allowed_scopes` | array of string | Yes |  |
@@ -1742,7 +1742,7 @@ Import body. A bare document (no `document` key) is accepted too, with no secret
 
 What an import does (or, with `mode=apply`, did).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `applicable` | boolean | Yes | Whether `mode=apply` would proceed: no missing secrets and no errors. |
 | `applied` | boolean | Yes | `true` once `mode=apply` has written the changes. |
@@ -1757,7 +1757,7 @@ What an import does (or, with `mode=apply`, did).
 
 One repository `plan` would change, and the top-level fields that differ.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `changes` | array of string | Yes |  |
 | `key` | string | Yes |  |
@@ -1766,7 +1766,7 @@ One repository `plan` would change, and the top-level fields that differ.
 
 One repository and its per-repository settings, keyed by `key`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_public_with_upstream_credentials` | boolean | No |  |
 | `cache_ttl_seconds` | integer (int64) or null | No | Remote repositories: freshness lifetime of mutable paths. |
@@ -1800,13 +1800,13 @@ One repository and its per-repository settings, keyed by `key`.
 
 Placeholder for a credential the export never carries. The import takes the value from the request's `secrets` map under the same name.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `secret_ref` | string | Yes | `<namespace>/<repository key>`, e.g. `upstream_auth/npm-remote`. |
 
 ### ConfigUpstreamAuth
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `auth_type` | string | Yes | `basic`, `bearer`, `aws_ecr` or `aws_codeartifact`. |
 | `aws` | null or [ConfigAwsUpstreamAuth](#configawsupstreamauth) | No |  |
@@ -1815,14 +1815,14 @@ Placeholder for a credential the export never carries. The import takes the valu
 
 ### ConfigVirtualMember
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `key` | string | Yes |  |
 | `priority` | integer (int32) | Yes |  |
 
 ### CreateBackupRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `exclude_repositories` | array of string (uuid) or null | No | Repository ids to exclude from a full or incremental backup. |
 | `name` | string or null | No | Optional custom name/label for the backup archive. |
@@ -1832,7 +1832,7 @@ Placeholder for a credential the export never carries. The import takes the valu
 
 ### CreateCiOidcMappingRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allowed_repo_ids` | array of string (uuid) or null | No |  |
 | `claim_filters` | any | Yes |  |
@@ -1843,7 +1843,7 @@ Placeholder for a credential the export never carries. The import takes the valu
 
 ### CreateCiOidcProviderRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `audience` | string or null | No |  |
 | `is_enabled` | boolean or null | No |  |
@@ -1856,7 +1856,7 @@ Placeholder for a credential the export never carries. The import takes the valu
 
 ### CreateInstanceRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `api_key` | string | Yes |  |
 | `name` | string | Yes |  |
@@ -1866,7 +1866,7 @@ Placeholder for a credential the export never carries. The import takes the valu
 
 One vulnerability as the dashboards count it: a distinct (artifact, advisory) pair at its highest reported severity.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `acknowledged_at` | string (date-time) or null | No |  |
 | `acknowledged_by` | string or null | No | Username of whoever acknowledged it most recently. |
@@ -1890,7 +1890,7 @@ One vulnerability as the dashboards count it: a distinct (artifact, advisory) pa
 
 Request body for the source-free Debian backfill.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `after` | string (uuid) or null | No | Continue a truncated walk: the `next_after` of the previous call. |
 | `dry_run` | boolean | Yes | Report what would be registered and removed without writing anything. |
@@ -1900,7 +1900,7 @@ Request body for the source-free Debian backfill.
 
 Result of one source-free Debian backfill call.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_failed` | integer (int64) | Yes | Packages whose stored bytes or control file could not be used, or whose `pool/<component>/` destination is taken. |
 | `artifacts_scanned` | integer (int64) | Yes | Candidate packages examined in this call. |
@@ -1922,7 +1922,7 @@ One of: `all`, `anonymous`, `authenticated`.
 
 ### DownloadListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `downloads` | array of [DownloadRecord](#downloadrecord) | Yes |  |
 | `page` | integer (int32) | Yes |  |
@@ -1933,7 +1933,7 @@ One of: `all`, `anonymous`, `authenticated`.
 
 One attributed download event: a hosted artifact download or a proxy pull-through serve.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) or null | No | The hosted artifact downloaded. |
 | `downloaded_at` | string (date-time) | Yes |  |
@@ -1955,7 +1955,7 @@ One of: `hosted`, `proxy`.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
@@ -1970,7 +1970,7 @@ One of: `environment`, `database`, `default`, `invalid`, `unavailable`.
 
 One repository's before/after in a ledger backfill.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `after_hosted_bytes` | integer (int64) | Yes |  |
 | `after_oci_bytes` | integer (int64) | Yes |  |
@@ -1985,7 +1985,7 @@ One repository's before/after in a ledger backfill.
 
 Result of `POST /api/v1/admin/storage/ledger/backfill`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `after_total_storage_bytes` | integer (int64) | Yes | `/admin/stats.total_storage_bytes` as it reads after the backfill. |
 | `before_total_storage_bytes` | integer (int64) | Yes | `/admin/stats.total_storage_bytes` as it read before the backfill. |
@@ -1997,7 +1997,7 @@ Result of `POST /api/v1/admin/storage/ledger/backfill`.
 
 ### ListCveFindingsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts` | array of [AffectedArtifactRow](#affectedartifactrow) | Yes | Populated instead of `items` when `group_by=artifact`. |
 | `items` | array of [CveFindingRow](#cvefindingrow) | Yes |  |
@@ -2007,7 +2007,7 @@ Result of `POST /api/v1/admin/storage/ledger/backfill`.
 
 Admin view of the npm upstream change-feed, served by `GET /api/v1/admin/npm/upstream-feed/status`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cluster_leader_active` | boolean | Yes | Whether ANY replica currently holds the feed's advisory lock (read from `pg_locks`), i.e. whether the feed is being consumed cluster-wide. |
 | `consumer_running` | boolean | Yes | Whether a consumer task runs on THE REPLICA THAT ANSWERED. `false` when the feed is disabled, the packument cache is off, or the URL was rejected (`last_error` then says why). |
@@ -2025,7 +2025,7 @@ Admin view of the npm upstream change-feed, served by `GET /api/v1/admin/npm/ups
 
 Read-only OCI blob storage footprint report.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `aged_distinct_digests` | integer (int64) | Yes | Distinct digests with at least one physical copy older than `grace_hours` (eligible to be \*considered\* by a future GC sweep once a reference table exists). Reporting only. |
 | `aged_physical_bytes` | integer (int64) | Yes | Physical bytes (same physical-object grouping as `physical_bytes`) older than `grace_hours`. |
@@ -2038,7 +2038,7 @@ Read-only OCI blob storage footprint report.
 
 ### OciBlobRepoFootprint
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `blob_rows` | integer (int64) | Yes | Number of `oci_blobs` rows attributed to this repository. |
 | `logical_bytes` | integer (int64) | Yes | Sum of `oci_blobs.size_bytes` for this repository's rows. On shared backends (anything other than `filesystem`) blobs are deduplicated across repos - one physical object per digest per backend - so the same physical bytes can be counted under more than one repository here. |
@@ -2052,7 +2052,7 @@ One of: `keep`, `delete`.
 
 ### PackagesBackfillResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_failed` | integer (int64) | Yes | Rows whose upsert errored; the walk continues past them. |
 | `artifacts_scanned` | integer (int64) | Yes | Live artifact rows considered. |
@@ -2064,7 +2064,7 @@ One of: `keep`, `delete`.
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -2075,7 +2075,7 @@ Pagination metadata for list responses.
 
 Exposure through proxy-cached content, reported alongside the hosted numbers.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `affected_digest_count` | integer (int64) | Yes | Distinct digests carrying this CVE that a proxy cache holds, or that were pulled through one. |
 | `affected_repo_count` | integer (int64) | Yes | Repositories whose proxy cache holds one of those digests, or that served one before it was evicted or purged. |
@@ -2086,7 +2086,7 @@ Exposure through proxy-cached content, reported alongside the hosted numbers.
 
 ### ProxyScanVerdictItem
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `critical_count` | integer (int32) | Yes |  |
@@ -2104,7 +2104,7 @@ Exposure through proxy-cached content, reported alongside the hosted numbers.
 
 Response for the admin proxy-scan-verdict endpoints.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `digest` | string | Yes | The normalized (bare-hex) digest the verdicts are keyed on. |
 | `verdicts` | array of [ProxyScanVerdictItem](#proxyscanverdictitem) | Yes |  |
@@ -2113,7 +2113,7 @@ Response for the admin proxy-scan-verdict endpoints.
 
 A purged artifact, and whether its stored object went with it.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -2127,7 +2127,7 @@ A purged artifact, and whether its stored object went with it.
 
 ### ReindexResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_indexed` | integer (int64) | Yes |  |
 | `message` | string | Yes |  |
@@ -2135,7 +2135,7 @@ A purged artifact, and whether its stored object went with it.
 
 ### RemoteInstanceResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -2146,7 +2146,7 @@ A purged artifact, and whether its stored object went with it.
 
 Repository exposure descriptor echoed in the response.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `access_scope` | string | Yes |  |
 | `repository_id` | string (uuid) | Yes |  |
@@ -2160,20 +2160,20 @@ One of: `public`, `internal`, `private`.
 
 ### RescanForInventoryRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `limit` | integer (int64) or null | No | Maximum number of artifacts to enqueue in this call. Defaults to 100. |
 
 ### RescanForInventoryResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_enqueued` | integer (int64) | Yes | Number of artifacts whose latest scan had no inventory rows and for which a rescan was enqueued in this call. |
 | `limit` | integer (int64) | Yes | Echo of the requested (or defaulted) limit, useful for clients driving the loop programmatically. |
 
 ### RestoreRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_unverified_archive` | boolean | No | Accept an archive whose integrity cannot be established. |
 | `restore_artifacts` | boolean or null | No |  |
@@ -2182,7 +2182,7 @@ One of: `public`, `internal`, `private`.
 
 ### RestoreResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_restored` | integer (int32) | Yes |  |
 | `errors` | array of string | Yes |  |
@@ -2195,7 +2195,7 @@ One of: `public`, `internal`, `private`.
 
 A single routing rule that maps an incoming path to a rewritten path.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `path_pattern` | string | Yes | Regex pattern matched against the full request path. Use capture groups to extract portions for the rewrite template. |
 | `rewrite_to` | string | Yes | Rewrite template. Use `$1`, `$2`, etc. to reference captured groups from `path_pattern`. |
@@ -2204,7 +2204,7 @@ A single routing rule that maps an incoming path to a rewritten path.
 
 Runtime-managed system settings: guest access and the web UI navigation entries hidden for every user.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `guest_access_editable` | boolean | Yes | Whether a `PATCH` changes the effective value now. `false` while `AK_GUEST_ACCESS_ENABLED` pins it; the write is still stored. |
 | `guest_access_enabled` | boolean | Yes | Whether anonymous (unauthenticated) access is allowed right now. This is the value the guest-access guard enforces. |
@@ -2219,7 +2219,7 @@ Runtime-managed system settings: guest access and the web UI navigation entries 
 
 Depth for one `(kind, state)`, the scaling signal.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `jobs` | integer (int64) | Yes |  |
 | `kind` | string | Yes |  |
@@ -2228,7 +2228,7 @@ Depth for one `(kind, state)`, the scaling signal.
 
 ### ScanQueueJobRow
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) or null | No |  |
 | `attempts` | integer (int32) | Yes |  |
@@ -2250,7 +2250,7 @@ Depth for one `(kind, state)`, the scaling signal.
 
 Outstanding scan jobs plus the queue depth behind them.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `depth` | array of [ScanQueueDepth](#scanqueuedepth) | Yes | Job count per `(kind, state)`, with the oldest due job's age. |
 | `enabled` | boolean | Yes | `SCAN_QUEUE_ENABLED` on this instance. Off, scans run in-process and the queue only holds what was left from when it was on. |
@@ -2261,7 +2261,7 @@ Outstanding scan jobs plus the queue depth behind them.
 
 One corrupt, missing, or repaired object.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `actual_sha256` | string or null | No |  |
 | `actual_size` | integer (int64) or null | No |  |
@@ -2286,7 +2286,7 @@ One of: `artifact`, `oci_blob`.
 
 Summary of one scrub run.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `bytes_read` | integer (int64) | Yes |  |
 | `corrupt` | integer (int64) | Yes |  |
@@ -2304,7 +2304,7 @@ Summary of one scrub run.
 
 Response returned when a reindex is triggered.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `message` | string | Yes |  |
 | `status` | string | Yes |  |
@@ -2313,7 +2313,7 @@ Response returned when a reindex is triggered.
 
 Request body for the SMTP test endpoint.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `to` | string | Yes | Recipient email address for the test message. |
 
@@ -2321,7 +2321,7 @@ Request body for the SMTP test endpoint.
 
 Response from the SMTP test endpoint.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `message` | string | Yes | Human-readable status message. |
 | `success` | boolean | Yes | Whether the test email was sent successfully. |
@@ -2330,7 +2330,7 @@ Response from the SMTP test endpoint.
 
 Request body for storage GC.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `dry_run` | boolean | Yes | When true, report what would be deleted without actually deleting. Required: an absent field is a rejected request, never a live delete. |
 
@@ -2338,7 +2338,7 @@ Request body for storage GC.
 
 Result of a storage GC run.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_removed` | integer (int64) | Yes |  |
 | `budget_exhausted` | string or null | No | Which per-run budget ended this pass early: `keys`, `bytes` or `time` (`STORAGE_GC_MAX_KEYS_PER_RUN`, `STORAGE_GC_MAX_BYTES_PER_RUN`, `STORAGE_GC_MAX_RUN_SECS`). `null` when the pass saw every eligible candidate. |
@@ -2352,7 +2352,7 @@ Result of a storage GC run.
 
 The `storage_quota` object of `GET /api/v1/system/quota`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 | `percent` | number (double) or null | No |  |
@@ -2365,7 +2365,7 @@ The `storage_quota` object of `GET /api/v1/system/quota`.
 
 Request body for a storage reindex.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `dry_run` | boolean | Yes |  |
 | `limit` | integer (int64) or null | No | Register at most this many ghost objects in this call (default 1000, max 10000). `truncated` in the result says when more remain. |
@@ -2374,7 +2374,7 @@ Request body for a storage reindex.
 
 Result of one reindex call.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `dry_run` | boolean | Yes |  |
 | `errors` | array of string | Yes |  |
@@ -2392,7 +2392,7 @@ Result of one reindex call.
 
 Request body for a storage scrub.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `max_bytes` | integer (int64) or null | No | Stop after reading this many bytes (default: `STORAGE_SCRUB_MAX_BYTES`). |
 | `max_objects` | integer (int64) or null | No | Stop after this many objects (default: `STORAGE_SCRUB_MAX_OBJECTS`). |
@@ -2409,7 +2409,7 @@ One of: `ok`, `warning`, `exceeded`.
 
 `GET /api/v1/admin/settings`: the settings in force. Every field is the value the server applies, not merely what was last stored.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `audit_retention_days` | integer (int32) | Yes | `audit_log` retention in days, applied hourly; `0` = off. `0..=36500`. |
 | `backup_retention_count` | integer (int32) | Yes | Completed backups `POST /api/v1/admin/cleanup` always keeps. `1..=10000`. |
@@ -2424,7 +2424,7 @@ One of: `ok`, `warning`, `exceeded`.
 
 ### SystemStats
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `active_peers` | integer (int64) | Yes |  |
 | `max_upload_bytes` | integer (int64) | Yes | `MAX_UPLOAD_SIZE` in bytes (`0` = no limit). |
@@ -2445,7 +2445,7 @@ One of: `ok`, `warning`, `exceeded`.
 
 Current API token expiration policy plus the inventory an operator needs before (or after) tightening it: how many live tokens already exist with no expiration. Enabling the policy never touches those rows - they are surfaced here so an administrator can rotate them deliberately.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `editable` | boolean | Yes | Whether `PUT` can change the policy at all right now. |
 | `non_expiring_service_account_tokens` | integer (int64) | Yes | Live never-expiring tokens held by service accounts (CI credentials - exempt from enforcement unless `apply_to_service_accounts` is set). |
@@ -2469,7 +2469,7 @@ One of: `disabled`, `required_for_admins`, `required_for_all`.
 
 Current 2FA enforcement policy plus the context an operator needs before tightening it.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `caller_totp_enabled` | boolean | Yes | Whether the \*calling\* administrator has TOTP enabled. Tightening the policy requires this. |
 | `editable` | boolean | Yes | Whether `PUT` can change the policy at all right now. |
@@ -2490,7 +2490,7 @@ One of: `environment`, `database`.
 
 The `transfer_quota` object of `GET /api/v1/system/quota`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 | `grace_percent` | integer (int32) | Yes |  |
@@ -2513,7 +2513,7 @@ One of: `ok`, `warning`, `over`, `refusing`.
 
 One artifact in the trash.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `deleted_at` | string (date-time) or null | No | When the artifact entered the trash. |
@@ -2532,7 +2532,7 @@ One artifact in the trash.
 
 One page of the trash listing.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [TrashedArtifact](#trashedartifact) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
@@ -2540,7 +2540,7 @@ One page of the trash listing.
 
 ### UpdateCiOidcMappingRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allowed_repo_ids` | array of string (uuid) or null | No | Repository restriction update. Three-way semantics: omit the field to leave the restriction unchanged; send `null` to clear it (the mapping becomes unrestricted - all repositories); send an array to restrict (`[]` denies every repository). |
 | `claim_filters` | any | No |  |
@@ -2551,7 +2551,7 @@ One page of the trash listing.
 
 ### UpdateCiOidcProviderRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `audience` | string or null | No |  |
 | `is_enabled` | boolean or null | No |  |
@@ -2566,7 +2566,7 @@ One page of the trash listing.
 
 Request body for `PATCH /admin/settings/system`. Omitted fields are left unchanged; unknown fields are rejected so a typo is not a silent no-op.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `guest_access_enabled` | boolean or null | No | Allow (`true`) or refuse (`false`) anonymous access server-wide. |
 | `hidden_nav_items` | array of string or null | No | Replace the list of web UI navigation entries hidden for every user. The identifiers are opaque to the server (the web UI sends route paths such as `/peers`); each must be 1-128 characters of ASCII letters, digits, `/`, `-`, `_` or `.`, at most 200 entries. |
@@ -2576,7 +2576,7 @@ Request body for `PATCH /admin/settings/system`. Omitted fields are left unchang
 
 `POST /api/v1/admin/settings` body. Every field is optional: an absent one keeps its value.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `audit_retention_days` | integer (int32) or null | No |  |
 | `backup_retention_count` | integer (int32) or null | No |  |
@@ -2590,7 +2590,7 @@ Request body for `PATCH /admin/settings/system`. Omitted fields are left unchang
 
 Request body for `PUT /admin/settings/token-policy`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `policy` | [ApiTokenExpiryPolicy](#apitokenexpirypolicy) | Yes |  |
 
@@ -2598,7 +2598,7 @@ Request body for `PUT /admin/settings/token-policy`.
 
 Request body for `PUT /admin/settings/totp-policy`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `policy` | [TotpPolicy](#totppolicy) | Yes |  |
 
@@ -2606,7 +2606,7 @@ Request body for `PUT /admin/settings/totp-policy`.
 
 Upstream filter of a Remote repository, as stored and as exchanged over the API.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `exclude_patterns` | array of string | No | A path matching any of these regexes is never fetched from upstream. Exclusion wins over inclusion. |
 | `include_patterns` | array of string | No | If non-empty, a path is fetched from upstream only when it matches at least one of these regexes (search semantics; anchor with `^`/`$`). |
@@ -2627,7 +2627,7 @@ One of: `environment`, `database`, `default`, `unavailable`.
 
 One engine's vulnerability database.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `age_seconds` | integer (int64) or null | No | `checked_at - published_at`, in seconds. |
 | `engine` | string | Yes | `trivy` or `grype`. |
@@ -2655,7 +2655,7 @@ One of: `ok`, `stale`, `unknown`.
 
 `GET /api/v1/admin/security/vuln-db`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `affects_verdicts` | boolean | Yes | Always `false`: a stale database is reported, it never changes a scan verdict, quarantine decision or grade. |
 | `any_stale` | boolean | Yes | True when any engine is `stale`. |

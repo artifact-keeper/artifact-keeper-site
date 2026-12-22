@@ -127,14 +127,14 @@ POST /api/v1/quarantine/{artifact_id}/release
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### ProxyCacheReleaseResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `message` | string | Yes |  |
 | `path` | string | Yes |  |
@@ -143,7 +143,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### QuarantineActionResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `held_artifact_id` | string (uuid) or null | No |  |
@@ -154,14 +154,14 @@ Standard error response body returned by all endpoints on failure.
 
 ### QuarantineNowRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expected_digest` | string or null | No | OCI images: the manifest digest (`sha256:<hex>`) the hold is meant for. |
 | `reason` | string or null | No | Reason shown to developers whose downloads are blocked. |
 
 ### QuarantineStatusResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `is_blocked` | boolean | Yes |  |
@@ -171,19 +171,19 @@ Standard error response body returned by all endpoints on failure.
 
 ### RejectRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expected_digest` | string or null | No | OCI images: the manifest digest (`sha256:<hex>`) the hold is meant for. |
 | `reason` | string or null | No | Optional reason for rejection. |
 
 ### ReleaseProxyCacheRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | Yes | Logical path of the cached object within the repository (the proxy cache's canonical path, e.g. `simple/click/click-8.0.0-py3-none-any.whl`). |
 
 ### ReleaseRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expected_digest` | string or null | No | OCI images: the manifest digest (`sha256:<hex>`) the release was decided for. |

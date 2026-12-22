@@ -556,7 +556,7 @@ GET /api/v1/auth/sso/saml/{id}/login
 
 ### CreateLdapConfigRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_group_dn` | string or null | No |  |
 | `bind_dn` | string or null | No |  |
@@ -579,7 +579,7 @@ GET /api/v1/auth/sso/saml/{id}/login
 
 ### CreateOidcConfigRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_group` | string or null | No | IdP group whose members are granted the admin role on login. Persisted as `attribute_mapping.admin_group`, the key the OIDC callback reads for admin elevation. |
 | `allow_legacy_rsa_keys` | boolean or null | No | Defaults to `false`. Below the OWASP ASVS 4.0 baseline; only enable for legacy IdPs such as Lark AnyCross. |
@@ -596,7 +596,7 @@ GET /api/v1/auth/sso/saml/{id}/login
 
 ### CreateSamlConfigRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_group` | string or null | No |  |
 | `attribute_mapping` | object or null | No |  |
@@ -618,20 +618,20 @@ GET /api/v1/auth/sso/saml/{id}/login
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### ExchangeCodeRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes |  |
 
 ### ExchangeCodeResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `access_token` | string | Yes |  |
 | `expires_in` | integer (int64) | Yes | Seconds until `access_token` expires. Login sessions are short-lived (`JWT_ACCESS_TOKEN_EXPIRY_MINUTES`, 30 by default); automation should mint an API token instead. |
@@ -642,7 +642,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### LdapConfigResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_group_dn` | string or null | No |  |
 | `bind_dn` | string or null | No |  |
@@ -668,14 +668,14 @@ Standard error response body returned by all endpoints on failure.
 
 ### LdapLoginRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `password` | string | Yes |  |
 | `username` | string | Yes |  |
 
 ### LdapTestResult
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `message` | string | Yes |  |
 | `response_time_ms` | integer (int64) | Yes |  |
@@ -683,7 +683,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### OidcConfigResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_legacy_rsa_keys` | boolean | Yes | Below the OWASP ASVS 4.0 baseline; only enable for legacy IdPs. |
 | `attribute_mapping` | object | Yes |  |
@@ -702,7 +702,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### OidcManagedGroupResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `external_provider_id` | string (uuid) | Yes |  |
 | `external_source` | string | Yes |  |
@@ -711,20 +711,20 @@ Standard error response body returned by all endpoints on failure.
 
 ### PreprovisionOidcGroupRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | Yes |  |
 
 ### SamlAcsForm
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `RelayState` | string or null | No |  |
 | `SAMLResponse` | string | Yes |  |
 
 ### SamlConfigResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_group` | string or null | No |  |
 | `attribute_mapping` | object | Yes |  |
@@ -747,7 +747,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### SsoProviderInfo
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | string (uuid) | Yes |  |
 | `login_url` | string | Yes |  |
@@ -756,13 +756,13 @@ Standard error response body returned by all endpoints on failure.
 
 ### ToggleRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 
 ### UpdateLdapConfigRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_group_dn` | string or null | No |  |
 | `bind_dn` | string or null | No |  |
@@ -785,7 +785,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### UpdateOidcConfigRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_group` | string or null | No | IdP group whose members are granted the admin role on login. |
 | `allow_legacy_rsa_keys` | boolean or null | No |  |
@@ -803,7 +803,7 @@ Standard error response body returned by all endpoints on failure.
 
 ### UpdateSamlConfigRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `admin_group` | string or null | No |  |
 | `attribute_mapping` | object or null | No |  |

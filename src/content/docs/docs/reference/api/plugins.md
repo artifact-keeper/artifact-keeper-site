@@ -346,14 +346,14 @@ POST /api/v1/plugins/{id}/reload
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### FormatHandlerResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `capabilities` | object or null | No |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -379,7 +379,7 @@ One of: `Core`, `Wasm`.
 
 Request to install a plugin from Git.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `ref` | string or null | No | Git ref (tag, branch, or commit) |
 | `url` | string | Yes | Git repository URL. |
@@ -388,13 +388,13 @@ Request to install a plugin from Git.
 
 Request for installing from local file path.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | Yes | Local filesystem path to plugin directory. |
 
 ### PluginConfigResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `config` | object | Yes |  |
 | `plugin_id` | string (uuid) | Yes |  |
@@ -404,7 +404,7 @@ Request for installing from local file path.
 
 Response for plugin installation.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `format_key` | string | Yes |  |
 | `message` | string | Yes |  |
@@ -414,13 +414,13 @@ Response for plugin installation.
 
 ### PluginListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [PluginResponse](#pluginresponse) | Yes |  |
 
 ### PluginResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `author` | string or null | No |  |
 | `config_schema` | object | Yes |  |
@@ -443,7 +443,7 @@ One of: `enforced`, `accepted`, `unsupported`.
 
 ### TestFormatRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `base64` | boolean | No | Whether content is base64 encoded. |
 | `content` | string | Yes | Base64-encoded content to test, or raw string content. |
@@ -451,7 +451,7 @@ One of: `enforced`, `accepted`, `unsupported`.
 
 ### TestFormatResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `metadata` | null or [TestMetadata](#testmetadata) | No |  |
 | `parse_error` | string or null | No | Parse error message if any. |
@@ -462,7 +462,7 @@ One of: `enforced`, `accepted`, `unsupported`.
 
 Metadata returned from testing.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `content_type` | string | Yes |  |
 | `path` | string | Yes |  |
@@ -471,7 +471,7 @@ Metadata returned from testing.
 
 ### UpdatePluginConfigRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `config` | object | Yes |  |
 
@@ -479,7 +479,7 @@ Metadata returned from testing.
 
 WASM plugin response with extended fields.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `author` | string or null | No |  |
 | `capabilities` | object | Yes |  |

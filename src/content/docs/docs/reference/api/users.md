@@ -384,7 +384,7 @@ DELETE /api/v1/users/{id}/tokens/{token_id}
 
 ### AdminUserResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `auth_provider` | string | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -400,7 +400,7 @@ DELETE /api/v1/users/{id}/tokens/{token_id}
 
 ### ApiTokenCreatedResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expires_at` | string (date-time) or null | No | Authoritative from the mint, including any expiration the instance policy applied. |
 | `id` | string (uuid) | Yes |  |
@@ -410,13 +410,13 @@ DELETE /api/v1/users/{id}/tokens/{token_id}
 
 ### ApiTokenListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ApiTokenResponse](#apitokenresponse) | Yes |  |
 
 ### ApiTokenResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `expires_at` | string (date-time) or null | No |  |
@@ -430,13 +430,13 @@ DELETE /api/v1/users/{id}/tokens/{token_id}
 
 ### AssignRoleRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `role_id` | string (uuid) | Yes |  |
 
 ### ChangePasswordRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `current_password` | string or null | No |  |
 | `new_password` | string | Yes |  |
@@ -445,7 +445,7 @@ DELETE /api/v1/users/{id}/tokens/{token_id}
 
 Unknown fields are refused (400) rather than dropped, so a client that misspells a restriction learns that instead of receiving a broader token than it asked for.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expires_in_days` | integer (int64) or null | No |  |
 | `name` | string | Yes |  |
@@ -454,7 +454,7 @@ Unknown fields are refused (400) rather than dropped, so a client that misspells
 
 ### CreateUserRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `display_name` | string or null | No |  |
 | `email` | string | Yes |  |
@@ -464,7 +464,7 @@ Unknown fields are refused (400) rather than dropped, so a client that misspells
 
 ### CreateUserResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `generated_password` | string or null | No |  |
 | `user` | [AdminUserResponse](#adminuserresponse) | Yes |  |
@@ -473,7 +473,7 @@ Unknown fields are refused (400) rather than dropped, so a client that misspells
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
@@ -482,7 +482,7 @@ Standard error response body returned by all endpoints on failure.
 
 Response for force password change.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `message` | string | Yes |  |
 
@@ -490,7 +490,7 @@ Response for force password change.
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -501,19 +501,19 @@ Pagination metadata for list responses.
 
 Response for password reset.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `temporary_password` | string | Yes |  |
 
 ### RoleListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [RoleResponse](#roleresponse) | Yes |  |
 
 ### RoleResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `description` | string or null | No |  |
 | `id` | string (uuid) | Yes |  |
@@ -522,7 +522,7 @@ Response for password reset.
 
 ### UpdateUserRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `display_name` | string or null | No |  |
 | `email` | string or null | No |  |
@@ -531,7 +531,7 @@ Response for password reset.
 
 ### UserListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [AdminUserResponse](#adminuserresponse) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |

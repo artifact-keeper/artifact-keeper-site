@@ -97,20 +97,20 @@ DELETE /api/v1/peers/{id}/labels/{label_key}
 
 ### AddPeerLabelRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `value` | string | No |  |
 
 ### PeerLabelEntrySchema
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `key` | string | Yes |  |
 | `value` | string | No |  |
 
 ### PeerLabelResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -120,13 +120,13 @@ DELETE /api/v1/peers/{id}/labels/{label_key}
 
 ### PeerLabelsListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [PeerLabelResponse](#peerlabelresponse) | Yes |  |
 | `total` | integer | Yes |  |
 
 ### SetPeerLabelsRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `labels` | array of [PeerLabelEntrySchema](#peerlabelentryschema) | Yes |  |

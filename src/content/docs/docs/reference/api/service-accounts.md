@@ -208,7 +208,7 @@ GET /api/v1/service-accounts/{id}/tokens/{token_id}/scope-analysis
 
 ### CreateServiceAccountRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `description` | string or null | No | Optional description. |
 | `name` | string | Yes | Name for the service account (will be prefixed with "svc-") |
@@ -217,7 +217,7 @@ GET /api/v1/service-accounts/{id}/tokens/{token_id}/scope-analysis
 
 Unknown fields are refused (400) rather than dropped: a misspelled `repo_selector` used to mint an unrestricted token.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `description` | string or null | No |  |
 | `expires_in_days` | integer (int64) or null | No |  |
@@ -229,7 +229,7 @@ Unknown fields are refused (400) rather than dropped: a misspelled `repo_selecto
 
 ### CreateTokenResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expires_at` | string (date-time) or null | No | Service-account tokens are exempt from the instance expiration policy unless the admin opted them in (`apply_to_service_accounts`). |
 | `id` | string (uuid) | Yes |  |
@@ -241,7 +241,7 @@ Unknown fields are refused (400) rather than dropped: a misspelled `repo_selecto
 
 A single matched repository in the preview response.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `format` | string | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -251,7 +251,7 @@ A single matched repository in the preview response.
 
 Request body for previewing which repositories a selector matches.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `repo_selector` | object | Yes | The repository selector to evaluate. |
 | `service_account_id` | string (uuid) or null | No | The service account the token is being minted for. Optional, and only used to report what the scope would not reach: without it the preview cannot say whether the account is entitled to a member, so it reports the match alone, exactly as before. |
@@ -260,7 +260,7 @@ Request body for previewing which repositories a selector matches.
 
 Response for the repo selector preview endpoint.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `matched_repositories` | array of [MatchedRepoResponse](#matchedreporesponse) | Yes |  |
 | `total` | integer | Yes |  |
@@ -268,13 +268,13 @@ Response for the repo selector preview endpoint.
 
 ### ServiceAccountListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ServiceAccountSummaryResponse](#serviceaccountsummaryresponse) | Yes |  |
 
 ### ServiceAccountResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `display_name` | string or null | No |  |
@@ -285,7 +285,7 @@ Response for the repo selector preview endpoint.
 
 ### ServiceAccountSummaryResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `display_name` | string or null | No |  |
@@ -297,7 +297,7 @@ Response for the repo selector preview endpoint.
 
 ### TokenInfoResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `expires_at` | string (date-time) or null | No |  |
@@ -314,7 +314,7 @@ Response for the repo selector preview endpoint.
 
 ### TokenListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [TokenInfoResponse](#tokeninforesponse) | Yes |  |
 
@@ -322,7 +322,7 @@ Response for the repo selector preview endpoint.
 
 Response for the per-token scope analysis.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `scope_error` | null or [TokenScopeError](#tokenscopeerror) | No |  |
 | `unreachable` | array of [UnreachableVirtual](#unreachablevirtual) | Yes |  |
@@ -336,7 +336,7 @@ One of: `invalid_selector`, `selector_matches_nothing`, `deleted_pinned_reposito
 
 One member the token cannot read through its virtual parent.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `reason` | [UnreachableReason](#unreachablereason) | Yes |  |
 | `repo_key` | string | Yes |  |
@@ -351,14 +351,14 @@ One of: `out_of_token_scope`, `no_grant`.
 
 One virtual repository, with the members that are out of reach through it. A virtual whose members are all reachable is not reported at all.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `members` | array of [UnreachableMember](#unreachablemember) | Yes |  |
 | `virtual_repo_key` | string | Yes |  |
 
 ### UpdateServiceAccountRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `display_name` | string or null | No |  |
 | `is_active` | boolean or null | No |  |

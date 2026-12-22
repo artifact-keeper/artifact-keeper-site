@@ -417,14 +417,14 @@ The converted document is in `content`.
 
 ### CheckLicenseComplianceRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `licenses` | array of string | Yes |  |
 | `repository_id` | string (uuid) or null | No |  |
 
 ### ComponentResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `author` | string or null | No |  |
 | `component_type` | string or null | No |  |
@@ -442,7 +442,7 @@ The converted document is in `content`.
 
 ### ConvertSbomRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `target_format` | string | Yes |  |
 
@@ -450,7 +450,7 @@ The converted document is in `content`.
 
 CVE history entry for tracking vulnerability timeline.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `acknowledged_at` | string (date-time) or null | No |  |
 | `acknowledged_by` | string (uuid) or null | No |  |
@@ -484,7 +484,7 @@ One of: `open`, `fixed`, `acknowledged`, `false_positive`.
 
 CVE timeline entry for trending.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `affected_component` | string | Yes |  |
 | `cve_id` | string | Yes |  |
@@ -498,7 +498,7 @@ CVE timeline entry for trending.
 
 CVE trends summary.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `acknowledged_cves` | integer (int64) | Yes |  |
 | `avg_days_to_fix` | number (double) or null | No |  |
@@ -520,14 +520,14 @@ CVE trends summary.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
 
 ### GenerateSbomRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `force_regenerate` | boolean | No |  |
@@ -537,7 +537,7 @@ Standard error response body returned by all endpoints on failure.
 
 Result of license compliance check.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `compliant` | boolean | Yes |  |
 | `violations` | array of string | Yes |  |
@@ -545,7 +545,7 @@ Result of license compliance check.
 
 ### LicensePolicyResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | string | Yes |  |
 | `allow_unknown` | boolean | Yes |  |
@@ -563,13 +563,13 @@ Result of license compliance check.
 
 Has every field of [SbomResponse](#sbomresponse), and these.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `content` | object | Yes |  |
 
 ### SbomResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `component_count` | integer (int32) | Yes |  |
@@ -589,14 +589,14 @@ Has every field of [SbomResponse](#sbomresponse), and these.
 
 ### UpdateCveStatusRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `reason` | string or null | No |  |
 | `status` | string | Yes |  |
 
 ### UpsertLicensePolicyRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | string | No |  |
 | `allow_unknown` | boolean | No |  |

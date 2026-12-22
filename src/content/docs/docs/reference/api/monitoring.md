@@ -80,7 +80,7 @@ GET /api/v1/admin/monitoring/health-log
 
 Alert state for a service.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `consecutive_failures` | integer (int32) | Yes |  |
 | `current_status` | string | Yes |  |
@@ -93,7 +93,7 @@ Alert state for a service.
 
 A health check result for a single service.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checked_at` | string (date-time) | Yes |  |
 | `message` | string or null | No |  |
@@ -104,7 +104,7 @@ A health check result for a single service.
 
 ### SuppressRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `service_name` | string | Yes |  |
 | `until` | string (date-time) | Yes |  |

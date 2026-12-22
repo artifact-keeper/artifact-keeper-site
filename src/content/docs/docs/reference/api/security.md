@@ -780,7 +780,7 @@ GET /api/v1/security/scores
 
 ### AcknowledgementListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [AcknowledgementResponse](#acknowledgementresponse) | Yes |  |
 | `total` | integer (int64) | Yes |  |
@@ -789,7 +789,7 @@ GET /api/v1/security/scores
 
 One acknowledgement decision.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `acknowledged_at` | string (date-time) | Yes |  |
 | `acknowledged_by` | string (uuid) or null | No |  |
@@ -819,7 +819,7 @@ One of: `repository`, `all_repositories`.
 
 ### AcknowledgeRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `expires_at` | string (date-time) or null | No | When the acknowledgement stops applying. Must be in the future. |
 | `reason` | string | Yes |  |
@@ -830,7 +830,7 @@ One of: `repository`, `all_repositories`.
 
 Every field is optional in effect: empty lists and unset options mean the predicate is not enforced. Lists are the organisation's own allow/deny values - the product ships the mechanism, never a seeded list.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allowed_channels` | array of string | No | Non-empty: the artifact's channel of origin must be in this set. An artifact whose origin is unknown fails closed (the predicate exists to prove origin, and an unknown origin proves nothing). Default: `[]`. |
 | `block_install_scripts` | boolean | No | Block any package that carries install-time scripts (post-link / pre-link / pre-unlink), regardless of what analysis found in them. Default: `false`. |
@@ -844,7 +844,7 @@ Every field is optional in effect: empty lists and unset options mean the predic
 
 One artifact behind a repository's coverage counts.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `coverage_status` | [CoverageStatus](#coveragestatus) | Yes |  |
@@ -857,7 +857,7 @@ One artifact behind a repository's coverage counts.
 
 Response of `GET /api/v1/repositories/{key}/security/coverage/artifacts`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `counts` | [CoverageStatusCounts](#coveragestatuscounts) | Yes | Computed now, from the same latest scans as the score's `coverage`; `failed + uncataloged + partial + cataloged` is `coverage.scanned` and adding `unscanned` gives `coverage.artifacts`, as of the next recalculation. |
 | `items` | array of [CoverageArtifactResponse](#coverageartifactresponse) | Yes |  |
@@ -870,7 +870,7 @@ Response of `GET /api/v1/repositories/{key}/security/coverage/artifacts`.
 
 The latest scan of one scanner for one artifact, as the coverage listing reports it.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `completed_at` | string (date-time) or null | No |  |
 | `reason` | string or null | No | `scan_completeness_reason` for a completed scan, `error_message` for a failed one. |
@@ -887,7 +887,7 @@ One of: `failed`, `uncataloged`, `partial`, `cataloged`, `unscanned`.
 
 Live count of the repository's artifacts in each coverage status.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cataloged` | integer (int64) | Yes |  |
 | `failed` | integer (int64) | Yes |  |
@@ -897,7 +897,7 @@ Live count of the repository's artifacts in each coverage status.
 
 ### CreatePolicyRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `block_on_fail` | boolean | Yes |  |
 | `block_uncataloged` | boolean | No | Refuse an artifact whose latest completed scan of some scanner cataloged nothing (`scan_completeness = not_cataloged`): its zero findings mean nothing was assessed, not clean. Default `false`. Default: `false`. |
@@ -912,7 +912,7 @@ Live count of the repository's artifacts in each coverage status.
 
 ### DashboardResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `critical_findings` | integer (int64) | Yes |  |
 | `high_findings` | integer (int64) | Yes |  |
@@ -932,7 +932,7 @@ Live count of the repository's artifacts in each coverage status.
 
 Analysis state for a finding.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `details` | string or null | No |  |
 | `isSuppressed` | boolean | Yes |  |
@@ -944,7 +944,7 @@ Analysis state for a finding.
 
 Response from analysis update.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `analysisDetails` | string or null | No |  |
 | `analysisJustification` | string or null | No |  |
@@ -955,7 +955,7 @@ Response from analysis update.
 
 Attribution info.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `analyzerIdentity` | string or null | No |  |
 | `attributedOn` | integer (int64) or null | No |  |
@@ -964,7 +964,7 @@ Attribution info.
 
 Component affected by a vulnerability.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `group` | string or null | No |  |
 | `name` | string | Yes |  |
@@ -976,7 +976,7 @@ Component affected by a vulnerability.
 
 Full component representation from Dependency-Track.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cpe` | string or null | No |  |
 | `group` | string or null | No |  |
@@ -991,7 +991,7 @@ Full component representation from Dependency-Track.
 
 CWE reference.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cweId` | integer (int32) | Yes |  |
 | `name` | string | Yes |  |
@@ -1000,7 +1000,7 @@ CWE reference.
 
 Vulnerability finding from Dependency-Track.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `analysis` | null or [DtAnalysis](#dtanalysis) | No |  |
 | `attribution` | null or [DtAttribution](#dtattribution) | No |  |
@@ -1011,7 +1011,7 @@ Vulnerability finding from Dependency-Track.
 
 License information from Dependency-Track.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `licenseId` | string or null | No |  |
 | `name` | string | Yes |  |
@@ -1021,7 +1021,7 @@ License information from Dependency-Track.
 
 Policy definition.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | Yes |  |
 | `uuid` | string | Yes |  |
@@ -1031,7 +1031,7 @@ Policy definition.
 
 Policy condition that was violated.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `operator` | string | Yes |  |
 | `policy` | [DtPolicy](#dtpolicy) | Yes |  |
@@ -1043,7 +1043,7 @@ Policy condition that was violated.
 
 Full policy condition with all fields.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `operator` | string | Yes |  |
 | `subject` | string | Yes |  |
@@ -1054,7 +1054,7 @@ Full policy condition with all fields.
 
 Full policy representation with conditions and projects.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `includeChildren` | boolean or null | No |  |
 | `name` | string | Yes |  |
@@ -1068,7 +1068,7 @@ Full policy representation with conditions and projects.
 
 Policy violation from Dependency-Track.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `component` | [DtComponent](#dtcomponent) | Yes |  |
 | `policyCondition` | [DtPolicyCondition](#dtpolicycondition) | Yes |  |
@@ -1079,7 +1079,7 @@ Policy violation from Dependency-Track.
 
 Portfolio-level metrics from Dependency-Track.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `critical` | integer (int64) | No |  |
 | `findingsAudited` | integer (int64) | No |  |
@@ -1102,7 +1102,7 @@ Portfolio-level metrics from Dependency-Track.
 
 Dependency-Track project representation.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `active` | boolean or null | No |  |
 | `collectionLogic` | string or null | No |  |
@@ -1121,7 +1121,7 @@ Dependency-Track project representation.
 
 Project-level metrics from Dependency-Track.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `critical` | integer (int64) | No |  |
 | `findingsAudited` | integer (int64) | No |  |
@@ -1143,7 +1143,7 @@ Project-level metrics from Dependency-Track.
 
 ### DtProjectParent
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `uuid` | string | Yes |  |
 
@@ -1151,7 +1151,7 @@ Project-level metrics from Dependency-Track.
 
 `healthy` is the boolean the existing UI already binds to. The new `error_status` and `error_message` fields let the UI distinguish a genuine "DT replied OK with no findings" state from "DT is down or misconfigured".
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | Yes |  |
 | `error_message` | string or null | No | Human-readable explanation when `healthy = false`. Safe to surface in the UI; does not leak credentials. |
@@ -1163,7 +1163,7 @@ Project-level metrics from Dependency-Track.
 
 Vulnerability details.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cvssV3BaseScore` | number (double) or null | No |  |
 | `cwe` | null or [DtCwe](#dtcwe) | No |  |
@@ -1178,7 +1178,7 @@ Vulnerability details.
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
@@ -1187,7 +1187,7 @@ Standard error response body returned by all endpoints on failure.
 
 One finding as an external scanner reports it.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `affected_component` | string or null | No |  |
 | `affected_version` | string or null | No |  |
@@ -1201,14 +1201,14 @@ One finding as an external scanner reports it.
 
 ### FindingListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [FindingResponse](#findingresponse) | Yes |  |
 | `total` | integer (int64) | Yes |  |
 
 ### FindingResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `acknowledged_at` | string (date-time) or null | No |  |
 | `acknowledged_by` | string (uuid) or null | No |  |
@@ -1236,7 +1236,7 @@ One finding as an external scanner reports it.
 
 One external scanner's verdict on one artifact.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes | The artifact these findings are about. |
 | `findings` | array of [ExternalFindingInput](#externalfindinginput) | Yes | The findings. May be empty - a clean verdict is a verdict, and it is what clears a previously-flagged artifact. |
@@ -1245,7 +1245,7 @@ One external scanner's verdict on one artifact.
 
 ### IngestExternalFindingsResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `findings_ingested` | integer (int32) | Yes |  |
@@ -1259,7 +1259,7 @@ One external scanner's verdict on one artifact.
 
 Cross-format policy predicates over the artifact's recorded origin (`artifacts.origin`).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `allowed_kinds` | array of string | No | Non-empty: the artifact's ingest kind (`hosted`, `proxy`, `virtual`, `migration`) must be in this set - e.g. `["hosted"]` refuses anything that arrived through a proxy or migration. Default: `[]`. |
 | `allowed_repositories` | array of string | No | Non-empty: the key of the repository the artifact was uploaded to, fetched through, or imported into must be in this set. Default: `[]`. |
@@ -1271,7 +1271,7 @@ Cross-format policy predicates over the artifact's recorded origin (`artifacts.o
 
 Pagination metadata for list responses.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `page` | integer (int32) | Yes | Current page number (1-indexed) |
 | `per_page` | integer (int32) | Yes | Number of items per page. |
@@ -1282,14 +1282,14 @@ Pagination metadata for list responses.
 
 The `scan_policies.predicates` document. Room for other formats' predicate blocks next to `conda` as their facts land.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `conda` | [CondaPolicyPredicates](#condapolicypredicates) | No | Default: `{"allowed_channels":[],"block_install_scripts":false,"denied_channels":[],"denied_license_families":[],"denied_licenses":[],"max_install_script_severity":null,"min_attestation_state":null}`. |
 | `origin` | [OriginPolicyPredicates](#originpolicypredicates) | No | Default: `{"allowed_kinds":[],"allowed_repositories":[],"allowed_upstreams":[],"denied_repositories":[],"denied_upstreams":[]}`. |
 
 ### PolicyResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `block_on_fail` | boolean | Yes |  |
 | `block_uncataloged` | boolean | Yes | Whether the policy refuses an artifact no scanner could catalog. |
@@ -1308,7 +1308,7 @@ The `scan_policies.predicates` document. Room for other formats' predicate block
 
 ### ProxyBlockedItem
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `checksum_sha256` | string | Yes |  |
 | `critical_count` | integer (int32) | Yes |  |
@@ -1328,7 +1328,7 @@ The `scan_policies.predicates` document. Room for other formats' predicate block
 
 ### ProxyBlockedResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ProxyBlockedItem](#proxyblockeditem) | Yes |  |
 | `pagination` | [Pagination](#pagination) | Yes |  |
@@ -1338,7 +1338,7 @@ The `scan_policies.predicates` document. Room for other formats' predicate block
 
 A CVE-identified finding retained from an inline proxy scan so it can be persisted into `proxy_scan_findings` and answered back to an operator asking "which CVE blocked my build?".
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cve_id` | string | Yes | Canonical vulnerability id, e.g. `CVE-2021-44228` or `GHSA-...`. |
 | `fixed_version` | string or null | No | Version that resolves it, when the scanner reported one - the single most actionable field for an operator whose build was just blocked. |
@@ -1349,13 +1349,13 @@ A CVE-identified finding retained from an inline proxy scan so it can be persist
 
 ### ProxyRescanRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | Yes | Cache path within this repository, e.g. `simple/click/click-8.0.0-py3-none-any.whl`. Path-keyed for the same cross-tenant reason the read endpoint is. |
 
 ### ProxyRescanResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `critical_count` | integer (int32) | Yes |  |
 | `digest` | string | Yes |  |
@@ -1372,7 +1372,7 @@ A CVE-identified finding retained from an inline proxy scan so it can be persist
 
 ### ProxyScanEntry
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `cached_at` | string (date-time) | Yes |  |
 | `components_cataloged` | integer (int32) or null | No | How many distinct components the CVE engine cataloged when it graded this digest. Set only on a `clean` or `vulnerable` entry, and `null` for a verdict whose engine reported no catalog (or one recorded before 1.11.0). |
@@ -1392,7 +1392,7 @@ A CVE-identified finding retained from an inline proxy scan so it can be persist
 
 ### ProxyScansResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ProxyScanEntry](#proxyscanentry) | Yes |  |
 | `page` | integer (int64) | Yes |  |
@@ -1407,7 +1407,7 @@ A CVE-identified finding retained from an inline proxy scan so it can be persist
 
 Per-state counts over \*\*distinct digests\*\*, not paths: one repository can cache the same digest at many paths, and the UI label must say so.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `clean` | integer (int64) | Yes |  |
 | `not_scanned` | integer (int64) | Yes |  |
@@ -1419,7 +1419,7 @@ Per-state counts over \*\*distinct digests\*\*, not paths: one repository can ca
 
 What a `would_block` preview adds to the list. Distinct digests, like the dashboard and the `proxy-scans` summary; `pagination.total` counts paths.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `clean_graded_nothing` | integer (int64) | Yes | Cached digests with a `clean` verdict that graded nothing. `fail_open` and `record_only` accept it, `fail_closed` does not: it scans them inline as `no_verdict`. |
 | `no_verdict` | integer (int64) | Yes | Cached digests with no verdict recorded (a failed scan records none). Not listed and not in `would_block_digests`: there is nothing to grade. |
@@ -1430,7 +1430,7 @@ What a `would_block` preview adds to the list. Distinct digests, like the dashbo
 
 A hosted Debian, RPM or Alpine repository's distribution setting, and what `block_unscanned` would refuse in it. A repository rescan runs in the background: read the rest once `rescan_pending` and `scans_running` are both 0.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `graded_on_another_release` | integer (int64) | Yes | Artifacts graded on a release other than the current setting. Rescan them. |
 | `not_regraded` | integer (int64) | Yes | Operating-system packages whose latest scan did not grade them and was recorded before they were graded. Not refused until rescanned. |
@@ -1445,7 +1445,7 @@ A hosted Debian, RPM or Alpine repository's distribution setting, and what `bloc
 
 ### RepoSecurityResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `config` | null or [ScanConfigResponse](#scanconfigresponse) | No |  |
 | `score` | null or [ScoreResponse](#scoreresponse) | No |  |
@@ -1455,14 +1455,14 @@ A hosted Debian, RPM or Alpine repository's distribution setting, and what `bloc
 
 What a revoke did.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `left_effective` | integer (int64) | Yes | Decisions still in force on this finding that the revoke did not undo: copies in repositories this credential does not cover and separate decisions for every repository. Lapsed decisions are not counted. |
 | `revoked` | integer | Yes | Decisions revoked. |
 
 ### ScanConfigResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `block_on_policy_violation` | boolean | Yes | Opt-in that makes `severity_threshold` enforced on the proxy/OCI inline scan gate. `false` (the default) does NOT mean "don't block": the threshold is off and the gate blocks on ANY finding above `info`. |
 | `created_at` | string (date-time) | Yes |  |
@@ -1478,14 +1478,14 @@ What a revoke did.
 
 ### ScanListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [ScanResponse](#scanresponse) | Yes |  |
 | `total` | integer (int64) | Yes |  |
 
 ### ScanResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `artifact_name` | string or null | No |  |
@@ -1520,7 +1520,7 @@ What a revoke did.
 
 What a repository's scans assessed, counted per live artifact by the latest scan of each scanner.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts` | integer (int64) | Yes | Live (not deleted) artifacts in the repository. |
 | `cataloged` | integer (int64) | Yes | Scanned artifacts that were assessed (`complete` or `partial`). |
@@ -1532,7 +1532,7 @@ What a repository's scans assessed, counted per live artifact by the latest scan
 
 ### ScoreResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `acknowledged_count` | integer (int32) | Yes |  |
 | `calculated_at` | string (date-time) | Yes |  |
@@ -1553,7 +1553,7 @@ What a repository's scans assessed, counted per live artifact by the latest scan
 
 ### TriggerScanRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) or null | No |  |
 | `bypass_dedup` | boolean or null | No | Skip the hash-based scan dedup short-circuit when running this scan. |
@@ -1561,7 +1561,7 @@ What a repository's scans assessed, counted per live artifact by the latest scan
 
 ### TriggerScanResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_queued` | integer (int32) | Yes |  |
 | `message` | string | Yes |  |
@@ -1577,7 +1577,7 @@ One of: `fail`, `warn`.
 
 Body of `PUT /api/v1/repositories/{key}/security/uncataloged-policy`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `uncataloged_policy` | [UncatalogedPolicy](#uncatalogedpolicy) | Yes | `warn`: it stays in `coverage.uncataloged` and `has_uncataloged_scan` but counts as assessed, so a repository of plain archives can be `rated`. There is no `ignore`. |
 
@@ -1585,14 +1585,14 @@ Body of `PUT /api/v1/repositories/{key}/security/uncataloged-policy`.
 
 Response of `PUT /api/v1/repositories/{key}/security/uncataloged-policy`: the policy and the score recalculated under it.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `score` | [ScoreResponse](#scoreresponse) | Yes |  |
 | `uncataloged_policy` | [UncatalogedPolicy](#uncatalogedpolicy) | Yes |  |
 
 ### UpdateAnalysisBody
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `component_uuid` | string | Yes |  |
 | `details` | string or null | No |  |
@@ -1606,7 +1606,7 @@ Response of `PUT /api/v1/repositories/{key}/security/uncataloged-policy`: the po
 
 Partial-update payload for `PUT /security/policies/{id}`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `block_on_fail` | boolean or null | No |  |
 | `block_uncataloged` | boolean or null | No |  |
@@ -1621,7 +1621,7 @@ Partial-update payload for `PUT /security/policies/{id}`.
 
 ### UpdateRepoOsReleaseRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `os_release` | string or null | No | `debian:12`, `ubuntu:24.04`, `rhel:9`, `fedora:39`, `amzn:2023`, `alpine:3.22` or `alpine:edge`; `null` clears the setting. |
 
@@ -1631,7 +1631,7 @@ Body of `PUT /api/v1/repositories/{key}/security`: the scan-config fields plus t
 
 Has every field of [UpsertScanConfigRequest](#upsertscanconfigrequest), and these.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `instance_locked` | boolean or null | No | Instance administrators only. `false` hands the proxy scan policy back to the repository's administrators; `true` or omitted locks it (an instance administrator's write is an instance decision unless it says otherwise). |
 
@@ -1639,7 +1639,7 @@ Has every field of [UpsertScanConfigRequest](#upsertscanconfigrequest), and thes
 
 Request to create or update a scan configuration.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `block_on_policy_violation` | boolean or null | No | Opt-in that makes `severity_threshold` enforced on the proxy/OCI inline scan gate. `false` (the default) does NOT mean "don't block": it means the threshold is off and the gate blocks on ANY finding. |
 | `proxy_scan_action` | string or null | No | Inline proxy scan-on-fetch action: `'fail_open'` (default) \| `'fail_closed'` \| `'record_only'`. `record_only` is the non-blocking mode: findings, SBOM and verdicts are recorded but no pull is ever blocked, whatever `block_on_policy_violation` / `severity_threshold` say. |

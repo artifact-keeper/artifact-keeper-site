@@ -141,7 +141,7 @@ GET /api/v1/admin/analytics/storage/trend
 
 Download trend data point.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `date` | string (date) | Yes |  |
 | `download_count` | integer (int64) | Yes |  |
@@ -151,7 +151,7 @@ Download trend data point.
 
 Growth summary for a time range.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifacts_added` | integer (int64) | Yes |  |
 | `artifacts_end` | integer (int64) | Yes |  |
@@ -168,7 +168,7 @@ Growth summary for a time range.
 
 Per-repository metrics snapshot.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_count` | integer (int64) | Yes |  |
 | `download_count` | integer (int64) | Yes |  |
@@ -182,7 +182,7 @@ Per-repository metrics snapshot.
 
 Current per-repository storage breakdown.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_count` | integer (int64) | Yes |  |
 | `download_count` | integer (int64) | Yes |  |
@@ -200,7 +200,7 @@ Current per-repository storage breakdown.
 
 Artifact aging report entry.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string (uuid) | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -216,7 +216,7 @@ Artifact aging report entry.
 
 A single day's storage metrics snapshot.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `proxy_artifact_count` | integer (int64) | No |  |
 | `proxy_download_count` | integer (int64) | No | Pull-through serves, recorded in `proxy_download_statistics` rather than `download_statistics`, so this is disjoint from `total_downloads`. |

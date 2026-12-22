@@ -97,20 +97,20 @@ DELETE /api/v1/repositories/{key}/labels/{label_key}
 
 ### AddLabelRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `value` | string | No |  |
 
 ### LabelEntrySchema
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `key` | string | Yes |  |
 | `value` | string | No |  |
 
 ### LabelResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `id` | string (uuid) | Yes |  |
@@ -120,13 +120,13 @@ DELETE /api/v1/repositories/{key}/labels/{label_key}
 
 ### LabelsListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [LabelResponse](#labelresponse) | Yes |  |
 | `total` | integer | Yes |  |
 
 ### SetLabelsRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `labels` | array of [LabelEntrySchema](#labelentryschema) | Yes |  |

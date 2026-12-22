@@ -225,7 +225,7 @@ POST /api/v1/webhooks/{id}/test
 
 ### CreateWebhookRequest
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `event_schema_version` | string or null | No | Pinned event payload version. Defaults to "2026-04-01" when omitted. |
 | `events` | array of string | Yes | Events to subscribe to, at least one. Each must be one of: `artifact_uploaded`, `artifact_deleted`, `repository_created`, `repository_deleted`, `user_created`, `user_deleted`, `build_started`, `build_completed`, `build_failed`, `age_gate_queued`, `age_gate_approved`, `age_gate_rejected`, `age_gate_reopened`. |
@@ -239,14 +239,14 @@ POST /api/v1/webhooks/{id}/test
 
 ### DeliveryListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [DeliveryResponse](#deliveryresponse) | Yes |  |
 | `total` | integer (int64) | Yes |  |
 
 ### DeliveryResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `attempts` | integer (int32) | Yes |  |
 | `created_at` | string (date-time) | Yes |  |
@@ -263,7 +263,7 @@ POST /api/v1/webhooks/{id}/test
 
 Standard error response body returned by all endpoints on failure.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `code` | string | Yes | Machine-readable error code (e.g. "NOT_FOUND", "VALIDATION_ERROR") |
 | `message` | string | Yes | Human-readable error message. |
@@ -272,7 +272,7 @@ Standard error response body returned by all endpoints on failure.
 
 A public Ed25519 JSON Web Key (RFC 8037 `OKP`).
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `alg` | string | Yes | Algorithm; always `EdDSA`. |
 | `crv` | string | Yes | Curve; always `Ed25519`. |
@@ -285,7 +285,7 @@ A public Ed25519 JSON Web Key (RFC 8037 `OKP`).
 
 The JWKS document served at `GET /api/v1/webhooks/jwks`.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `keys` | array of [Jwk](#jwk) | Yes |  |
 
@@ -299,7 +299,7 @@ One of: `generic`, `slack`, `microsoft_teams`, `discord`, `mattermost`.
 
 Response returned by the rotate-secret endpoint.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | string (uuid) | Yes |  |
 | `previous_secret_expires_at` | string (date-time) | Yes | When the previously active secret stops being accepted. |
@@ -314,7 +314,7 @@ One of: `hmac`, `asymmetric`, `both`.
 
 ### TestWebhookResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `error` | string or null | No |  |
 | `response_body` | string or null | No |  |
@@ -323,14 +323,14 @@ One of: `hmac`, `asymmetric`, `both`.
 
 ### WebhookListResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `items` | array of [WebhookResponse](#webhookresponse) | Yes |  |
 | `total` | integer (int64) | Yes |  |
 
 ### WebhookResponse
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | Yes |  |
 | `event_schema_version` | string | Yes | Pinned event payload version (e.g. "2026-04-01"). Determines the shape of the rendered payload and the value sent in the `X-ArtifactKeeper-Event-Version` header. |
@@ -353,6 +353,6 @@ Response returned exactly once when a webhook is created or its secret is rotate
 
 Has every field of [WebhookResponse](#webhookresponse), and these.
 
-| Field | Type | Always present | Description |
+| Field | Type | Required | Description |
 |---|---|---|---|
 | `secret` | string or null | No | Raw signing secret. Display this to the operator immediately and instruct them to record it; the server retains only the encrypted form and a short digest. |
