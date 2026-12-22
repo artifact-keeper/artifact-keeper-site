@@ -54,7 +54,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 | `DATABASE_URL` | **Yes** | - | PostgreSQL connection string (e.g., `postgresql://user:pass@localhost/artifact_keeper`) |
 | `BIND_ADDRESS` | No | `0.0.0.0:8080` | Server bind address and port |
 | `RUST_LOG` | No | `info` in the container images | Logging level: `trace`, `debug`, `info`, `warn`, `error`. Without the images the default is verbose; set `info` in production. |
-| `DEMO_MODE` | No | `false` | Enable read-only demo mode (disables writes) |
+| `DEMO_MODE` | No | `false` | Read-only demo mode: write requests are refused with 403, except for signing in |
 
 ## Storage Configuration
 
@@ -62,19 +62,19 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `STORAGE_BACKEND` | No | `filesystem` | Storage backend: `filesystem` or `s3` |
-| `STORAGE_PATH` | No | `/var/lib/artifact-keeper/artifacts` | Local filesystem path for artifact storage |
+| `STORAGE_BACKEND` | No | `filesystem` | Storage backend: `filesystem`, `s3`, `gcs` or `azure`. The backend does not start with any other value |
+| `STORAGE_PATH` | No | `/var/lib/artifact-keeper/artifacts` | Local filesystem path for artifact storage. Must be absolute |
 
 ### S3-Compatible Storage
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `STORAGE_BACKEND` | No | `filesystem` | Set to `s3` to use S3-compatible storage |
-| `S3_BUCKET` | No | - | S3 bucket name for artifact storage |
-| `S3_REGION` | No | - | AWS region (e.g., `us-east-1`) |
+| `S3_BUCKET` | With `s3` | - | S3 bucket name for artifact storage |
+| `S3_REGION` | No | `us-east-1` | AWS region |
 | `S3_ENDPOINT` | No | - | Custom S3 endpoint URL (for MinIO, DigitalOcean Spaces, etc.) |
-| `AWS_ACCESS_KEY_ID` | No | - | AWS access key ID (can also be set via AWS SDK defaults) |
-| `AWS_SECRET_ACCESS_KEY` | No | - | AWS secret access key (can also be set via AWS SDK defaults) |
+| `S3_ACCESS_KEY_ID` | No | - | Access key ID. `AWS_ACCESS_KEY_ID` is used when this pair is not set |
+| `S3_SECRET_ACCESS_KEY` | No | - | Secret access key. `AWS_SECRET_ACCESS_KEY` is used when this pair is not set |
 
 ## Authentication & Security
 
@@ -82,7 +82,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `JWT_SECRET` | **Yes** | - | Secret key for signing JWT tokens (use a secure random string) |
+| `JWT_SECRET` | **Yes** | - | Secret key for signing JWT tokens. The backend does not start if it is shorter than 32 characters, easy to guess or a known placeholder |
 | `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` | No | `30` | Access token expiration in minutes |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | No | `7` | Refresh token expiration in days |
 
@@ -99,6 +99,8 @@ openssl rand -hex 32
 | `OIDC_CLIENT_ID` | No | - | OIDC client ID from your identity provider |
 | `OIDC_CLIENT_SECRET` | No | - | OIDC client secret from your identity provider |
 
+Set all three: the provider is created only when none of them is missing.
+
 Supported OIDC providers: Google, Okta, Auth0, Keycloak, Azure AD, and any OpenID Connect compliant provider.
 
 ### LDAP Authentication
@@ -108,21 +110,23 @@ Supported OIDC providers: Google, Okta, Auth0, Keycloak, Azure AD, and any OpenI
 | `LDAP_URL` | No | - | LDAP server URL (e.g., `ldap://ldap.example.com:389`) |
 | `LDAP_BASE_DN` | No | - | LDAP base DN for user searches (e.g., `dc=example,dc=com`) |
 
+Set both to create the provider.
+
 ## Security Scanning
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `TRIVY_URL` | No | - | Trivy server URL for vulnerability scanning (e.g., `http://trivy:8080`) |
-| `SCAN_WORKSPACE_PATH` | No | `/scan-workspace` | Temporary workspace directory for scanning artifacts |
+| `TRIVY_URL` | No | - | Trivy server URL for vulnerability scanning (e.g., `http://trivy:8090`) |
+| `SCAN_WORKSPACE_PATH` | No | `/scan-workspace` | Temporary workspace directory for scanning artifacts. Must be absolute when `STORAGE_BACKEND=filesystem` |
 
-When `TRIVY_URL` is set, Artifact Keeper automatically scans artifacts for vulnerabilities. Requires a running Trivy server.
+`TRIVY_URL` only tells the backend where Trivy runs. Nothing is scanned until you turn scanning on for a repository: it is off by default. See [Vulnerability Scanning](/docs/security/scanning/#configuration).
 
 **Docker Compose includes Trivy by default**:
 ```yaml
 services:
   trivy:
-    image: aquasec/trivy:latest
-    command: server --listen 0.0.0.0:8080
+    image: ghcr.io/aquasecurity/trivy:0.76.0
+    command: ["server", "--listen", "0.0.0.0:8090"]
 ```
 
 ## Search Integration
@@ -130,11 +134,11 @@ services:
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `OPENSEARCH_URL` | No | - | OpenSearch server URL for full-text search (e.g., `http://opensearch:9200`) |
-| `OPENSEARCH_USERNAME` | No | - | OpenSearch username (required for the default security plugin) |
+| `OPENSEARCH_USERNAME` | No | - | OpenSearch username, when the cluster requires a login |
 | `OPENSEARCH_PASSWORD` | No | - | OpenSearch password |
 | `OPENSEARCH_ALLOW_INVALID_CERTS` | No | `false` | Skip TLS certificate verification. Only set to `true` for self-signed dev clusters. |
 
-When configured, enables fast full-text search across all artifacts, repositories, and metadata. On first boot the backend auto-reindexes from PostgreSQL, so no data migration step is required.
+When configured, enables fast full-text search across all artifacts, repositories, and metadata. If the index is empty when the backend starts, it is filled from PostgreSQL in the background. If OpenSearch cannot be reached at startup, the backend runs without it until you restart the backend.
 
 ## Example Configurations
 
@@ -143,7 +147,8 @@ When configured, enables fast full-text search across all artifacts, repositorie
 ```bash
 # .env file
 DATABASE_URL=postgresql://postgres:postgres@localhost/artifact_keeper
-JWT_SECRET=dev-secret-change-in-production
+# Generate with: openssl rand -hex 32
+JWT_SECRET=change-me
 STORAGE_BACKEND=filesystem
 STORAGE_PATH=/tmp/artifacts
 RUST_LOG=debug
@@ -154,7 +159,9 @@ RUST_LOG=debug
 ```bash
 # .env file
 DATABASE_URL=postgresql://artifact_keeper:secure_password@db.example.com/artifact_keeper
-JWT_SECRET=generated-with-openssl-rand-hex-32
+# Generate with: openssl rand -hex 32
+JWT_SECRET=change-me
+ENVIRONMENT=production
 BIND_ADDRESS=0.0.0.0:8080
 RUST_LOG=info
 
@@ -169,7 +176,7 @@ OIDC_CLIENT_ID=your-client-id.apps.googleusercontent.com
 OIDC_CLIENT_SECRET=your-client-secret
 
 # Security scanning
-TRIVY_URL=http://trivy.internal:8080
+TRIVY_URL=http://trivy.internal:8090
 SCAN_WORKSPACE_PATH=/var/lib/artifact-keeper/scan-workspace
 
 # Search
@@ -183,7 +190,9 @@ OPENSEARCH_PASSWORD=your-opensearch-password
 ```bash
 # .env file
 DATABASE_URL=postgresql://artifact_keeper:secure_password@postgres:5432/artifact_keeper
-JWT_SECRET=generated-with-openssl-rand-hex-32
+# Generate with: openssl rand -hex 32
+JWT_SECRET=change-me
+ENVIRONMENT=production
 BIND_ADDRESS=0.0.0.0:8080
 RUST_LOG=info
 
@@ -196,44 +205,38 @@ LDAP_URL=ldap://ldap.corp.example.com:389
 LDAP_BASE_DN=dc=corp,dc=example,dc=com
 
 # Security scanning
-TRIVY_URL=http://trivy:8080
+TRIVY_URL=http://trivy:8090
 SCAN_WORKSPACE_PATH=/var/lib/artifact-keeper/scan-workspace
 ```
 
 ### Docker Compose Configuration
+
+The project's `docker-compose.yml` already sets the database, Trivy and OpenSearch addresses. An override file only needs what you change, here S3 storage on MinIO:
 
 ```yaml
 # docker-compose.override.yml
 services:
   backend:
     environment:
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/artifact_keeper
-      - JWT_SECRET=${JWT_SECRET:-change-this-in-production}
-      - RUST_LOG=info
       - STORAGE_BACKEND=s3
       - S3_BUCKET=artifacts
       - S3_REGION=us-east-1
       - S3_ENDPOINT=http://minio:9000
-      - AWS_ACCESS_KEY_ID=minioadmin
-      - AWS_SECRET_ACCESS_KEY=minioadmin
-      - TRIVY_URL=http://trivy:8080
-      - OPENSEARCH_URL=http://opensearch:9200
-      - OPENSEARCH_USERNAME=admin
-      - OPENSEARCH_PASSWORD=admin
-      - OPENSEARCH_ALLOW_INVALID_CERTS=true
+      - S3_ACCESS_KEY_ID=${S3_ACCESS_KEY_ID}
+      - S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY}
 ```
 
 ## Configuration Validation
 
-On startup, Artifact Keeper validates all required configuration and provides helpful error messages:
+The backend stops at startup when a required setting is missing or invalid, and the error names the variable:
 
 ```
-ERROR: DATABASE_URL is required but not set
-ERROR: JWT_SECRET is required but not set
-ERROR: S3_BUCKET is required when STORAGE_BACKEND=s3
+DATABASE_URL not set
+JWT_SECRET is unsuitable: it is shorter than 32 characters.
+S3_BUCKET not set
 ```
 
-Check logs after starting to ensure configuration is correct.
+Check the logs after starting to ensure configuration is correct.
 
 ## Security Best Practices
 
@@ -241,9 +244,9 @@ Check logs after starting to ensure configuration is correct.
 2. **Use environment-specific `.env` files**: Keep production secrets separate from development
 3. **Restrict database access**: Use dedicated database users with minimal required permissions
 4. **Enable HTTPS**: Always use TLS in production (configure via reverse proxy)
-5. **Rotate secrets regularly**: Update `JWT_SECRET` and API keys periodically
+5. **Rotate secrets with care**: Changing `JWT_SECRET` signs everyone out. If `SSO_ENCRYPTION_KEY` is not set, it also makes the stored SSO secrets unreadable, so you have to enter them again
 6. **Limit token expiration**: Keep `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` short (15-30 minutes)
-7. **Enable scanning**: Configure `TRIVY_URL` to scan all artifacts for vulnerabilities
+7. **Enable scanning**: Turn it on for each repository that needs it; it is off by default
 
 ## Next Steps
 

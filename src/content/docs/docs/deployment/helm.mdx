@@ -82,6 +82,8 @@ These tools render without access to the cluster, so each render generates new v
 
 The overlay files live in the chart's repository. `values-production.yaml` takes its secrets from the [External Secrets Operator](https://external-secrets.io/) and its `DATABASE_URL` from an existing Secret, so before you install, set up a `ClusterSecretStore` named `aws-secrets-manager` with the entries listed under `externalSecrets.secrets` in that file, and create the `artifact-keeper-rds` Secret. Flags such as `secrets.jwtSecret` are ignored with this setup.
 
+The file runs three backend replicas but keeps artifacts on a `ReadWriteOnce` volume, which only one node can mount. Set up S3 storage, or set `backend.persistence.accessModes` to `[ReadWriteMany]` with a storage class that supports it. See [Production Deployment](#production-deployment).
+
 ```bash
 git clone https://github.com/artifact-keeper/artifact-keeper-iac.git
 cd artifact-keeper-iac
@@ -117,7 +119,7 @@ The chart includes these value files, among others:
 |------|----------|----------|------------|----------|
 | `values.yaml` | Development | 1 | In-cluster | Default services, generated credentials, NetworkPolicy, TLS |
 | `values-staging.yaml` | Staging | 2 | In-cluster | HPA, PDB, NetworkPolicy, monitoring, TLS |
-| `values-production.yaml` | Production | 3+ | External (RDS) | HPA, PDB, NetworkPolicy, monitoring, TLS |
+| `values-production.yaml` | Production | 3+ | External (RDS) | HPA, PDB, NetworkPolicy, monitoring, TLS, 3 OpenSearch replicas |
 
 `values-staging.yaml` sets the backend and web image tags to `dev`, which are development builds. Set `backend.image.tag` and `web.image.tag` to run a release. It also turns off generated credentials, so set `secrets.jwtSecret` and `postgres.auth.password`.
 
@@ -144,7 +146,7 @@ graph TD
     end
 
     CLIENT --> ING
-    ING -->|"/api"| BE
+    ING -->|"/api, /v2, package paths"| BE
     ING -->|"/"| WEB
     HPA -.->|scales| BE
     SM -.->|scrapes /metrics| BE
@@ -197,6 +199,8 @@ graph TD
 | `dependencyTrack.enabled` | Enable DependencyTrack | `true` |
 | `dependencyTrack.bootstrap.enabled` | Auto-configure DependencyTrack | `true` |
 
+These settings run the scanners. Uploads are scanned only after you turn scanning on for a repository. See [Vulnerability Scanning](/docs/security/scanning/#configuration).
+
 ### Search (OpenSearch)
 
 Search is handled by a top-level `opensearch:` values block. The chart ships an in-cluster single-node OpenSearch Deployment by default. For external OpenSearch clusters (managed service, existing shared cluster), disable the in-cluster deployment and set `backend.env.OPENSEARCH_URL` to the external endpoint. The default network policy blocks ports other than 443, such as 9200; see [Production Deployment](#production-deployment).
@@ -219,6 +223,13 @@ Search is handled by a top-level `opensearch:` values block. The chart ships an 
 | `ingress.host` | Hostname | `artifacts.example.com` |
 | `ingress.tls.enabled` | Enable TLS | `true` |
 
+Chart 1.9.55 does not route the MCP Registry and Agent Plugins paths to the backend, so clients get the web UI instead. If you use those formats, add the paths:
+
+```yaml
+backend:
+  extraFormatPaths: ["/mcp", "/agentplugins"]
+```
+
 ### Monitoring
 
 | Parameter | Description | Default |
@@ -232,7 +243,7 @@ Search is handled by a top-level `opensearch:` values block. The chart ships an 
 For production, we recommend:
 
 1. **Use external PostgreSQL (RDS)** — Set `postgres.enabled: false` and configure `externalDatabase.*`
-2. **Use S3 for artifact storage** — Configure S3 env vars in `backend.env`
+2. **Use S3 for artifact storage** — Set `STORAGE_BACKEND: s3`, `S3_BUCKET` and `S3_REGION` in `backend.env`. Put the keys in `secrets.s3AccessKey` and `secrets.s3SecretKey`, or in your external secret: the chart refuses credentials in `backend.env`
 3. **Use TLS** — Keep `ingress.tls.enabled: true`. The chart does not create the certificate: create the TLS Secret named in `ingress.tls.secretName` (default `artifact-keeper-tls`), or have cert-manager create it by setting `ingress.annotations`, for example `cert-manager.io/cluster-issuer: letsencrypt-prod`
 4. **Enable monitoring** — Set `serviceMonitor.enabled: true` with kube-prometheus-stack
 5. **Keep network policies on** — Leave `networkPolicy.enabled: true`, and check that it fits your cluster. Policies take effect only if your cluster's network plugin enforces them.
@@ -242,7 +253,7 @@ For production, we recommend:
 
 ## Upgrading from Meilisearch (1.1 to 1.2)
 
-Artifact Keeper 1.2 replaces Meilisearch with OpenSearch as the search backend. If you are upgrading an existing Helm release from 1.1.x, follow the [Meilisearch to OpenSearch migration guide](/docs/deployment/migration-meili-to-opensearch) before running `helm upgrade`. The backend will re-index from PostgreSQL on first boot, so no search data needs to be migrated.
+Artifact Keeper 1.2 replaces Meilisearch with OpenSearch as the search backend. If you are upgrading an existing Helm release from 1.1.x, follow the [Meilisearch to OpenSearch migration guide](/docs/deployment/migration-meili-to-opensearch) before running `helm upgrade`. The backend fills the empty index from PostgreSQL when it starts, so no search data needs to be migrated.
 
 ## Using Docker Hub Instead of ghcr.io
 
@@ -288,8 +299,17 @@ If you installed from the chart's repository, update your clone and use `charts/
 
 ## Uninstalling
 
+:::danger[This deletes your artifacts]
+`helm uninstall` deletes the volume claims the chart created, including `ak-artifact-keeper-storage`, which holds the artifacts when you do not use S3. Whether the data survives depends on the reclaim policy of your storage class; with `Delete`, it is gone. The in-cluster PostgreSQL claim stays until you delete it or the namespace. [Back up](/docs/advanced/backup/) both first.
+:::
+
 ```bash
 helm uninstall ak --namespace artifact-keeper
+```
+
+To remove everything that is left as well, including the database, the generated secrets and anything else in the namespace:
+
+```bash
 kubectl delete namespace artifact-keeper
 ```
 

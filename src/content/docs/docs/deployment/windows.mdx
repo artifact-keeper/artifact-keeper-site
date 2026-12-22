@@ -103,7 +103,7 @@ Create `C:\ProgramData\ArtifactKeeper\config\.env` with the following:
 
 ```ini
 DATABASE_URL=postgresql://registry:changeme@localhost:5432/artifact_registry
-JWT_SECRET=generate-a-strong-random-secret-at-least-32-bytes
+JWT_SECRET=change-me
 STORAGE_PATH='C:\ProgramData\ArtifactKeeper\artifacts'
 BIND_ADDRESS=0.0.0.0:8080
 RUST_LOG=info
@@ -111,10 +111,12 @@ RUST_LOG=info
 
 Keep the single quotes around Windows paths. An unquoted backslash is an escape character in this file: the backend stops reading at that line, without an error, and ignores every setting after it.
 
-Generate a strong JWT secret in PowerShell:
+The backend does not start with `change-me`. Generate a strong JWT secret in PowerShell and put it there:
 
 ```powershell
-[Convert]::ToBase64String((1..64 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]])
+$Bytes = New-Object byte[] 48
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($Bytes)
+[Convert]::ToBase64String($Bytes)
 ```
 
 ### 4. Register the Windows Service
@@ -194,7 +196,14 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
 
 1. Download OpenSearch for Windows from [opensearch.org/downloads](https://opensearch.org/downloads.html). Version 2.19.x is recommended.
 
-2. Extract the archive and run the installer, or use the zip distribution and start it as a Windows Service using [NSSM](https://nssm.cc/):
+2. Extract the archive to `C:\Program Files\OpenSearch`. Set the admin password and run the setup script once. It configures security and starts OpenSearch in the window; press Ctrl+C to stop it when it is up:
+
+   ```powershell
+   $env:OPENSEARCH_INITIAL_ADMIN_PASSWORD = "your-admin-password"
+   & "C:\Program Files\OpenSearch\opensearch-windows-install.bat"
+   ```
+
+3. Start it as a Windows Service using [NSSM](https://nssm.cc/):
 
    ```powershell
    nssm install OpenSearch "C:\Program Files\OpenSearch\bin\opensearch.bat"
@@ -202,7 +211,7 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
    nssm start OpenSearch
    ```
 
-3. Set the admin password on first start using the `opensearch-reset-password` tool, then add the following to your Artifact Keeper `.env` file:
+4. Add the following to your Artifact Keeper `.env` file:
 
    ```ini
    OPENSEARCH_URL=https://localhost:9200
@@ -213,7 +222,7 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
 
    Remove `OPENSEARCH_ALLOW_INVALID_CERTS=true` once you install a trusted TLS certificate for the OpenSearch node.
 
-4. Restart the Artifact Keeper service:
+5. Restart the Artifact Keeper service:
 
    ```powershell
    Restart-Service ArtifactKeeper
@@ -225,8 +234,10 @@ OpenSearch provides fast full-text search for artifacts and metadata. Without it
 
    ```powershell
    & "C:\Program Files\PostgreSQL\16\bin\pg_dump.exe" `
-     -U registry artifact_registry > backup.sql
+     -U registry -f backup.sql artifact_registry
    ```
+
+   Use `-f`, not `>`: in Windows PowerShell, `>` writes UTF-16, which `psql` cannot restore. Keep a copy of the current `artifact-keeper.exe` too.
 
 2. [Download and check the new zip](#1-download-the-binary), then stop the service, replace the binary, and start the service:
 
@@ -251,7 +262,8 @@ The data directory at `C:\ProgramData\ArtifactKeeper\` is preserved. Remove it m
 
 ## Production Checklist
 
-- [ ] Set a strong `JWT_SECRET` (64+ characters)
+- [ ] Set a random `JWT_SECRET` (at least 32 characters)
+- [ ] Set `ENVIRONMENT=production`
 - [ ] Admin password changed from the generated default
 - [ ] TLS configured via reverse proxy (IIS, Caddy, or another proxy)
 - [ ] Firewall rules restrict access to required ports only
