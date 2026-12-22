@@ -9,7 +9,7 @@ on:
 jobs:
   sonar:
     name: SonarCloud Scan
-    runs-on: ak-ci-runners
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
