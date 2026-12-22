@@ -371,7 +371,7 @@ A Standard-layout plugin appears in the Claude Code marketplace because Claude C
 
 Every index lists one entry per plugin, at the newest version that index may list, by SemVer ordering (`2.0.0-rc.1` sorts below `2.0.0`):
 
-- **Only downloadable versions are listed.** The indexes and the download route share one gate: quarantine, holds and the repository's scan policy. A version whose download would be refused is skipped before the latest is chosen. Under a `block_unscanned` policy, a newly published plugin appears once its scan passes.
+- **Only downloadable versions are listed.** The indexes and the download route share one gate: quarantine, holds and the repository's scan policy. A version whose download would be refused is skipped before the latest is chosen. Under a `block_unscanned` policy, a newly published plugin appears once the first scanner has finished and the policy finds nothing to refuse.
 - **Each index picks per harness.** The newest version is chosen among the versions compatible with that index. If a plugin's newest version is Cursor-only, it still appears in `claude-marketplace.json` at its newest Claude-compatible version.
 
 ## Index documents

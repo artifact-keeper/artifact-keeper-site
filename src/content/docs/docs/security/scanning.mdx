@@ -178,7 +178,7 @@ An artifact without any scan was never scanned, or was uploaded while scanning w
 
 A scan result alone blocks nothing. Without a scan policy, artifacts with critical findings, failed scans or no scan can all be downloaded.
 
-A scan policy refuses the download with `403`. Set `block_on_fail` as well as `block_unscanned`, so that an artifact is refused when any scanner failed on it. Files that no scanner supports are not refused. See [Security Policies](/docs/security/policies) for the fields and what policies do not cover.
+A scan policy refuses the download with `403`. `block_unscanned` is satisfied as soon as one scanner has finished. Add `block_on_fail`, so that an artifact is refused when any scanner failed on it, and a quarantine period to [wait for every scanner](/docs/security/policies#wait-for-every-scanner). Files that no scanner supports are not refused. See [Security Policies](/docs/security/policies) for the fields and what policies do not cover.
 
 An artifact that is on hold for another reason, such as the [upload quarantine](/docs/reference/environment), answers `409`.
 

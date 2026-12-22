@@ -75,7 +75,7 @@ ak scan policy create block-critical \
 ak scan security update my-npm-repo --scanning-enabled --scan-on-upload
 ```
 
-The policy blocks artifacts with unacknowledged findings at or above `--max-severity`: `critical` blocks critical findings only, and `high` blocks high and critical. Add `--block-unscanned` to block artifacts that haven't been scanned. Without `--repo`, the policy isn't tied to one repository.
+The policy blocks artifacts with unacknowledged findings at or above `--max-severity`: `critical` blocks critical findings only, and `high` blocks high and critical. Add `--block-unscanned` to block artifacts that no scanner has finished scanning. Without `--repo`, the policy isn't tied to one repository.
 
 ## `ak sign`
 
