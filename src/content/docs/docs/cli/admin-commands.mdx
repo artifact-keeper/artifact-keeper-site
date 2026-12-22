@@ -5,144 +5,157 @@ description: "Backup management, user administration, analytics, TOTP setup, plu
 
 These commands handle server administration, usage analytics, user profile management, two-factor authentication, and cross-instance migration.
 
+Every `<...-id>` on this page is a full UUID. Tables shorten IDs to eight characters, which the commands don't accept. Add `--format json` to a `list` command to see the full ones.
+
 ## `ak admin`
 
-Server administration commands covering backups, storage cleanup, server metrics, user management, and WASM plugin management. These commands require admin privileges.
+Server administration commands covering backups, storage cleanup, server statistics, user management, and WASM plugin management. These commands require admin privileges. A browser sign-in doesn't carry them, even for an admin account: log in with `ak auth login --password` or use an API token.
 
 ### Backup Management
 
 ```
 ak admin backup list                      # List available backups
 ak admin backup create                    # Create a new backup
+ak admin backup execute <backup-id>       # Run a pending backup
+ak admin backup get <backup-id>           # Show a backup's details
 ak admin backup restore <backup-id>       # Restore from a backup
 ```
 
-**Create a backup and list existing ones:**
+**Create a backup, run it, and list existing ones:**
 
 ```bash
-# Create a full backup
-ak admin backup create
+# Create a full backup, and keep its ID
+BACKUP_ID=$(ak admin backup create --type full --quiet)
 
-# List all backups with timestamps and sizes
+# Run it
+ak admin backup execute "$BACKUP_ID"
+
+# List all backups
 ak admin backup list
-
-# Restore a specific backup
-ak admin backup restore bk_01J7K9X2
 ```
+
+**Restore a backup:**
+
+```bash
+ak admin backup restore <backup-id>
+```
+
+This restores both the database and the artifacts, after asking you to confirm. Pass `--database` or `--artifacts` to restore only one of them.
 
 ### Storage Cleanup
 
 ```
-ak admin cleanup --audit-logs             # Purge old audit log entries
-ak admin cleanup --old-backups            # Remove expired backups
-ak admin cleanup --stale-peers            # Remove stale peer references
+ak admin cleanup --audit-logs             # Delete audit logs past their retention
+ak admin cleanup --old-backups            # Delete backups past their retention
+ak admin cleanup --stale-peers            # Mark peers that stopped reporting as offline
+ak admin cleanup --stale-uploads          # Delete abandoned uploads
 ```
 
-**Run cleanup tasks:**
+You can combine the flags. The command says what it will delete and asks you to confirm. In a script, add `--yes`:
 
 ```bash
-# Clean up audit logs older than the retention period
-ak admin cleanup --audit-logs
-
-# Remove backups past their expiry
-ak admin cleanup --old-backups
+ak admin cleanup --audit-logs --old-backups --yes
 ```
 
-### Server Metrics
-
-```
-ak admin metrics                          # Display server health and resource metrics
-```
+### Server Statistics
 
 ```bash
-ak admin metrics --format json
+ak admin stats
+ak admin stats --format json
 ```
 
 ### User Management
 
 ```
 ak admin users list                       # List all users
-ak admin users create <username>          # Create a new user
-ak admin users delete <username>          # Delete a user
-ak admin users update <username>          # Update user properties
-ak admin users reset-password <username>  # Reset a user's password
+ak admin users show <user-id>             # Show one user
+ak admin users create <username> --email <email>  # Create a new user
+ak admin users update <user-id>           # Update user properties
+ak admin users reset-password <user-id>   # Generate a temporary password
+ak admin users delete <user-id>           # Delete a user
 ```
 
 **Create a user and assign admin privileges:**
 
 ```bash
 ak admin users create alice --email alice@example.com
-ak admin users update alice --admin true
+
+# Find the user's full ID
+ak admin users list --search alice --format json
+
+ak admin users update <user-id> --admin true
 ```
 
-**List all users:**
-
-```bash
-ak admin users list
-```
+Without a password, the server generates one and `ak` shows it once. To make the user an admin from the start, add `--admin` to `create`.
 
 **Reset a user's password:**
 
 ```bash
-ak admin users reset-password bob
+ak admin users reset-password <user-id>
 ```
 
 ### Plugin Management
 
 ```
 ak admin plugins list                     # List installed WASM plugins
-ak admin plugins install <path-or-url>    # Install a plugin from a file or URL
+ak admin plugins install <file-or-url>    # Install from a manifest, a ZIP package or a git URL
 ak admin plugins remove <plugin-id>       # Remove an installed plugin
 ```
 
 **Install and manage plugins:**
 
 ```bash
-# Install a plugin from a local file
-ak admin plugins install ./unity-format-plugin.wasm
+# Install a plugin from a ZIP package
+ak admin plugins install ./unity-format-plugin.zip
+
+# Or from a tag of a git repository
+ak admin plugins install https://github.com/example/unity-format-plugin.git --ref v1.0.0
 
 # List installed plugins
 ak admin plugins list
 
 # Remove a plugin
-ak admin plugins remove plg_01J7K9
+ak admin plugins remove <plugin-id>
 ```
 
 ## `ak analytics`
 
-View usage statistics and trends for the instance. These commands provide insight into download patterns, storage consumption, and the most active repositories and artifacts.
+View usage statistics and trends for the instance.
 
 ```
-ak analytics summary                      # High-level instance summary
-ak analytics downloads                    # Download statistics
-ak analytics storage                      # Storage usage breakdown
-ak analytics top-repos                    # Most active repositories
-ak analytics top-artifacts                # Most downloaded artifacts
-ak analytics trends                       # Usage trends over time
+ak analytics downloads                    # Download trend over time
+ak analytics storage                      # Storage used by each repository
+ak analytics growth                       # Growth in artifacts, storage and downloads
+ak analytics storage-trend                # Storage used over time
+ak analytics repo-trend <repo>            # Download trend for one repository
+ak analytics top-stale                    # Artifacts with no recent downloads
+ak analytics snapshot                     # Capture a snapshot now
 ```
 
-**Get an instance overview:**
-
-```bash
-ak analytics summary
-```
+`downloads`, `growth`, `storage-trend` and `repo-trend` take `--from` and `--to` dates.
 
 **Check which repositories use the most storage:**
 
 ```bash
-ak analytics storage --format table
+ak analytics storage
 ```
 
-**View download trends over the last 30 days:**
+**View the download trend for a month:**
 
 ```bash
-ak analytics trends --format json
+ak analytics downloads --from 2026-11-01 --to 2026-11-30
 ```
 
-**Find the most popular artifacts:**
+**Find artifacts nobody has downloaded in six months:**
 
 ```bash
-ak analytics top-artifacts
+ak analytics top-stale --days 180 --limit 50
+```
+
+**Find the most downloaded artifacts:**
+
+```bash
+ak search trending --days 30
 ```
 
 ## `ak profile`
@@ -150,14 +163,9 @@ ak analytics top-artifacts
 View and update your own user profile.
 
 ```
-ak profile show                           # Display your profile information
+ak profile whoami                         # Show your account record
 ak profile update                         # Update profile fields
-```
-
-**View your profile:**
-
-```bash
-ak profile show
+ak profile change-password                # Change your password
 ```
 
 **Update your display name and email:**
@@ -171,25 +179,23 @@ ak profile update --display-name "Alice Chen" --email alice@example.com
 Manage time-based one-time password (TOTP) two-factor authentication for your account.
 
 ```
-ak totp setup                             # Generate a TOTP secret and QR code
-ak totp enable                            # Enable TOTP for your account
-ak totp disable                           # Disable TOTP for your account
-ak totp verify <code>                     # Verify a TOTP code
+ak totp setup                             # Show a new TOTP secret and QR code URL
+ak totp enable                            # Enable TOTP with a code from your app
+ak totp disable                           # Disable TOTP (asks for your password and a code)
 ak totp status                            # Check whether TOTP is enabled
 ```
 
 **Set up two-factor authentication:**
 
 ```bash
-# Generate the secret (displays a QR code for your authenticator app)
+# Get the secret, and add it to your authenticator app
 ak totp setup
 
-# Verify that your authenticator app generates valid codes
-ak totp verify 123456
-
-# Enable TOTP enforcement on your account
-ak totp enable
+# Turn TOTP on with a code from the app
+ak totp enable --code 123456
 ```
+
+`ak totp enable` prints your backup codes. Save them.
 
 **Check TOTP status:**
 
@@ -199,29 +205,37 @@ ak totp status
 
 ## `ak migrate`
 
-Bulk-migrate artifacts from one instance or repository to another. Supports dry-run mode for previewing what would be copied.
+Copy every artifact in a repository to another repository, on the same instance or a different one. Both instances must be in your `ak` config (see [`ak instance`](/docs/cli/core-commands/#ak-instance)).
 
 ```
-ak migrate --from-instance <name> --from-repo <repo> --to-repo <repo> [--dry-run]
+ak migrate --from-instance <name> --from-repo <repo> --to-repo <repo> [--to-instance <name>] [--dry-run]
 ```
+
+Without `--to-instance`, artifacts go to your current instance.
 
 **Preview a migration:**
 
 ```bash
 ak migrate \
-  --from-instance legacy-nexus \
+  --from-instance old-registry \
   --from-repo maven-releases \
   --to-repo maven-releases \
   --dry-run
 ```
 
+The `--dry-run` flag lists the path, version and size of each artifact without transferring anything.
+
 **Run the migration:**
 
 ```bash
 ak migrate \
-  --from-instance legacy-nexus \
+  --from-instance old-registry \
   --from-repo maven-releases \
   --to-repo maven-releases
 ```
 
-The `--dry-run` flag lists all artifacts that would be copied, including sizes and version counts, without transferring any data. This is useful for estimating migration time and storage requirements.
+This asks you to confirm. With `--no-input` it starts copying without asking.
+
+The command exits with code 1 if any artifact fails to copy.
+
+`ak migrate` only copies between Artifact Keeper instances. To import from another registry product, use `ak import`.

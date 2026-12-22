@@ -30,6 +30,7 @@ export default defineConfig({
       ],
       social: {
         github: 'https://github.com/artifact-keeper',
+        discord: 'https://discord.gg/8T7NW2PeS2',
       },
       customCss: ['./src/styles/custom.css'],
       disable404Route: false,
@@ -48,6 +49,12 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Use Cases',
+          items: [
+            { label: 'Off-Grid AI Stack', slug: 'docs/use-cases/off-grid-ai-stack' },
+          ],
+        },
+        {
           label: 'CLI (ak)',
           items: [
             { label: 'Quick Start', slug: 'docs/cli/quickstart' },
@@ -58,6 +65,7 @@ export default defineConfig({
             { label: 'Federation Commands', slug: 'docs/cli/federation-commands' },
             { label: 'Admin Commands', slug: 'docs/cli/admin-commands' },
             { label: 'TUI Dashboard', slug: 'docs/cli/tui' },
+            { label: 'Command Reference', slug: 'docs/cli/reference' },
           ],
         },
         {
@@ -116,7 +124,7 @@ export default defineConfig({
         {
           label: 'Advanced',
           items: [
-            { label: 'Remote & Virtual Repos', slug: 'docs/advanced/remote-virtual' },
+            { label: 'Proxy, Remote & Virtual Repos', slug: 'docs/advanced/remote-virtual' },
             { label: 'Authentication & RBAC', slug: 'docs/advanced/auth' },
             { label: 'Service Account Access', slug: 'docs/advanced/service-account-access' },
             { label: 'Projects', slug: 'docs/advanced/projects' },

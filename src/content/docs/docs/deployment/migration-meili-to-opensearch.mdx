@@ -121,11 +121,13 @@ Expected output:
 
 The previous `meilisearch` field is gone. Any monitoring, dashboards, or alerting that referenced `checks.meilisearch` needs to be updated to point at `checks.opensearch`.
 
-Run a search from the web UI or CLI to confirm indexing completed:
+Then run a search from the CLI:
 
 ```bash
-ak search my-package
+ak search quick my-package
 ```
+
+This searches OpenSearch. If OpenSearch fails or takes too long, the backend searches PostgreSQL instead, so results alone don't prove that OpenSearch works. When that happens, the backend logs `falling back to PostgreSQL`.
 
 ## Rollback
 

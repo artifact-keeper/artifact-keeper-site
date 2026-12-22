@@ -7,6 +7,8 @@ This page is a condensed version of the [air-gapped deployment guide](https://gi
 
 Several offline features on this page first shipped in Artifact Keeper 1.12.0 (cache-only Remotes, path seeding, the config export and apply, `UPSTREAM_JOBS_PAUSED`, `AUDIT_UPSTREAM_FETCHES` and the scanner-adapter offline mode). Where it matters, the page says what to do on an older release.
 
+For these settings at work on a whole AI stack (a local model, MCP servers, an agent plugin and every package under them), with proof that nothing leaves, see [The Off-Grid AI Stack](/docs/use-cases/off-grid-ai-stack/).
+
 ## Topologies
 
 | Topology | How content moves | Use when |
@@ -43,7 +45,7 @@ curl -X POST -H "Authorization: Bearer $HIGH_ADMIN_TOKEN" -H 'Content-Type: appl
   --data @import.json "$HIGH/api/v1/admin/config/import?mode=apply"
 ```
 
-The document carries each repository and its per-repository settings, including the cache TTL, `on_upstream_not_found`, stale-if-error grace, upstream filter and egress proxy of a Remote. Credentials are never exported: they appear as `secret_ref` placeholders that the import's `secrets` map fills. `apply` is idempotent and never deletes. The document does not carry the cache-only `upstream_mode`, scan policies, curation rules, the age gate or permissions; set those separately. See [config as code](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/config-as-code.md).
+The document carries each repository and its per-repository settings, including the cache TTL, `on_upstream_not_found`, stale-if-error grace, upstream filter and egress proxy of a Remote. Credentials are never exported: they appear as `secret_ref` placeholders that the import's `secrets` map fills. `apply` is idempotent and never deletes. The document carries the cache-only `upstream_mode`. It does not carry scan policies, curation rules, the age gate or permissions; set those separately. See [config as code](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/config-as-code.md).
 
 ## Images
 

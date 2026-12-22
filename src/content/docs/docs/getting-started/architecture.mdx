@@ -14,10 +14,10 @@ Artifact Keeper is designed as a modular, layered system. This page walks throug
 ```mermaid
 graph LR
     Client["Browser / CLI<br/>Package Manager"]
-    Frontend["Frontend<br/>React 19 · Ant Design 6<br/>TanStack Query 5"]
-    Backend["Backend<br/>Rust · Axum<br/>39 format handlers"]
-    DB[(PostgreSQL 16)]
-    Storage["Storage<br/>Filesystem / S3"]
+    Frontend["Frontend<br/>Next.js · React 19<br/>TanStack Query 5"]
+    Backend["Backend<br/>Rust · Axum<br/>Package format handlers"]
+    DB[(PostgreSQL)]
+    Storage["Storage<br/>Filesystem / S3<br/>Azure / GCS"]
     Search["OpenSearch<br/>Full-text search"]
     Trivy["Trivy<br/>Container & FS scanning"]
     Grype["Grype<br/>Dependency scanning"]
@@ -32,18 +32,17 @@ graph LR
     Backend --> Search
     Backend --> Trivy
     Backend --> Grype
-    Backend <-->|Borg Replication| Peer1
-    Backend <-->|Borg Replication| Peer2
-    Peer1 <-->|P2P Mesh| Peer2
+    Backend -->|Replication| Peer1
+    Backend -->|Replication| Peer2
 ```
 
-**Five core services** make up a full deployment:
+A full deployment has these main services:
 
 | Service | Role | Required? |
 |---------|------|-----------|
 | **Backend** (Rust/Axum) | API server, format handlers, business logic | Yes |
-| **PostgreSQL 16** | Metadata, users, scan results, configuration | Yes |
-| **Frontend** (React 19) | Web UI served via Nginx | Optional (API-first) |
+| **PostgreSQL** | Metadata, users, scan results, configuration | Yes |
+| **Frontend** (Next.js) | Web UI, served by its own Node.js server | Optional (API-first) |
 | **OpenSearch** | Full-text search across artifacts and repos | Optional |
 | **Trivy** | Vulnerability scanning for uploaded artifacts | Optional |
 
@@ -51,7 +50,7 @@ OpenSearch, Trivy, and Grype degrade gracefully. The system works without them. 
 
 ## Backend Layers
 
-Every HTTP request flows through the same pipeline:
+HTTP requests flow through this pipeline. Authentication and rate limiting are attached per route group, so the exact set depends on the route:
 
 ```mermaid
 flowchart TD
@@ -59,16 +58,15 @@ flowchart TD
 
     subgraph MW["Middleware Pipeline"]
         direction LR
-        CORS["CORS"] --> AUTH["Auth<br/>JWT · OIDC · LDAP<br/>SAML · API Key"]
-        AUTH --> RL["Rate Limiter"]
-        RL --> TRACE["Tracing<br/>+ Metrics"]
-        TRACE --> DEMO["Demo Mode<br/>Guard"]
+        CORR["Correlation ID"] --> DEMO["Demo Mode<br/>Guard"]
+        DEMO --> GUEST["Setup and<br/>Guest Guards"]
+        GUEST --> AUTH["Auth<br/>JWT · API Token"]
     end
 
     MW --> ROUTER["Router · 50+ route groups"]
 
     subgraph HANDLERS["Handler Layer"]
-        FMT["Format Handlers<br/>Maven · PyPI · NPM<br/>Docker · 41 more"]
+        FMT["Format Handlers<br/>Maven · PyPI · NPM<br/>Docker · and more"]
         CORE["Core Handlers<br/>Repos · Artifacts<br/>Users · Auth"]
         ADV["Advanced Handlers<br/>Security · Plugins<br/>Peers · Migration"]
     end
@@ -89,7 +87,7 @@ flowchart TD
     subgraph DATA["Data Layer"]
         direction LR
         PG[(PostgreSQL)]
-        FS["Storage<br/>FS / S3"]
+        FS["Storage<br/>FS / S3 / Azure / GCS"]
         MS["OpenSearch"]
         SC["Trivy / Grype"]
     end
@@ -107,7 +105,7 @@ Handlers are thin HTTP endpoints. They validate input, call services, and format
 
 ### Services
 
-Services contain the business logic. They are injected into handlers via Axum's `State` extractor.
+Services contain the business logic. Handlers get the shared application state through Axum's `State` extractor and use it to call them.
 
 | Service | Responsibility |
 |---------|---------------|
@@ -116,61 +114,84 @@ Services contain the business logic. They are injected into handlers via Axum's 
 | `AuthService` | JWT validation, password hashing, token refresh |
 | `ScannerService` | Orchestrates Trivy and Grype, aggregates findings |
 | `OpenSearchService` | Index management, search queries |
-| `WasmPluginService` | Plugin install, enable, disable, hot reload |
-| `PeerService` | Peer registration, replication coordination |
-| `MigrationService` | Artifactory import orchestration |
-| `StorageService` | Abstraction over filesystem and S3 backends |
-| `SigningService` | GPG/RSA signing for Debian, RPM, Alpine, Conda |
+| `WasmPluginService` | Plugin install, enable, disable, reload |
+| `PeerInstanceService` | Peer registration, repository subscriptions, sync tasks |
+| `MigrationService` | Artifactory and Nexus import |
+| `StorageService` | Abstraction over the storage backends |
+| `SigningService` | Repository signing keys, used by formats such as Debian, RPM, Alpine and Conda |
 
 ### Storage
 
-Storage is trait-based with two backends:
+Storage is trait-based with four backends:
 
 ```
 StorageBackend trait
-├── FilesystemStorage   (default, content-addressed by SHA-256)
-└── S3Backend           (AWS S3, MinIO, or any S3-compatible service)
+├── FilesystemStorage   (default)
+├── S3Backend           (AWS S3, MinIO and other S3-compatible services)
+├── AzureBackend        (Azure Blob Storage)
+└── GcsBackend          (Google Cloud Storage)
 ```
 
-Artifacts are stored by their SHA-256 hash, enabling automatic deduplication across repositories. The backend chosen via `STORAGE_BACKEND` env var (`filesystem` or `s3`).
+The `STORAGE_BACKEND` environment variable selects the default backend: `filesystem`, `s3`, `azure` or `gcs`. Every artifact's SHA-256 hash is recorded in the database. How the object is named in storage depends on the format: some uploads are stored under their hash, while formats such as Maven and npm use a path-based key.
 
 As of v1.3.0, artifact data streams end-to-end through the storage backend — both uploads and pull-through (proxy/remote) downloads — instead of being buffered in memory. `StorageBackend::put_stream` is a required trait method, so a custom backend cannot silently fall back to in-memory buffering. Blob garbage collection is a two-phase mark-and-sweep: orphaned blobs are first marked `pending_delete`, then swept in a later idempotent pass.
 
 ### Database
 
-PostgreSQL 16 with 33 migrations covering:
+The main groups of PostgreSQL tables:
 
 - **Core**: users, roles, repositories, artifacts, artifact_metadata, download_statistics
 - **Auth**: api_tokens, groups, permissions
 - **Plugins**: plugins, plugin_hooks, plugin_events, plugin_config, format_handlers
-- **Security**: scan_configs, scan_results, findings, security_scores, signing_keys
-- **Replication**: peers, peer_connections, transfer_sessions, network_profiles, sync_tasks
+- **Security**: scan_configs, scan_results, scan_findings, repo_security_scores, signing_keys
+- **Replication**: peer_instances, peer_repo_subscriptions, peer_connections, transfer_sessions, sync_tasks
 - **Operations**: audit_log, webhooks, system_settings, backups, migration_jobs
 
-All queries are compile-time checked via SQLx.
+#### Metadata at Scale
+
+All metadata lives in one PostgreSQL database. If you plan for a very large number of artifacts, these are the facts to size against:
+
+- **No partitioning.** No table is partitioned, including `artifacts`, `download_statistics` and `audit_log`.
+- **One connection target.** The backend sends reads and writes to the single `DATABASE_URL`. It has no setting for read replicas. You can run several backend replicas against the same database.
+- **One row per hosted file.** `artifacts` holds one row per file, unique on repository and path. A package with several files, such as a Maven JAR with its POM, uses several rows.
+- **Search indexes on `artifacts`.** Besides B-tree indexes for lookups by repository, name, path, checksum and storage key, the table has several trigram and full-text GIN indexes. They speed up search and add to disk use and write cost.
+- **Proxied files are kept separately.** A file cached by a remote repository gets a row in `proxy_cache_artifacts`, created when the file is first cached, not for everything the upstream offers. Docker and OCI manifests are the exception: pulling one through a remote repository creates rows in `artifacts`.
+- **Download history grows with traffic.** Each counted download adds a row to `download_statistics`, or to `proxy_download_statistics` for proxied files.
+
+Download history and the audit log grow without limit unless you set a retention period. Both periods are off by default:
+
+| Data | Setting |
+|------|---------|
+| Download history | `DOWNLOAD_STATS_RETENTION_DAYS` environment variable (1.12.0 and later). Download counts and `no_downloads_days` lifecycle policies only see the rows that remain |
+| Audit log | `audit_retention_days` system setting, through `POST /api/v1/admin/settings` |
+
+The project does not publish a tested maximum number of artifacts. Load-test with your own data before you commit to a size.
 
 ## Security Pipeline
 
 ```mermaid
 flowchart LR
-    UP["Artifact<br/>Upload"] --> HASH{"SHA-256<br/>Dedup"}
-    HASH -->|New artifact| T["Trivy<br/>FS Scanner"]
-    HASH -->|New artifact| G["Grype<br/>Dependency Scanner"]
-    HASH -->|Already scanned| CACHE["Cached<br/>Results"]
+    UP["Artifact<br/>Upload"] --> STORE["Stored"]
+    STORE --> HASH{"Same content<br/>already scanned?"}
+    HASH -->|No| T["Trivy"]
+    HASH -->|No| G["Grype"]
+    HASH -->|Yes| CACHE["Reused<br/>Results"]
     T --> SCORE["Vulnerability<br/>Score (A-F)"]
     G --> SCORE
     CACHE --> SCORE
-    SCORE --> POL{"Policy<br/>Engine"}
-    POL -->|Pass| OK["Stored"]
-    POL -->|Fail| Q["Quarantined"]
+    SCORE --> POL{"Scan policy<br/>on download"}
+    POL -->|Pass| OK["Served"]
+    POL -->|Fail| Q["Refused"]
 ```
 
-- **Trivy** scans filesystem-based artifacts (wheels, JARs, tarballs, crates) by extracting them into a shared workspace.
-- **Grype** performs dependency-tree analysis using SBOMs.
-- **Deduplication** — If the SHA-256 hash was already scanned, cached results are reused.
-- **Scoring** — Findings are weighted by severity and summed into an A-F grade.
-- **Policies** — Admins configure rules (e.g., "block Critical", "quarantine High") per repository or globally.
-- **Signing** — GPG and RSA keys can be used to sign repository metadata (Debian Release files, RPM repomd, Alpine APKINDEX, Conda repodata).
+Scanning is off until you enable it for a repository. For uploaded artifacts, scan results block a download only when a scan policy or a quarantine period is enabled. A quarantine period holds new artifacts for a set time, and an artifact whose scan reports findings during that time stays blocked. A remote repository that scans what it proxies can refuse files with findings even without a policy.
+
+- **Trivy** scans container images, and unpacks file-based artifacts (wheels, JARs, tarballs, crates) into a shared workspace to scan them.
+- **Grype** scans the unpacked artifact, or pulls the image from the registry for Docker and OCI images.
+- **Deduplication** — If content with the same SHA-256 hash was scanned recently, those results are reused.
+- **Scoring** — Findings are weighted by severity, and the total sets an A-F grade.
+- **Policies** — Admins set a severity limit, and whether to block unscanned artifacts or failed scans, per repository or globally.
+- **Signing** — GPG, RSA and Ed25519 keys can be used, depending on the format, to sign repository metadata (Debian Release files, RPM repomd, Alpine APKINDEX, Conda repodata).
 
 ## Authentication
 
@@ -180,7 +201,8 @@ Multiple auth providers can be active simultaneously:
 flowchart LR
     REQ["Request"] --> EXT{"Extract<br/>Credentials"}
     EXT -->|"Authorization: Bearer"| JWT["JWT<br/>Validation"]
-    EXT -->|"Authorization: ApiKey"| API["API Token<br/>Lookup"]
+    EXT -->|"Authorization: Bearer"| API["API Token<br/>Lookup"]
+    EXT -->|"Authorization: ApiKey"| API
     EXT -->|"X-API-Key"| API
 
     JWT --> USER["User Context"]
@@ -202,32 +224,27 @@ flowchart LR
 - **LDAP** — Bind against Active Directory or OpenLDAP
 - **SAML 2.0** — Enterprise SSO integration
 - **API tokens** — Scoped, expiring tokens for CI/CD and automation
+- **Basic auth** — Package managers can send a username with a password or API token
 - **Rate limiting** — Per-IP and per-user with configurable windows
 
-## Borg Replication
+## Peer Replication
 
 ```mermaid
-graph TD
-    P1["Peer<br/>US-West"]
-    P2["Peer<br/>EU-Central"]
-    P3["Peer<br/>AP-Southeast"]
-    P4["Peer<br/>US-East"]
+graph LR
+    P1["Peer A<br/>US-East"]
+    P2["Peer B<br/>EU-Central"]
+    P3["Peer C<br/>AP-Southeast"]
 
-    P1 <-->|"Chunked Transfer"| P2
-    P1 <-->|"Chunked Transfer"| P4
-    P2 <-->|"Chunked Transfer"| P3
-    P3 <-->|"Chunked Transfer"| P4
-    P1 <-->|"P2P Mesh"| P3
-    P2 <-->|"P2P Mesh"| P4
+    P1 -->|"push"| P2
+    P1 -->|"push"| P3
 ```
 
-The replication system distributes artifacts across a recursive peer mesh:
+- **Full instances**: Every peer is a complete Artifact Keeper with its own backend, database and storage.
+- **Push based**: The instance that receives an upload sends it to each peer subscribed to that repository. Replicated artifacts are not forwarded again.
+- **Chunked transfers**: Large artifacts are split into chunks.
+- **Per-peer limits**: Each peer can have a daily sync window and a limit on concurrent transfers.
 
-- **Recursive peers** — Every peer is a full Artifact Keeper instance (backend, DB, storage) that can originate replication to other peers.
-- **P2P mesh** — Peers transfer chunks between each other, with no single hub bottleneck.
-- **Chunked transfers** — Large artifacts are split into chunks for reliable delivery.
-- **Network-aware scheduling** — Bandwidth and latency profiles determine transfer priority.
-- **Replication priorities** — Immediate, Scheduled, OnDemand, or LocalOnly per repository.
+See [Peer Replication](/docs/advanced/edge-nodes/) for the setup.
 
 ## WASM Plugin System
 
@@ -235,7 +252,7 @@ Custom format handlers can be written in any language that compiles to WASM (Rus
 
 ```mermaid
 flowchart LR
-    SRC["Plugin Source<br/>Git / ZIP / Local"] --> MANIFEST["Manifest<br/>Validation"]
+    SRC["Plugin Source<br/>Git / ZIP"] --> MANIFEST["Manifest<br/>Validation"]
     MANIFEST --> COMPILE["Wasmtime<br/>Load & Link"]
     COMPILE --> REG["Plugin<br/>Registry"]
     REG --> FMT["FormatHandler<br/>Trait"]
@@ -243,7 +260,7 @@ flowchart LR
     subgraph SANDBOX["Sandbox Limits"]
         direction TB
         CPU["Fuel-based<br/>CPU limit"]
-        MEM["64 MB<br/>Memory cap"]
+        MEM["Memory cap<br/>64 MB by default"]
         TIME["Configurable<br/>Timeout"]
     end
 
@@ -252,7 +269,7 @@ flowchart LR
 
 - **WIT interface** — Plugins implement a `FormatHandler` contract defined in WebAssembly Interface Types
 - **Capabilities** — `format_key`, `parse_metadata`, `validate`, `generate_index`, plus `handle_request` for v2 plugins that serve native client protocols
-- **Lifecycle** — Install, enable, disable, reload — all without restarting the server
+- **Lifecycle** — Install, enable and disable without restarting the server. Plugins installed from Git can also be reloaded. To update a plugin installed from a ZIP file, uninstall it first, then install the new version. Uninstalling deletes the plugin's saved configuration, so note it down before you start
 - **Sandboxing** — Fuel-based CPU metering, memory limits, and execution timeouts via Wasmtime
 
 ## Technology Choices
@@ -261,39 +278,44 @@ flowchart LR
 |-------|--------|-----|
 | Backend language | **Rust** | Memory safety without GC, predictable performance, strong type system |
 | Web framework | **Axum** | Tower middleware ecosystem, async-first, modular extractors |
-| Database | **PostgreSQL 16** | JSONB for flexible metadata, mature tooling, compile-time checked queries via SQLx |
-| Frontend | **React 19 + TypeScript** | Component model, widespread ecosystem, type safety |
-| UI library | **Ant Design 6** | Enterprise-grade components (tables, forms, modals) out of the box |
+| Database | **PostgreSQL** | JSONB for flexible metadata, mature tooling, accessed through SQLx |
+| Frontend | **Next.js + React 19 + TypeScript** | Component model, widespread ecosystem, type safety |
+| UI library | **Radix UI + Tailwind CSS** | Accessible component primitives with utility-first styling |
 | Search | **OpenSearch** | Mature, Apache 2.0 fork of Elasticsearch, rich query DSL, production-proven at scale |
 | Security scanning | **Trivy + Grype** | Complementary coverage (filesystem + dependency), industry standard, free |
 | Plugin runtime | **Wasmtime** | Sandboxed execution, WIT contracts, broad language support |
-| Storage | **Filesystem / S3** | Simple default for single-node, S3 for cloud-native deployments |
+| Storage | **Filesystem / S3 / Azure / GCS** | Simple default for single-node, object storage for cloud deployments |
 | CI/CD | **GitHub Actions** | Native integration, matrix builds, reusable workflows |
 
 ## Project Structure
 
+The project is split across several repositories in the [artifact-keeper](https://github.com/artifact-keeper) GitHub organization:
+
+| Repository | Contents |
+|------------|----------|
+| `artifact-keeper` | Backend: API, format handlers, database migrations, Docker Compose file |
+| `artifact-keeper-web` | Web UI |
+| `artifact-keeper-cli` | `ak` command-line client |
+| `artifact-keeper-iac` | Helm chart, Terraform and Argo CD configuration |
+| `artifact-keeper-site` | This documentation |
+
+The main parts of the backend repository:
+
 ```
 artifact-keeper/
-├── backend/            # Rust backend
+├── backend/
 │   ├── src/
-│   │   ├── api/        # Handlers (50+), middleware, routes
-│   │   ├── formats/    # 39 native format handler implementations
-│   │   ├── services/   # Business logic (35+ services)
-│   │   ├── models/     # Data models (18 types)
-│   │   └── storage/    # FS and S3 backends
-│   └── migrations/     # 33 PostgreSQL migrations
-├── frontend/           # React 19 + TypeScript frontend
-│   ├── src/
-│   │   ├── pages/      # 29 page components
-│   │   ├── components/ # Reusable UI components
-│   │   ├── api/        # API client modules
-│   │   └── contexts/   # Auth and Theme providers
-│   └── e2e/            # Playwright E2E tests
-├── edge/               # Peer replication service (Rust)
-├── site/               # Documentation (Astro + Starlight)
-├── specs/              # Feature specifications
+│   │   ├── api/        # Routes, handlers, middleware
+│   │   ├── formats/    # Package format implementations
+│   │   ├── grpc/       # gRPC services
+│   │   ├── models/     # Data models
+│   │   ├── services/   # Business logic
+│   │   ├── storage/    # Filesystem, S3, Azure and GCS backends
+│   │   └── wit/        # WASM plugin interface
+│   └── migrations/     # PostgreSQL migrations
+├── docker/             # Dockerfiles and supporting files
+├── docs/               # Developer and operations notes
 ├── scripts/            # Test runners and utilities
-├── deploy/             # Docker, Kubernetes, demo configs
 └── .github/            # CI/CD workflows
 ```
 

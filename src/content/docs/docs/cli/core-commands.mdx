@@ -37,58 +37,95 @@ ak instance list
 ak repo list --instance prod
 ```
 
-**Check connectivity and server version:**
+**Show an instance's URL and settings:**
 
 ```bash
 ak instance info prod
 ```
 
+To check connectivity and the server version, use [`ak doctor`](#ak-doctor).
+
 ## `ak auth`
 
-Authenticate with a registry instance. Credentials are stored in your OS keychain (macOS Keychain, Secret Service on Linux, Windows Credential Manager). For environments without a keychain, use the `AK_TOKEN` environment variable.
+Authenticate with a registry instance. Credentials are stored in your OS keychain (macOS Keychain, the kernel keyring on Linux, Windows Credential Manager). If the keychain isn't available, `ak` says so and saves them unencrypted in a file only you can read. To keep them off disk, use the `AK_TOKEN` environment variable.
 
 ```
-ak auth login                      # Browser-based login (opens default browser)
-ak auth login --token              # Paste a token at the prompt (headless/CI)
+ak auth login [url]                # Sign in: in the browser, or with a password or token
+ak auth login --password           # Sign in with a username and password
+ak auth login --token              # Paste an API token at the prompt
+ak auth login --token-stdin        # Read an API token from stdin
+ak auth login --device             # Browser sign-in for headless machines
+ak auth login --sso <type:id>      # Sign in through an SSO provider
 ak auth logout                     # Clear stored credentials for the current instance
-ak auth whoami                     # Show the authenticated user and permissions
-ak auth switch <username>          # Switch between multiple accounts on the same instance
-ak auth token create <name>        # Create a new API token
+ak auth whoami                     # Show the authenticated user and instance
+ak auth token create               # Create a new API token
 ak auth token list                 # List your API tokens
-ak auth token revoke <name>        # Revoke an API token
+ak auth token revoke <id>          # Revoke an API token
 ```
 
-**Interactive login (opens a browser):**
+**Interactive login:**
 
 ```bash
 ak auth login
-# Browser opens → authenticate → token is saved to keychain
 ak auth whoami
 ```
+
+What `ak auth login` does depends on the server:
+
+- **The server offers browser sign-in** (1.12 or later, with `DEVICE_AUTH_ENABLED=true`): it prints a URL and a short code, opens your browser, and waits for you to approve.
+- **It doesn't:** it asks for a username and password, or for a token.
+
+Without a terminal, `ak auth login` fails. Use `--token-stdin`, `--username` with `--password-stdin`, or the `AK_TOKEN` environment variable.
+
+By default, a browser sign-in can read and write artifacts and repositories, but can't do admin-only work, such as deleting, promoting, or `ak admin`. For that, use `--password` or an API token.
+
+To log in to a server you haven't added yet, pass its URL: `ak auth login https://registry.company.com` also saves the instance.
+
+**Browser sign-in from a machine with no browser:**
+
+```bash
+ak auth login --device --scope read:artifacts,write:artifacts
+```
+
+This prints the URL and code to approve from any other device. Without `--scope`, the session can only read artifacts. If the server doesn't offer browser sign-in, the command fails.
+
+**Sign in through an SSO provider:**
+
+```bash
+# List the providers, with their full IDs
+ak sso providers --public --format json
+
+ak auth login --sso ldap:<provider-id>
+```
+
+LDAP asks for your username and password. For `oidc:<id>` and `saml:<id>`, the command prints a URL to open in a browser, which gives you a code to enter.
 
 **Headless login for CI/CD:**
 
 ```bash
-# Provide a pre-generated token at the prompt
-ak auth login --token
-
-# Or skip the prompt entirely with an environment variable
+# Use an API token from the environment. No login needed
 export AK_TOKEN=your-api-token
 ak repo list
+
+# Or check a token with the server and store it
+printf '%s' "$REGISTRY_TOKEN" | ak auth login --token-stdin
 ```
 
 **Create and manage API tokens:**
 
 ```bash
 # Create a scoped token for CI pipelines
-ak auth token create ci-deploy
+ak auth token create --description ci-deploy \
+  --scope read:artifacts,write:artifacts --expires-in 30
 
 # List all tokens
 ak auth token list
 
-# Revoke a token that is no longer needed
-ak auth token revoke ci-deploy
+# Revoke a token that is no longer needed, by its ID
+ak auth token revoke <id>
 ```
+
+Without `--scope`, a token gets all of your own access. The default lifetime is 90 days.
 
 ## `ak repo`
 
@@ -97,7 +134,7 @@ List, inspect, create, and delete repositories on the active instance.
 ```
 ak repo list                       # List all repositories
 ak repo show <repo-key>            # Show details for a specific repository
-ak repo create <repo-key>          # Create a new repository
+ak repo create <repo-key> --pkg-format <format>  # Create a new repository
 ak repo delete <repo-key>          # Delete a repository (requires confirmation)
 ```
 
@@ -106,7 +143,8 @@ Key flags for `list` and `create`:
 | Flag | Description |
 |------|-------------|
 | `--pkg-format <format>` | Filter or set package format: `npm`, `maven`, `pypi`, `docker`, `cargo`, `nuget`, `go`, `helm`, etc. |
-| `--repo-type <type>` | Filter or set repository type: `local`, `remote`, `virtual` |
+| `--repo-type <type>` | Filter or set repository type: `local`, `remote`, `virtual`, `staging`. The default for `create` is `local` |
+| `--upstream-url <url>` | For `create`: the registry a `remote` repository proxies |
 
 **List repositories filtered by format:**
 
@@ -119,6 +157,12 @@ ak repo list --pkg-format docker --repo-type local
 
 ```bash
 ak repo create my-npm-repo --pkg-format npm --repo-type local
+```
+
+**Create a remote repository that proxies PyPI:**
+
+```bash
+ak repo create pypi-proxy --pkg-format pypi --repo-type remote --upstream-url https://pypi.org
 ```
 
 **Inspect repository details:**
@@ -134,26 +178,30 @@ Push, pull, search, inspect, and manage individual artifacts within repositories
 ```
 ak artifact push <repo> <path>                # Upload a file (or glob pattern)
 ak artifact pull <repo> <artifact-path>        # Download an artifact
-ak artifact list <repo> [path]                 # List artifacts in a repository
-ak artifact info <repo> <artifact-path>        # Show metadata, checksums, and properties
+ak artifact list <repo>                        # List artifacts in a repository
+ak artifact show <repo> <artifact-path>        # Show an artifact's details
 ak artifact delete <repo> <artifact-path>      # Delete an artifact
 ak artifact search <query>                     # Search across all repositories
-ak artifact copy <repo> <artifact-path>        # Copy an artifact between repos or instances
+ak artifact copy <repo>/<path> <repo>[/<path>] # Copy an artifact between repos or instances
 ```
 
 Key flags:
 
 | Flag | Description |
 |------|-------------|
-| `-o, --output <path>` | Output path for `pull` (default: current directory) |
+| `--path <path>` | Target path in the repository for `push` (default: the file name) |
+| `--path-prefix <path>` | Only `list` artifacts under this path |
+| `-o, --output <path>` | Output file for `pull` (default: the artifact's file name) |
 | `--from-instance <name>` | Source instance for cross-instance `copy` |
 | `--to-instance <name>` | Destination instance for cross-instance `copy` |
-| `--to-repo <repo>` | Destination repository for `copy` |
 
 **Upload files with a glob pattern:**
 
 ```bash
 ak artifact push my-pypi-repo './dist/*.whl'
+
+# Set the stored Content-Type yourself. By default it's detected from the file extension
+ak artifact push my-generic-repo ./data.bin --content-type application/x-custom
 ```
 
 **Search for artifacts across repositories:**
@@ -166,15 +214,14 @@ ak artifact search "react" --pkg-format npm
 **Copy an artifact from staging to production (cross-instance):**
 
 ```bash
-ak artifact copy staging-repo org/my-app/1.2.0/my-app-1.2.0.jar \
+ak artifact copy staging-repo/org/my-app/1.2.0/my-app-1.2.0.jar release-repo \
   --from-instance staging \
-  --to-instance prod \
-  --to-repo release-repo
+  --to-instance prod
 ```
 
 ## `ak config`
 
-Read and modify CLI configuration values. Settings are stored in `~/.config/artifact-keeper/config.toml`.
+Read and modify CLI configuration values. `ak config path` prints the file they're stored in.
 
 ```
 ak config list                     # Show all configuration values
@@ -183,18 +230,21 @@ ak config set <key> <value>        # Set a configuration value
 ak config path                     # Print the config file path
 ```
 
-**Set a default package format so you don't have to specify it every time:**
+The keys are `default_instance`, `output_format`, and `color`.
+
+**Always print JSON:**
 
 ```bash
-ak config set default_format npm
+ak config set output_format json
 ```
 
 **View the config file location:**
 
 ```bash
 ak config path
-# ~/.config/artifact-keeper/config.toml
 ```
+
+The location depends on your platform. See [Configuration](/docs/cli/installation/#configuration).
 
 **List all current settings:**
 
@@ -204,7 +254,9 @@ ak config list
 
 ## `ak doctor`
 
-Run diagnostics to verify your CLI setup. This checks instance connectivity, authentication status, and whether common package managers are detected on your system.
+Run diagnostics to verify your CLI setup. This checks that each instance is reachable, that your login works, and that your package manager config files point at an instance.
+
+It also shows each server's version, and warns if `ak` doesn't [support it](/docs/cli/installation/#supported-server-versions).
 
 ```
 ak doctor
@@ -213,36 +265,50 @@ ak doctor
 Sample output:
 
 ```
-Checking instance 'prod' (https://registry.company.com)... ok
-  Server version: 1.13.0
-  Authentication: valid (user: alice, expires: 2026-03-15)
-Checking package managers...
-  npm 10.2.0:    found
-  pip 24.0:      found
-  cargo 1.86.0:  found
-  docker 27.0.1: found
-  maven:         not found
-All checks passed.
+  Artifact Keeper Doctor
+  ======================
+
+  Instances
+  * prod (https://registry.company.com) -- reachable, 12 repos
+  * prod -- server version 1.12.9
+
+  Authentication
+  * prod -- authenticated as alice, login session expires in 28 minutes
+
+  Package Manager Configs
+  * npm (.npmrc) -- configured, points to Artifact Keeper
+  - pip -- not configured
+  ...
+
+  CLI
+  * CLI version: 1.12.0
+  ...
+
+  All checks passed!
 ```
+
+`*` is a pass, `!` a warning, `x` a failure, and `-` a skipped check. The command exits with code 1 if any check fails. Warnings don't change the exit code.
 
 ## `ak setup`
 
-Configure local package managers to use your Artifact Keeper instance as their registry. This writes the appropriate config files (`.npmrc`, `pip.conf`, `.cargo/config.toml`, etc.) so that `npm install`, `pip install`, `cargo build`, and other tools pull from your registry automatically.
+Configure local package managers to use your Artifact Keeper instance as their registry. For most tools this writes the config file in your home directory (`~/.npmrc`, `pip.conf`, `~/.cargo/config.toml`, and so on). For Docker and Helm it runs `docker login` and `helm repo add`.
 
 ```
-ak setup auto                      # Auto-detect all package managers and configure them
+ak setup auto                      # Detect the project's toolchains and configure them
 ak setup npm [--repo <repo>]       # Configure npm / pnpm / yarn
 ak setup pip [--repo <repo>]       # Configure pip / pipenv / poetry
 ak setup cargo [--repo <repo>]     # Configure Cargo
 ak setup docker [--repo <repo>]    # Configure Docker (docker login)
 ak setup maven [--repo <repo>]     # Configure Maven (settings.xml)
 ak setup gradle [--repo <repo>]    # Configure Gradle (init script)
-ak setup go [--repo <repo>]        # Configure Go modules (GOPROXY)
+ak setup go [--repo <repo>]        # Print the GOPROXY settings to add, and offer to write .netrc
 ak setup helm [--repo <repo>]      # Configure Helm
 ak setup nuget [--repo <repo>]     # Configure NuGet
-ak setup cocoapods [--repo <repo>] # Configure CocoaPods
-ak setup swift [--repo <repo>]     # Configure Swift Package Manager
+ak setup yum [--repo <repo>]       # Configure yum / dnf (requires sudo)
+ak setup apt [--repo <repo>]       # Configure apt (requires sudo)
 ```
+
+Unless you're using a long-lived token already, `ak setup` creates an API token for each package manager, valid for 90 days. Change that with `--token-days`. Without `--repo`, it uses the only repository of that format, or asks you to choose.
 
 **Auto-detect and configure everything:**
 
@@ -250,7 +316,7 @@ ak setup swift [--repo <repo>]     # Configure Swift Package Manager
 ak setup auto
 ```
 
-This scans your project for `package.json`, `Cargo.toml`, `requirements.txt`, `pom.xml`, and other manifest files, then configures each detected package manager.
+This looks in the current directory for `package.json`, `Cargo.toml`, `requirements.txt`, `pom.xml`, and other manifest files, then configures each detected package manager.
 
 **Configure npm to use a specific repository:**
 
@@ -267,6 +333,7 @@ ak completion bash
 ak completion zsh
 ak completion fish
 ak completion powershell
+ak completion elvish
 ```
 
 ## `ak man-pages`
@@ -274,5 +341,5 @@ ak completion powershell
 Generate man pages for offline reference. See the [Installation](/docs/cli/installation#man-pages) page for instructions on installing the generated pages into your system.
 
 ```
-ak man-pages <output-dir>
+ak man-pages [output-dir]          # Default: the current directory
 ```

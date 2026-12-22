@@ -1,9 +1,9 @@
 ---
 title: v1.11.x
-description: Internal visibility, pacman and Bazel repositories, assignable lifecycle policies, scan-on-proxy for more formats, private conda channels, quotas on every publish, and fifteen releases of security and correctness fixes
+description: Internal visibility, pacman and Bazel repositories, assignable lifecycle policies, scan-on-proxy for more formats, private conda channels, quotas on every publish, and many patch releases of security and correctness fixes
 ---
 
-The 1.11 line is a large release: about 340 changelog entries in 1.11.0 alone. It adds hosted Arch Linux (pacman) and Bazel module repositories, a third repository visibility (`internal`), lifecycle policies assigned to chosen repositories, scan-on-proxy for Maven, Gradle, sbt, NuGet, Cargo and conda, private conda channels that pixi and rattler can use end to end, Ed25519-signed webhooks, Kubernetes ServiceAccount image pulls, and storage quotas enforced on every native publish. Ten patch releases followed, mostly security hardening, replication fixes and conda work. The latest patch is **1.11.10**, and it is the version to deploy.
+The 1.11 line is a large release: about 340 changelog entries in 1.11.0 alone. It adds hosted Arch Linux (pacman) and Bazel module repositories, a third repository visibility (`internal`), lifecycle policies assigned to chosen repositories, scan-on-proxy for Maven, Gradle, sbt, NuGet, Cargo and conda, private conda channels that pixi and rattler can use end to end, Ed25519-signed webhooks, Kubernetes ServiceAccount image pulls, and storage quotas enforced on every native publish. The patch releases that followed are mostly security hardening, replication fixes and conda work. Deploy the latest 1.11 patch, listed in the [Support Policy](/docs/getting-started/support-policy/).
 
 1.11.0 also contains every fix shipped in 1.10.1 and 1.10.2. From 1.10.2, the repository-management token scopes ([#3831](https://github.com/artifact-keeper/artifact-keeper/issues/3831)), the webhook read gate ([#3901](https://github.com/artifact-keeper/artifact-keeper/issues/3901)), the four token-restriction fixes ([#4219](https://github.com/artifact-keeper/artifact-keeper/issues/4219), [#4225](https://github.com/artifact-keeper/artifact-keeper/issues/4225), [#4226](https://github.com/artifact-keeper/artifact-keeper/issues/4226), [#4228](https://github.com/artifact-keeper/artifact-keeper/issues/4228)), the conda native-PUT scan ([#4159](https://github.com/artifact-keeper/artifact-keeper/issues/4159)), the Composer metadata deadlock ([#4170](https://github.com/artifact-keeper/artifact-keeper/issues/4170)) and wasmtime 36.0.16 ([#4332](https://github.com/artifact-keeper/artifact-keeper/issues/4332)) are already deployed.
 
@@ -12,6 +12,19 @@ The 1.11 line is a large release: about 340 changelog entries in 1.11.0 alone. I
 :::
 
 ## Upgrading
+
+:::danger[From 1.11.16, 1.11.17, 1.12.8 or 1.12.9: check the target version]
+These four patches carry database migrations that some releases with a higher version number do not have. Once one of them has run on your database, those releases **refuse to start** (`VersionMissing`).
+
+| Your database last ran | Lowest 1.12 release that starts | Lowest 1.13 release that starts |
+|------------------------|---------------------------------|---------------------------------|
+| 1.11.16 | 1.12.8 | 1.13.2 |
+| 1.11.17 | 1.12.9 | 1.13.3 |
+| 1.12.8 | 1.12.8 | 1.13.2 |
+| 1.12.9 | 1.12.9 | 1.13.3 |
+
+With Helm, check the backend version that your chart deploys by default: chart 1.9.55 deploys 1.13.0, which none of these four can move to. Set `backend.image.tag` as described in [Helm upgrading](/docs/deployment/helm/#upgrading).
+:::
 
 ### Stop all replicas before migration 233 (1.11.0)
 
@@ -93,6 +106,28 @@ Upgrading from 1.10.2 runs 58 migrations (222 to 289, less unused numbers and 23
 - **1.11.8: chunked uploads apply storage quotas and the upload quarantine hold** ([#5003](https://github.com/artifact-keeper/artifact-keeper/issues/5003)), and **an LDAP web login no longer reactivates a deactivated account** ([#4933](https://github.com/artifact-keeper/artifact-keeper/issues/4933)).
 - **1.11.9: a virtual conda channel's allowlist applies to hosted members too** ([#5055](https://github.com/artifact-keeper/artifact-keeper/issues/5055)). Hosted packages not on the list disappear from the channel. Add them to the allowlist, or set `"scope": "remote_only"` on `PUT /api/v1/repositories/{key}/allowlist` to keep the old behaviour.
 - **1.11.10: `test-upstream` refuses an upstream URL the validation rejects with `400`**, and the probe and curation sync go through each Remote's egress proxy ([#5079](https://github.com/artifact-keeper/artifact-keeper/issues/5079), [#5089](https://github.com/artifact-keeper/artifact-keeper/issues/5089)).
+- **1.11.15:** eight security fixes, most of which refuse or change requests that 1.11.14 accepted. No migrations.
+  - HTML, SVG and XML files download instead of rendering, and JavaScript is served as `text/plain` ([#6904](https://github.com/artifact-keeper/artifact-keeper/issues/6904)). Serve hosted documentation from a separate origin.
+  - A cross-origin web application that sends `Authorization: Basic` on mutations gets `403` ([#6901](https://github.com/artifact-keeper/artifact-keeper/issues/6901)). Use a Bearer API token. On plain HTTP, keep `Host` intact at the reverse proxy.
+  - **API tokens without `read:artifacts` or `write:artifacts` stop reading `internal` and `private` repositories, and an empty scope list is refused with `400`** ([#6897](https://github.com/artifact-keeper/artifact-keeper/issues/6897)).
+  - CVE trends for a repository the caller cannot read answer `404` ([#6899](https://github.com/artifact-keeper/artifact-keeper/issues/6899)).
+  - Scripts that call the API with the session cookie must send `X-Requested-With` on a `POST` with no `Content-Type` or a form, multipart or `text/plain` body ([#6885](https://github.com/artifact-keeper/artifact-keeper/issues/6885)).
+  - Repository-restricted admin tokens lose admin-only actions, and any API token needs `current_password` to change its owner's password ([#6886](https://github.com/artifact-keeper/artifact-keeper/issues/6886)).
+  - Promoting a held artifact answers `409` and a rejected one `403`, whatever `skip_policy_check` says ([#6884](https://github.com/artifact-keeper/artifact-keeper/issues/6884)).
+  - PDF previews in web 1.11 render blank; use the download link. The fix is in web 1.12.2, which goes with backend 1.12.7 or later.
+- **1.11.16:** the security fixes change what is served.
+  - pip can resolve an older version, because held and rejected files are no longer listed ([#7182](https://github.com/artifact-keeper/artifact-keeper/issues/7182)).
+  - On a repository with a scan policy or an upload hold, `?version=` serves only the current revision of a Generic or ML model artifact ([#7183](https://github.com/artifact-keeper/artifact-keeper/issues/7183)).
+  - A license expression that contains a denied license is denied, also when it is one side of an `OR`, unless the allow list names the whole expression ([#7187](https://github.com/artifact-keeper/artifact-keeper/issues/7187)). Version-bounded PyPI and npm curation rules can match different versions ([#7186](https://github.com/artifact-keeper/artifact-keeper/issues/7186)).
+  - Pushes of held or rejected artifacts to peers wait for the release; copies already on peers stay ([#7184](https://github.com/artifact-keeper/artifact-keeper/issues/7184)).
+  - apk-tools before 2.7.0 (Alpine 3.5 and older) no longer trusts Alpine indexes ([#6813](https://github.com/artifact-keeper/artifact-keeper/issues/6813)).
+  - **After upgrading:** push again any OCI tag that an earlier restart moved back ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)). To correct SBOMs of artifacts whose scan was reused, call `POST /api/v1/admin/rescan-for-inventory` with `{"limit": 1000}` (the maximum; the default is 100), wait for those scans to finish, and repeat while `artifacts_enqueued` is 1000 or still falling ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)). It does not have to reach 0: artifacts in which the scanner finds no packages are queued again on every call, and 1,000 or more of those keep it at 1000.
+- **1.11.17:** check API tokens, promotion grants and hosted OS-package repositories.
+  - **Tokens need the matching scope** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)): `write:artifacts` to generate or convert an SBOM, `delete:artifacts` to delete one, and `write:artifacts` or `promote:artifacts` to request an approval. A repository-restricted token cannot check licenses against the global policy; give its repository a policy of its own.
+  - **Promoting needs a grant on the target, public or private, for administrators too** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)). The repository's creator has one. Anyone else needs a role or a permission rule on the repository or its project. Reviewing an approval takes the same check. Rejecting an artifact needs a grant on its staging repository.
+  - **Repository-restricted tokens and CI OIDC sessions cannot create, rename or delete groups or change their members** ([#7365](https://github.com/artifact-keeper/artifact-keeper/issues/7365)).
+  - **Scans of hosted Debian, RPM and Alpine packages are recorded as partial** ([#7363](https://github.com/artifact-keeper/artifact-keeper/issues/7363)), because 1.11 cannot grade them against a distribution release. `block_unscanned` refuses such a package once it is scanned, and a quality gate with `min_security_score` refuses its promotion. Review those settings on these repositories; 1.12.9 and 1.13.3 add the grading.
+  - A proxy download whose curation policy cannot be read answers a retryable `503` ([#7367](https://github.com/artifact-keeper/artifact-keeper/issues/7367)), and so does an upload whose stored object a repository delete has just removed ([#7366](https://github.com/artifact-keeper/artifact-keeper/issues/7366)).
 
 ## Highlights
 
@@ -142,6 +177,41 @@ These were reproduced on 1.10.2 and tracked in [#4593](https://github.com/artifa
 
 ## Patches
 
+### 1.11.17 (2026-12-21)
+
+**This release refuses calls that 1.11.16 accepted**; see **Upgrade notes from the patches**.
+
+- **Access control:** SBOM, license policy, approval and promotion routes follow the token's scopes and repository list ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)), and group management needs an unrestricted credential ([#7365](https://github.com/artifact-keeper/artifact-keeper/issues/7365)).
+- **Scanning:** scans of hosted Debian, RPM and Alpine packages are recorded as partial ([#7363](https://github.com/artifact-keeper/artifact-keeper/issues/7363)). `SCAN_RESULT_RETENTION_DAYS` turns on an hourly job that deletes superseded scan results; it is off by default ([#7233](https://github.com/artifact-keeper/artifact-keeper/issues/7233)).
+- **Curation** fails closed when its policy cannot be read ([#7367](https://github.com/artifact-keeper/artifact-keeper/issues/7367)), and a repository delete re-checks references before it removes stored objects ([#7366](https://github.com/artifact-keeper/artifact-keeper/issues/7366)).
+- **Dependencies:** wasmtime 36.0.25 for RUSTSEC-2026-0691 and 0693 ([#7356](https://github.com/artifact-keeper/artifact-keeper/issues/7356)), and golang.org/x/net 0.64.0 in the bundled `buildctl`, `grype` and trivy for CVE-2026-97044 ([#7381](https://github.com/artifact-keeper/artifact-keeper/issues/7381)). The scanner adapter moves to 1.5.6.
+- **Migrations 483 to 485:** 483 marks existing zero-finding scans of hosted Debian, RPM and Alpine packages as partial, in batches of 5,000; 484 and 485 build indexes `CONCURRENTLY`.
+- **Moving to a newer line:** go to 1.12.9, 1.13.3 or later. Older 1.12 and 1.13 releases lack migrations 483 to 485 and refuse to start.
+
+### 1.11.16 (2026-12-15)
+
+A security patch release. **Several fixes refuse downloads, versions or packages that 1.11.15 served, and two need a one-time action**; see **Upgrade notes from the patches**.
+
+- **Twelve advisories:**
+  - **Scan verdicts and holds:** partial rescans could clear a vulnerable verdict ([GHSA-59r3-w7wc-7j42](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-59r3-w7wc-7j42), medium); the quarantine status depended on scanner order ([GHSA-rj72-8v4h-v48g](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-rj72-8v4h-v48g), medium); older Generic and ML model revisions ignored the artifact's hold ([GHSA-38rx-4226-p94m](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-38rx-4226-p94m), medium); held and rejected artifacts were replicated to peers ([GHSA-rphp-f8hv-jhq3](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-rphp-f8hv-jhq3), medium); PyPI indexes listed held distributions ([GHSA-jgxc-xr3r-4jch](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-jgxc-xr3r-4jch), low); a nested virtual's scan-on-proxy policy was ignored ([GHSA-cfmw-q8vq-q4gv](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-cfmw-q8vq-q4gv), low).
+  - **Policies:** PyPI and npm curation rules used the wrong version ordering ([GHSA-mgvw-7cm5-2jcr](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-mgvw-7cm5-2jcr), medium); license policies missed a denied license inside a compound expression ([GHSA-2jfp-mc9m-x79q](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-2jfp-mc9m-x79q), low).
+  - **Access and isolation:** removing administrator rights took up to 5 minutes to reach cached API tokens ([GHSA-59pj-c674-835f](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-59pj-c674-835f), medium); caches could serve a previous repository's content after its key was reused ([GHSA-r6vp-hhh9-xm97](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-r6vp-hhh9-xm97), medium); Remote path templates expanded text taken from the request ([GHSA-pmhv-9r7x-w9rh](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-pmhv-9r7x-w9rh), low).
+  - **Denial of service:** crafted lockfiles could tie up CPU ([GHSA-pvhg-qq6c-fwj7](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-pvhg-qq6c-fwj7), medium).
+- **Signing:** Alpine indexes are signed with RSA SHA-256 instead of SHA-1 ([#6813](https://github.com/artifact-keeper/artifact-keeper/issues/6813)), and new Hex registry keys are RSA-4096 ([#6814](https://github.com/artifact-keeper/artifact-keeper/issues/6814)).
+- **Upload sessions:** an OCI or Incus/LXC upload can only be continued by the user who started it ([#7024](https://github.com/artifact-keeper/artifact-keeper/issues/7024), [#6992](https://github.com/artifact-keeper/artifact-keeper/issues/6992)).
+- **Fixes:** NuGet V3 registrations list dependencies ([#6647](https://github.com/artifact-keeper/artifact-keeper/issues/6647)), Cargo's resolver sees the minimum Rust version of hosted crates ([#6790](https://github.com/artifact-keeper/artifact-keeper/issues/6790)), a reused scan keeps the full SBOM ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)), and a restart no longer moves an OCI tag back to an imported manifest ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)).
+- **Dependencies:** lettre 0.11.26 for RUSTSEC-2026-0665, 0668 and 0669 ([#7006](https://github.com/artifact-keeper/artifact-keeper/issues/7006)), and klauspost/compress 1.20.2 in the bundled `buildctl` and trivy for CVE-2026-116591 ([#7053](https://github.com/artifact-keeper/artifact-keeper/issues/7053)). The scanner adapter moves to 1.5.5.
+- **Migrations 479 and 480**, both light: a nullable column on `proxy_scan_results` and a trigger on `users`.
+- **Moving to a newer line:** go to 1.12.8, 1.13.2 or later. Older 1.12 and 1.13 releases lack migrations 479 and 480 and refuse to start.
+
+### 1.11.15 (2026-12-10)
+
+A security patch release. **Most of its fixes change requests that 1.11.14 accepted**; see **Upgrade notes from the patches**.
+
+- **Eight advisories, fixed earlier in 1.12.5 to 1.12.7 and 1.13.0:** [GHSA-r9h6-3vp3-mpx9](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-r9h6-3vp3-mpx9) (stored artifacts could render as active content in the instance origin; high), [GHSA-755g-4f83-vxj7](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-755g-4f83-vxj7) (cross-site form POST could publish with cached Basic credentials; medium), [GHSA-m5cg-2v6v-hf7w](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-m5cg-2v6v-hf7w) (SBOM and CVE overviews did not follow repository access; medium), [GHSA-cq62-w9h8-9q63](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-cq62-w9h8-9q63) (tokens without an artifact scope could read internal and private repositories; low), [GHSA-8jr5-m466-gr96](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-8jr5-m466-gr96) (repository-restricted admin tokens kept full administrator power; high), [GHSA-rx87-r8rh-f9wf](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-rx87-r8rh-f9wf) (denial of service through deeply nested JSON; high), [GHSA-jx5x-9mjr-9hfj](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-jx5x-9mjr-9hfj) (promotion could bypass quarantine and rejection; medium) and [GHSA-w5vm-m86f-xwmj](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-w5vm-m86f-xwmj) (session-cookie CSRF check could be bypassed; low).
+- **Dependencies:** serde_json 1.0.157, wasmtime 36.0.24, lettre 0.11.24, libz-sys 1.1.33, `url` 2.5.9 and `cookie` 0.18.3, and containerd fixes for CVE-2026-95839 in the bundled `buildctl` and trivy ([#6394](https://github.com/artifact-keeper/artifact-keeper/issues/6394)). The scanner adapter moves to 1.5.4.
+- No migrations.
+
 ### 1.11.14 (2026-11-17)
 
 Read the [1.11.14 upgrade notes](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.14) before upgrading if you configure more than one OIDC, SAML or LDAP provider of the same type, sign in from automation with the password of a TOTP-enrolled account, treat `507` as "over quota", verify the legacy `X-Webhook-Signature` header, or run behind an environment HTTP proxy. The same changes are in 1.12.
@@ -168,8 +238,8 @@ Read the [1.11.14 upgrade notes](https://github.com/artifact-keeper/artifact-kee
 ### 1.11.11 (2026-11-03)
 
 - **SSO and CI OIDC requests send a User-Agent and report the identity provider's HTTP status** ([#5036](https://github.com/artifact-keeper/artifact-keeper/issues/5036)), so an OIDC login behind a web application firewall no longer fails with an invalid JSON error. The npm version route resolves dist-tags such as `latest` ([#5063](https://github.com/artifact-keeper/artifact-keeper/issues/5063)).
-- **What a Remote or an inspect route may reach:** IP-literal upstream destinations are checked against the outbound address policy in every egress routing mode ([#5095](https://github.com/artifact-keeper/artifact-keeper/issues/5095)); OCI scan-on-proxy withholds a manifest it cannot classify under `fail_closed` ([#5097](https://github.com/artifact-keeper/artifact-keeper/issues/5097)); image inspect resolves a digest, its config and its provenance only within the requested repository and image ([#5096](https://github.com/artifact-keeper/artifact-keeper/issues/5096), [#5111](https://github.com/artifact-keeper/artifact-keeper/issues/5111)).
-- **Dependencies:** libz-sys 1.1.31 (RUSTSEC-2026-0418), wasmtime 36.0.20 and pulldown-cmark 0.13.6 (RUSTSEC-2026-0424, RUSTSEC-2026-0433) ([#5107](https://github.com/artifact-keeper/artifact-keeper/issues/5107), [#5162](https://github.com/artifact-keeper/artifact-keeper/issues/5162)). Google Cloud Storage error messages no longer carry the request URL ([#5093](https://github.com/artifact-keeper/artifact-keeper/issues/5093)). No migrations.
+- **What a Remote or an inspect route may reach:** IP-literal upstream destinations are checked against the outbound address policy in every egress routing mode ([GHSA-76gp-364m-73rr](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-76gp-364m-73rr), high; [#5095](https://github.com/artifact-keeper/artifact-keeper/issues/5095)); OCI scan-on-proxy withholds a manifest it cannot classify under `fail_closed` ([GHSA-cc4m-rr7q-9j7g](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-cc4m-rr7q-9j7g), high; [#5097](https://github.com/artifact-keeper/artifact-keeper/issues/5097)); image inspect resolves a digest, its config and its provenance only within the requested repository and image ([GHSA-4wc9-4834-8wjx](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-4wc9-4834-8wjx), medium; [#5096](https://github.com/artifact-keeper/artifact-keeper/issues/5096), [#5111](https://github.com/artifact-keeper/artifact-keeper/issues/5111)).
+- **Dependencies:** libz-sys 1.1.31 (RUSTSEC-2026-0418), wasmtime 36.0.20 and pulldown-cmark 0.13.6 (RUSTSEC-2026-0424, RUSTSEC-2026-0433) ([#5107](https://github.com/artifact-keeper/artifact-keeper/issues/5107), [#5162](https://github.com/artifact-keeper/artifact-keeper/issues/5162)). Google Cloud Storage error messages no longer carry the request URL ([GHSA-vp28-w7m3-8g4g](https://github.com/artifact-keeper/artifact-keeper/security/advisories/GHSA-vp28-w7m3-8g4g), low; [#5093](https://github.com/artifact-keeper/artifact-keeper/issues/5093)). No migrations.
 
 ### 1.11.10 (2026-10-29)
 
@@ -277,4 +347,4 @@ Read the [1.11.14 upgrade notes](https://github.com/artifact-keeper/artifact-kee
 
 ---
 
-Full changelogs: [v1.11.0 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.0) and [v1.11.14 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.14). See [Support Policy](/docs/getting-started/support-policy/) for the version-support matrix.
+Full changelogs: [v1.11.0 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.0) and [v1.11.17 on GitHub](https://github.com/artifact-keeper/artifact-keeper/releases/tag/v1.11.17). See [Support Policy](/docs/getting-started/support-policy/) for the version-support matrix.
