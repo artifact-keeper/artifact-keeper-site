@@ -4,6 +4,7 @@ import starlightClientMermaid from '@pasqal-io/starlight-client-mermaid';
 import { isReleased, nextRelease } from './src/data/site.ts';
 
 // Sidebar badge for guides of features that are not released yet (see src/components/ComingIn.astro).
+// Add `badge: comingBadge` to such a guide's sidebar entry; no guide needs it at the moment.
 const comingBadge = isReleased(nextRelease) ? undefined : { text: `Coming in ${nextRelease}`, variant: 'caution' };
 
 export default defineConfig({
@@ -44,6 +45,7 @@ export default defineConfig({
             { label: 'Installation', slug: 'docs/getting-started/installation' },
             { label: 'Configuration', slug: 'docs/getting-started/configuration' },
             { label: 'Support Policy', slug: 'docs/getting-started/support-policy' },
+            { label: 'Should I Upgrade?', link: '/should-i-upgrade/' },
           ],
         },
         {
@@ -80,8 +82,8 @@ export default defineConfig({
             { label: 'System Packages', slug: 'docs/guides/system-packages' },
             { label: 'Infrastructure', slug: 'docs/guides/infrastructure' },
             { label: 'More Languages', slug: 'docs/guides/more-languages' },
-            { label: 'Agent Plugins', slug: 'docs/guides/agent-plugins', badge: comingBadge },
-            { label: 'MCP Registry', slug: 'docs/guides/mcp-registry', badge: comingBadge },
+            { label: 'Agent Plugins', slug: 'docs/guides/agent-plugins' },
+            { label: 'MCP Registry', slug: 'docs/guides/mcp-registry' },
             { label: 'More Formats', slug: 'docs/guides/more-formats' },
           ],
         },
@@ -101,6 +103,7 @@ export default defineConfig({
             { label: 'CVE Blast Radius', slug: 'docs/security/blast-radius' },
             { label: 'Artifact Signing', slug: 'docs/security/signing' },
             { label: 'Container Hardening', slug: 'docs/security/container-hardening' },
+            { label: 'Post-Quantum Cryptography', slug: 'docs/security/post-quantum' },
             { label: 'Security Testing', slug: 'docs/security/red-team' },
           ],
         },
@@ -170,6 +173,8 @@ export default defineConfig({
         {
           label: 'Release Notes',
           items: [
+            { label: 'v1.13.x', slug: 'docs/release-notes/v1-13-0' },
+            { label: 'v1.12.x', slug: 'docs/release-notes/v1-12-0' },
             { label: 'v1.11.x', slug: 'docs/release-notes/v1-11-0' },
             { label: 'v1.10.x', slug: 'docs/release-notes/v1-10-0' },
             { label: 'v1.9.x', slug: 'docs/release-notes/v1-9-0' },
