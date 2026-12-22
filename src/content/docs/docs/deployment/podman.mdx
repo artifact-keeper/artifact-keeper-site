@@ -85,29 +85,25 @@ On other pages of these docs, replace `docker compose` with `podman compose`, an
 podman volume export artifact-keeper_artifact_storage --output artifacts-backup.tar
 ```
 
-### Open the firewall
+### Access from other machines
 
-Port 30080 is plain HTTP, so passwords cross the network unencrypted. Open it only on a network you trust:
+Artifact Keeper listens on port 30080 of the host, over plain HTTP. To use it on the host itself, or through the SSH tunnel above, you do not need to change the firewall.
 
-```bash
-sudo firewall-cmd --permanent --add-port=30080/tcp
-sudo firewall-cmd --reload
+To let other machines connect, put a reverse proxy or load balancer with HTTPS in front, and let it forward to port 30080. Open only the HTTPS port of the proxy to your network. Keep 30443 closed. Keep 30080 closed too, or, if the proxy runs on another machine, open it to that machine only. Which firewall rules you need depends on your network, so check with the people who manage it. On a host without a firewall, both ports can already be reached from other machines. Also raise the upload limit of the proxy if it has one: see [Large uploads fail with 413](/docs/deployment/reverse-proxy/#large-uploads-fail-with-413).
+
+Then tell the backend its public address. Create `docker-compose.override.yml` next to the Compose file, and run `podman compose up -d`:
+
+```yaml
+services:
+  backend:
+    environment:
+      AK_EXTERNAL_URL: https://registry.example.com
+      AK_ENFORCE_HTTPS: "true"
 ```
 
-For HTTPS, set `SITE_ADDRESS` in `.env` to your domain, as in the [TLS guide](/docs/deployment/reverse-proxy/). Until then, port 30443 only has a certificate for `localhost`.
+Without these, the backend can give clients `http://` addresses, and login cookies are not limited to HTTPS. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy/).
 
-Automatic certificates need ports 80 and 443, which rootless Podman cannot publish by default. This allows it, for every user on the host:
-
-```bash
-echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/90-unprivileged-ports.conf
-sudo sysctl --system
-sudo firewall-cmd --permanent --add-service=http --add-service=https
-sudo firewall-cmd --reload
-```
-
-Then set `HTTP_PORT=80` and `HTTPS_PORT=443` in `.env`, and run `podman compose up -d`.
-
-With rootless Podman, all clients appear to come from one internal address, so the logs do not show who connected. If you need real client addresses, put a reverse proxy that runs on the host in front, and keep its access logs.
+With rootless Podman, all clients appear to come from one internal address, so the logs of Artifact Keeper do not show who connected. Keep the access logs of your proxy.
 
 ### Start after a reboot
 
