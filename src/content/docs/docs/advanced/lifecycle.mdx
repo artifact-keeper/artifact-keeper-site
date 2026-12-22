@@ -79,7 +79,7 @@ Add `min_keep` to always keep the newest N versions of each package, even when t
 }
 ```
 
-**Versions:** 1.11 and later. On Maven and Gradle repositories, 1.12.2 and later. [Preview it](#dry-run-preview) before you enable it.
+**Versions:** 1.11 and later. On Maven and Gradle repositories, 1.12.2 and later. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). [Preview it](#dry-run-preview) before you enable it.
 
 Useful for: development snapshots, CI artifacts, nightly builds.
 
@@ -94,7 +94,7 @@ Keeps only the N most recent versions of each package within a repository. Older
 }
 ```
 
-**Versions:** 1.11 and later. On Maven and Gradle repositories, 1.12.2 and later. [Preview it](#dry-run-preview) before you enable it.
+**Versions:** 1.11 and later. On Maven and Gradle repositories, 1.12.2 and later. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). [Preview it](#dry-run-preview) before you enable it.
 
 What counts as a version depends on the format:
 
@@ -201,7 +201,7 @@ Deletes artifacts that meet **every** condition in `conditions`. The condition t
 }
 ```
 
-**Versions:** 1.11 and later. On Maven and Gradle repositories, 1.12.2 and later. [Preview it](#dry-run-preview) before you enable it.
+**Versions:** 1.11 and later. On Maven and Gradle repositories, 1.12.2 and later. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). [Preview it](#dry-run-preview) before you enable it.
 
 Useful for: removing old artifacts only when nobody is using them.
 
@@ -245,7 +245,7 @@ This policy removes builds older than 14 days but never touches `latest`, `stabl
 
 `^sha256[:-]` [protects the platform manifests and signatures](#protect-platform-manifests-and-signatures) of Docker and OCI images. Leave it out only on repositories of other formats, where it has no effect.
 
-**Versions:** 1.11 and later. [Preview it](#dry-run-preview) before you enable it.
+**Versions:** 1.11 and later. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). [Preview it](#dry-run-preview) before you enable it.
 
 :::caution
 An exclusion protects artifacts from its own policy only. Repeat it in every policy that could delete the same artifacts.
@@ -298,6 +298,12 @@ To protect them, add this `exclude` to **every** policy on these repositories, e
 ```
 
 It works on 1.11 and later. It also keeps old digest entries that no tag uses any more. A preview shows totals only, so it cannot tell you that a policy would delete these parts.
+
+### Per-platform tags on 1.11
+
+If you build multi-platform images with `docker manifest create` from tags such as `app:1.4.2-amd64`, the platform manifests are stored only under those tags. On 1.11, a policy that deletes such a tag breaks pulls of `app:1.4.2`, even if it keeps `app:1.4.2` itself. This includes `max_versions` policies and policies that set `min_keep`, and `^sha256[:-]` does not prevent it.
+
+Upgrade to 1.12 or later before you enable a policy on these repositories, or add a pattern for your per-platform tags to `exclude.version_patterns` in every policy, for example `-(amd64|arm64)$`. Excluded tags are never cleaned up.
 
 ### Cleaning up old digest entries
 
@@ -600,7 +606,7 @@ curl -X PATCH https://registry.example.com/api/v1/admin/lifecycle/$POLICY_ID \
 
 ### Development Repo Cleanup
 
-Keep the latest 10 versions and remove anything older than 14 days. Safe on 1.11 and later, except on Maven and Gradle repositories, where it needs 1.12.2. Preview both policies first:
+Keep the latest 10 versions and remove anything older than 14 days. Works on 1.11 and later, except on Maven and Gradle repositories, where it needs 1.12.2. On formats where a release has several files, such as PyPI, `keep` and `min_keep` count files, so fewer than 10 releases are kept. For Docker and OCI repositories on 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111). Preview both policies first:
 
 ```bash
 # Keep latest 10 versions
@@ -639,7 +645,7 @@ The two policies work independently: an artifact is deleted if it is outside the
 
 ### Production Repo: Keep Release Versions
 
-Remove everything older than 30 days except release versions such as `1.4.2` or `v1.4.2`. Safe on 1.11 and later. Preview it first:
+Remove everything older than 30 days except release versions such as `1.4.2` or `v1.4.2`. Works on 1.11 and later. On 1.11, first read [Per-platform tags on 1.11](#per-platform-tags-on-111) if the repository holds Docker or OCI images. Preview it first:
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
@@ -663,6 +669,8 @@ curl -X POST https://registry.example.com/api/v1/admin/lifecycle \
 `^sha256[:-]` [protects the platform manifests and signatures](#protect-platform-manifests-and-signatures) of Docker and OCI images. It has no effect on other formats.
 
 Tags such as `latest`, `1.4` and `1.4.2-rc1` are not release versions here. They are deleted 30 days after their last push. Add the ones you need to `exclude.versions`.
+
+Files stored without a version are deleted too. From 1.12.0, this includes the group-level `maven-metadata.xml` that maps Maven plugin prefixes.
 
 ### Global: Remove Unused Artifacts
 
