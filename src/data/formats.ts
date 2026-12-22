@@ -1,11 +1,11 @@
 // The 39 native package formats Artifact Keeper serves (docs: /docs/package-formats/).
 // A format with `since` is not released yet: the landing pages count and show it only once
-// `release` in site.ts reaches that version.
+// `release` in site.ts reaches that version. No format needs it at the moment.
 // `name` is the label shown on the landing page, `key` the repository format key,
 // `logo` a Simple Icons slug in src/assets/format-logos/ (or null for a text tile `tile`).
 // The marquee shows them in this order: row 1 is languages and schemas, row 2 the rest.
 
-import { isReleased, nextRelease } from './site';
+import { isReleased } from './site';
 
 export type Category =
   | 'Languages'
@@ -64,8 +64,8 @@ export const allFormats: Format[] = [
   { name: 'ML Model', key: 'mlmodel', category: 'ML / AI', clients: ['Generic model storage'], logo: null, tile: 'ml' },
   { name: 'VS Code', key: 'vscode', category: 'Editor extensions', clients: ['VS Code', 'Cursor', 'Windsurf', 'Kiro'], logo: null, tile: 'vsix' },
   { name: 'JetBrains', key: 'jetbrains', category: 'Editor extensions', clients: ['IntelliJ', 'PyCharm', 'WebStorm'], logo: 'jetbrains' },
-  { name: 'Agent Plugins', key: 'agentplugins', category: 'Editor extensions', clients: ['Claude Code', 'Cursor', 'Codex', 'GitHub Copilot'], logo: null, tile: 'agent', since: nextRelease },
-  { name: 'MCP Registry', key: 'mcp', category: 'Editor extensions', clients: ['VS Code', 'GitHub Copilot', 'mcp-publisher'], logo: null, tile: 'mcp', since: nextRelease },
+  { name: 'Agent Plugins', key: 'agentplugins', category: 'Editor extensions', clients: ['Claude Code', 'Cursor', 'Codex', 'GitHub Copilot'], logo: null, tile: 'agent' },
+  { name: 'MCP Registry', key: 'mcp', category: 'Editor extensions', clients: ['VS Code', 'GitHub Copilot', 'mcp-publisher'], logo: null, tile: 'mcp' },
   { name: 'Git LFS', key: 'gitlfs', category: 'Other', clients: ['git lfs'], logo: 'gitlfs' },
   { name: 'P2', key: 'p2', category: 'Other', clients: ['Eclipse IDE'], logo: 'eclipseide' },
   { name: 'Generic', key: 'generic', category: 'Other', clients: ['curl', 'wget', 'any HTTP client'], logo: null, tile: 'bin' },

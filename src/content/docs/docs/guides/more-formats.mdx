@@ -3,8 +3,6 @@ title: More Formats
 description: Guides for ML/AI, Editor Extensions, Git LFS, and Generic storage
 ---
 
-import ComingIn from '../../../../components/ComingIn.astro';
-
 Artifact Keeper supports a wide variety of specialized package formats beyond traditional software dependencies. This guide covers ML/AI models, editor extensions, Git LFS, and generic file storage.
 
 ## ML / AI
@@ -102,7 +100,7 @@ snapshot_download(
 
 `snapshot_download` and `hf download` against a hosted (local) repository need
 the fix in [artifact-keeper#5300](https://github.com/artifact-keeper/artifact-keeper/pull/5300),
-which is on `main` and on the 1.11.x patch line <ComingIn inline version="1.11.12" />.
+which shipped in 1.11.12 and is in every 1.12 and later release.
 Earlier releases leave out the `id` field `huggingface_hub` requires in model
 info, so the first call fails. The
 [private model hub walkthrough](https://github.com/artifact-keeper/walkthroughs/tree/main/private-model-hub)
@@ -325,11 +323,11 @@ publishPlugin {
 
 ### Agent Plugins
 
-<ComingIn inline /> Host Claude Code, Cursor, Codex and GitHub Copilot plugin bundles in a hosted `agentplugins` repository, or proxy another Artifact Keeper's with a remote one. Claude Code adds the generated marketplace directly with `claude plugin marketplace add`; the other agents install through `ak agent plugins install`. See the [Agent Plugins guide](/docs/guides/agent-plugins/).
+Host Claude Code, Cursor, Codex and GitHub Copilot plugin bundles in a hosted `agentplugins` repository, or proxy another Artifact Keeper's with a remote one. Claude Code adds the generated marketplace directly with `claude plugin marketplace add`; the other agents install through `ak agent plugins install`. See the [Agent Plugins guide](/docs/guides/agent-plugins/).
 
 ### MCP Registry
 
-<ComingIn inline /> Host a private catalog of Model Context Protocol servers in an `mcp` repository. It speaks the MCP registry API v0.1, so VS Code's MCP gallery, GitHub Copilot's private registry policy and `mcp-publisher` use it in place of the public registry. See the [MCP Registry guide](/docs/guides/mcp-registry/).
+Host a private catalog of Model Context Protocol servers in an `mcp` repository. It speaks the MCP registry API v0.1, so VS Code's MCP gallery, GitHub Copilot's private registry policy and `mcp-publisher` use it in place of the public registry. See the [MCP Registry guide](/docs/guides/mcp-registry/).
 
 ### JupyterLab Extensions
 
@@ -792,7 +790,7 @@ jobs:
 
 ## Remote & Virtual Repositories
 
-All formats on this page support remote proxy and virtual repository aggregation, except Agent Plugins <ComingIn inline />: an Agent Plugins remote proxies only another Artifact Keeper's hosted Agent Plugins repository, and virtual Agent Plugins repositories are not supported yet.
+All formats on this page support remote proxy and virtual repository aggregation, except Agent Plugins: an Agent Plugins remote proxies only another Artifact Keeper's hosted Agent Plugins repository, and virtual Agent Plugins repositories are not supported yet.
 
 ### Common Upstream URLs
 

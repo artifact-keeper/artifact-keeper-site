@@ -3,9 +3,7 @@ title: "MCP Registry Guide"
 description: "Host a private catalog of Model Context Protocol servers that VS Code, GitHub Copilot and mcp-publisher use in place of the public MCP registry"
 ---
 
-import ComingIn from '../../../../components/ComingIn.astro';
-
-<ComingIn />
+MCP Registry repositories need Artifact Keeper 1.12.0 or later.
 
 An MCP Registry repository is a private catalog of [Model Context Protocol](https://modelcontextprotocol.io) servers. It speaks the MCP **registry API v0.1** (with the `/v0` alias) and stores **server.json** documents (schema `2025-12-11`). Clients that read the official registry (`https://registry.modelcontextprotocol.io`) can read your repository instead:
 
