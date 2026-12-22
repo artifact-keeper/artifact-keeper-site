@@ -289,14 +289,17 @@ With `conflict_resolution` set to `skip` (the default), an artifact in the overl
 
 ### Resume Failed Migrations
 
-If migration is interrupted, resume from where it left off:
+`/start` accepts only a job that has not run yet (`pending` or `ready`). To continue an interrupted job, use `/resume`, which accepts only a `paused` job:
 
 ```bash
-curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/start \
+curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/resume \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-The migration API tracks progress and skips already-migrated artifacts.
+A resumed job lists the source again and skips the artifacts it already migrated.
+
+- **After a backend restart or crash:** from 1.12.3, a clean shutdown pauses the job. After a crash, the job is paused with the error `worker lost` once the lost worker's claim expires, which takes about five minutes. On earlier versions the job can stay `running` with nothing working on it: call `/pause`, then `/resume`.
+- **After a job ends as `failed`, `completed_with_errors` or `cancelled`:** it cannot be resumed. Create a new job with the same config and `conflict_resolution` set to `skip`. Artifacts that already exist with a matching checksum are skipped.
 
 ## Permission Migration
 

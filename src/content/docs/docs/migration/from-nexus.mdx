@@ -187,7 +187,19 @@ curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/cancel \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-If a migration is interrupted (network failure, server restart), restarting it with `/start` picks up where it left off. Already-migrated artifacts are skipped.
+### Continue an Interrupted Migration
+
+`/start` accepts only a job that has not run yet (`pending` or `ready`). To continue an interrupted job, use `/resume`, which accepts only a `paused` job:
+
+```bash
+curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/resume \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+A resumed job lists the source again and skips the artifacts it already migrated.
+
+- **After a backend restart or crash:** from 1.12.3, a clean shutdown pauses the job. After a crash, the job is paused with the error `worker lost` once the lost worker's claim expires, which takes about five minutes. On earlier versions the job can stay `running` with nothing working on it: call `/pause`, then `/resume`.
+- **After a job ends as `failed`, `completed_with_errors` or `cancelled`:** it cannot be resumed. Create a new job with the same config and `conflict_resolution` set to `skip`. Artifacts that already exist with a matching checksum are skipped.
 
 ## Configuration Options
 
