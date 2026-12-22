@@ -1,13 +1,29 @@
 ---
 title: "Quality Gates"
-description: "Define health score thresholds and required checks to control artifact promotion and downloads."
+description: "Define health score thresholds and required checks to control artifact promotion."
 ---
 
-Quality gates define the minimum standards an artifact must meet before it can be promoted from staging to release, or optionally before it can be downloaded. They work alongside [security policies](/docs/security/policies) and [promotion workflows](/docs/advanced/staging-promotion) to enforce organizational standards.
+Quality gates define the minimum standards an artifact must meet before it can be promoted from staging to release. They work alongside [security policies](/docs/security/policies) and [promotion workflows](/docs/advanced/staging-promotion) to enforce organizational standards.
+
+## What Quality Gates Enforce
+
+Quality gates are checked **by the promotion endpoints only**, single and bulk. They never block a download or an upload.
+
+:::caution
+Earlier versions of this page said that a gate can also control downloads. It cannot: the API accepts and stores `enforce_on_download`, but nothing reads it. To block downloads, use a [scan policy](/docs/security/policies).
+:::
+
+A gate also does not check these cases:
+
+- **Artifacts without a health score.** The promotion goes ahead as if there were no gate. Some uploads, such as RPM and Alpine packages, do not get a score by themselves. See [Run the Checks](#run-the-checks).
+- **Vulnerabilities, as issues.** The `max_*_issues` limits count issues found by quality checks (metadata and Helm lint), not CVEs. To stop artifacts with CVEs, use a scan policy.
+- **Promotions with `skip_policy_check`.** See [Skipping Gates](#skipping-gates).
+
+`enforce_on_promotion` is stored but not read either: every enabled gate is checked on promotion. To turn a gate off, set `is_enabled` to `false`.
 
 ## How Quality Gates Work
 
-A quality gate is a set of rules evaluated against an artifact's [health score](/docs/security/health-scores). When an artifact is promoted, Artifact Keeper evaluates applicable gates and either allows the promotion, issues a warning, or blocks it.
+A quality gate is a set of rules evaluated against an artifact's [health score](/docs/security/health-scores). When an artifact is promoted, Artifact Keeper evaluates one gate, the one of the source repository or else the global one, and either allows the promotion, issues a warning, or blocks it.
 
 ```text
 Promote Request
@@ -24,6 +40,8 @@ Gates are evaluated **before** CVE and license policy checks. If a quality gate 
 
 ## Creating a Quality Gate
 
+Creating and changing gates needs an administrator. The default `action` is `warn`, so set `block` if the gate must stop promotions.
+
 ### Global Gate
 
 A global gate applies to all repositories that don't have a repository-specific gate:
@@ -38,7 +56,6 @@ curl -X POST "https://registry.example.com/api/v1/quality/gates" \
     "min_security_score": 80,
     "max_critical_issues": 0,
     "max_high_issues": 5,
-    "enforce_on_promotion": true,
     "action": "block"
   }'
 ```
@@ -57,7 +74,6 @@ curl -X POST "https://registry.example.com/api/v1/quality/gates" \
     "min_health_score": 80,
     "min_quality_score": 70,
     "required_checks": ["metadata_completeness", "helm_lint"],
-    "enforce_on_promotion": true,
     "action": "block"
   }'
 ```
@@ -71,21 +87,25 @@ Repository-specific gates take precedence over global gates.
 | Rule | Description |
 |------|------------|
 | `min_health_score` | Minimum overall health score (0-100) |
-| `min_security_score` | Minimum security dimension score |
+| `min_security_score` | Minimum security score. This is the score of the whole source repository, not of the artifact. |
 | `min_quality_score` | Minimum quality/lint dimension score |
 | `min_metadata_score` | Minimum metadata completeness score |
+
+A missing security, quality or metadata score counts as 0. Only set `min_quality_score` for Helm repositories: other formats have no quality score, so the gate always fails.
+
+Since 1.12.0, a gate with `min_health_score` or `min_security_score` also fails if the source repository has never been scanned, or if its scans failed or could not assess everything. `accepted_grade_status` controls this: `rated` (default for new gates), `incomplete` (fails only if nothing was assessed) or `any` (score only). Gates created before the upgrade to 1.12 keep `any`.
 
 ### Issue Limits
 
 | Rule | Description |
 |------|------------|
-| `max_critical_issues` | Maximum number of critical-severity issues allowed |
-| `max_high_issues` | Maximum number of high-severity issues allowed |
-| `max_medium_issues` | Maximum number of medium-severity issues allowed |
+| `max_critical_issues` | Maximum number of critical issues |
+| `max_high_issues` | Maximum number of high, medium and low issues together |
+| `max_medium_issues` | Maximum number of issues of all severities together |
 
 ### Required Checks
 
-The `required_checks` array specifies which quality checks must have completed successfully before the gate passes. If any listed check hasn't run or has a `failed` status, the gate fails.
+The `required_checks` array specifies which quality checks must have run to completion. If a listed check has not completed, the gate fails. The result does not matter: a completed check that found problems still counts. Use the score thresholds and issue limits to judge the result.
 
 Available check types: `metadata_completeness`, `helm_lint`.
 
@@ -93,7 +113,7 @@ Available check types: `metadata_completeness`, `helm_lint`.
 
 | Action | Behavior |
 |--------|----------|
-| `allow` | Gate is evaluated but never blocks — results are informational only |
+| `allow` | Same as `warn` |
 | `warn` | Promotion proceeds but the response includes warning messages |
 | `block` | Promotion is rejected if any rule is violated |
 
@@ -101,30 +121,20 @@ Available check types: `metadata_completeness`, `helm_lint`.
 
 ### During Promotion
 
-Gates are evaluated automatically when you promote an artifact. If a gate fails with `action: "block"`:
+Gates are evaluated automatically when you promote an artifact. If a gate fails with `action: "block"`, a single promotion is refused with HTTP 409:
 
 ```json
 {
-  "promoted": false,
-  "policy_violations": [
-    {
-      "rule": "min_health_score",
-      "severity": "high",
-      "message": "Health score 65 is below minimum 75"
-    },
-    {
-      "rule": "max_critical_issues",
-      "severity": "critical",
-      "message": "2 critical issues found, maximum allowed is 0"
-    }
-  ],
-  "message": "Promotion blocked by quality gate 'Production Standard'"
+  "code": "CONFLICT",
+  "message": "Promotion blocked by quality gate 'Production Standard' (health score: 65, grade: C, violations: 2)"
 }
 ```
 
+To see the violations, use the on-demand evaluation below. In a bulk promotion, only the artifacts that fail the gate are refused, and their entries in `results` carry this message.
+
 ### On-Demand Evaluation
 
-Check whether an artifact would pass the gate without actually promoting:
+Check whether an artifact would pass the gate without actually promoting. This needs an administrator:
 
 ```bash
 curl -X POST "https://registry.example.com/api/v1/quality/gates/evaluate/{artifact_id}" \
@@ -150,11 +160,22 @@ curl -X POST "https://registry.example.com/api/v1/quality/gates/evaluate/{artifa
   ],
   "component_scores": {
     "security": 50,
-    "license": 100,
+    "license": null,
     "quality": 80,
     "metadata": 60
   }
 }
+```
+
+### Run the Checks
+
+An administrator can run the checks for an artifact that has no health score, or for a whole repository with `repository_id`:
+
+```bash
+curl -X POST "https://registry.example.com/api/v1/quality/checks/trigger" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"artifact_id": "ARTIFACT_UUID"}'
 ```
 
 ## Managing Gates
@@ -207,11 +228,12 @@ curl "https://registry.example.com/api/v1/admin/quality-checks?status=failed&pag
 
 ## Skipping Gates
 
-For emergency releases, promotion supports `skip_policy_check: true` which bypasses both quality gates and policy checks. This is recorded in the promotion history for audit.
+For emergency releases, an administrator can promote with `skip_policy_check: true`. It bypasses quality gates, scan and license policies, and promotion rules together. Other callers get HTTP 403. The promotion history records it as `"policy_check_skipped": true`. It does not release an artifact that is on hold or rejected.
 
 ```bash
 curl -X POST ".../artifacts/{id}/promote" \
   -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
   -d '{
     "target_repository": "maven-release",
     "skip_policy_check": true,
@@ -238,7 +260,6 @@ curl -X POST ".../quality/gates" -d '{
   "name": "Baseline",
   "min_health_score": 50,
   "max_critical_issues": 0,
-  "enforce_on_promotion": true,
   "action": "warn"
 }'
 
@@ -251,7 +272,6 @@ curl -X POST ".../quality/gates" -d '{
   "max_critical_issues": 0,
   "max_high_issues": 3,
   "required_checks": ["metadata_completeness", "helm_lint"],
-  "enforce_on_promotion": true,
   "action": "block"
 }'
 ```

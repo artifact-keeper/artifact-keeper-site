@@ -3,7 +3,7 @@ title: "Staging & Promotion"
 description: "Staging repositories and artifact promotion workflow with policy gates"
 ---
 
-Artifact Keeper supports a staging-to-release promotion workflow. Upload artifacts to a staging repository, then promote them to a release repository after security and license policy checks pass.
+Artifact Keeper supports a staging-to-release promotion workflow. Upload artifacts to a staging repository, then promote them to a release repository. The checks you configure run when you promote.
 
 ## How It Works
 
@@ -11,13 +11,12 @@ Artifact Keeper supports a staging-to-release promotion workflow. Upload artifac
 Upload          Policy Gate         Release
   |                 |                 |
   v                 v                 v
-[Staging Repo] --> [CVE + License] --> [Local Repo]
-                    Check
+[Staging Repo] --> [  Checks  ] --> [Local Repo]
 ```
 
 1. Upload artifacts to a **staging** repository
 2. Promote artifacts to a **local** (release) repository via API
-3. Policy gates evaluate CVE severity and license compliance before allowing promotion
+3. The [promotion checks](#promotion-gates) that apply decide whether the promotion goes ahead
 4. Promotion history is recorded for audit
 
 ## Creating a Staging Repository
@@ -38,10 +37,12 @@ Staging repositories accept uploads just like local repositories, but are intend
 
 ## Promoting Artifacts
 
+Promotion needs an administrator, or an API token with the `promote:artifacts` scope. The user behind it also needs access to both repositories.
+
 ### Single Artifact
 
 ```bash
-curl -X POST https://registry.example.com/api/v1/repositories/maven-staging/artifacts/{artifact_id}/promote \
+curl -X POST https://registry.example.com/api/v1/promotion/repositories/maven-staging/artifacts/{artifact_id}/promote \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -68,7 +69,7 @@ curl -X POST https://registry.example.com/api/v1/repositories/maven-staging/arti
 Promote multiple artifacts at once:
 
 ```bash
-curl -X POST https://registry.example.com/api/v1/repositories/maven-staging/promote \
+curl -X POST https://registry.example.com/api/v1/promotion/repositories/maven-staging/promote \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -96,57 +97,99 @@ Bulk promotion is not transactional -- partial success is possible. Check indivi
 
 ## Promotion Gates
 
-When promoting, Artifact Keeper evaluates up to three layers of checks against each artifact. If any check fails with a **Block** action, the promotion is rejected.
+These checks run when you call a promotion endpoint, in this order. Each one uses the settings of the **source** repository.
 
-```text
-Quality Gate ── pass ──> CVE Policy ── pass ──> License Policy ── pass ──> Promoted
-```
+| Check | Applies when | Refuses the promotion when |
+|-------|--------------|----------------------------|
+| Hold | Always | The artifact is on hold or was rejected |
+| [Quality gate](/docs/security/quality-gates) | A gate is enabled and the artifact has a health score | The gate fails and its `action` is `block` |
+| Vulnerabilities | The artifact has been scanned | See [CVE Security Policies](#cve-security-policies) |
+| Licenses | A license policy is enabled and the artifact has an SBOM | See [License Compliance Policies](#license-compliance-policies) |
+| [Promotion rules](#promotion-rules) | A rule exists for this source and target | Any condition of the rule fails |
 
-### Quality Gates
+:::caution
+Without any settings, only two things stop a promotion: a hold or rejection, and an open critical finding. An artifact that was **never scanned** is promoted, unless a scan policy sets `block_unscanned` or a promotion rule sets `max_cve_severity`.
+:::
 
-[Quality gates](/docs/security/quality-gates) evaluate the artifact's [health score](/docs/security/health-scores) against configured thresholds. Gates can enforce minimum scores (overall, security, quality, metadata), maximum issue counts, and required check completion.
-
-Quality gates are evaluated first. If a gate fails with `action: "block"`, promotion stops before CVE and license checks run.
+The checks run only at the moment of promotion. They do not control uploads, or downloads from either repository. For downloads, use a [scan policy](/docs/security/policies) on the repository that people download from.
 
 ### CVE Security Policies
 
-Configure maximum CVE severity thresholds per repository:
+The [scan policy](/docs/security/policies) of the source repository decides, or the global one if it has none:
 
-- **Critical CVEs** always block promotion
-- **High/Medium/Low** blocked based on your configured `max_severity`
-- **Unscanned artifacts** can optionally be blocked with `block_unscanned`
+| Open findings | Result |
+|---------------|--------|
+| Critical | Refused, with any `max_severity` and also without a policy |
+| High | Refused if `max_severity` is `high`, `medium` or `low` |
+| Medium | **Warning only**, if `max_severity` is `medium` or `low`. The promotion goes ahead. |
+| Low | Ignored |
 
-When blocked, the response includes violation details:
+With `block_unscanned`, artifacts without a completed scan are refused too. `block_on_fail` is not checked here.
+
+If a policy already exists when an artifact is scanned, a violation also puts the artifact on hold, and the hold stops the promotion whatever the severity. The table above decides for artifacts that are not on hold.
+
+To stop medium findings in every case, add a [promotion rule](#promotion-rules) with `"max_cve_severity": "low"`.
+
+A refused promotion answers HTTP 200 with `"promoted": false`, so check that field in scripts:
 
 ```json
 {
   "promoted": false,
+  "source": "maven-staging/com/example/app-1.0.jar",
+  "target": "maven-release/com/example/app-1.0.jar",
+  "promotion_id": null,
   "policy_violations": [
     {
       "rule": "cve-severity-threshold",
       "severity": "critical",
-      "message": "3 critical CVEs found: CVE-2024-1234, CVE-2024-5678, CVE-2024-9012"
+      "message": "Found 3 critical vulnerabilities (max allowed: 0)"
     }
   ],
   "message": "Promotion blocked by policy violations"
 }
 ```
 
+A quality gate answers HTTP 409 instead, and a hold 409 or 403. Bulk promotion always reports refusals per artifact in `results`.
+
 ### License Compliance Policies
 
-Control which open-source licenses are acceptable:
+A [license policy](/docs/security/sbom#license-policies) is checked against the licenses in the artifact's SBOM:
 
-- **Denied licenses** (e.g., GPL-3.0) block promotion immediately
-- **Allowed licenses** can be configured as an allowlist
-- **Unknown licenses** can be allowed or blocked via `allow_unknown`
+- **Denied licenses** (e.g., GPL-3.0) refuse the promotion only if the policy's `action` is `block`. The default is `warn`.
+- **Licenses on neither list** pass by default. With `allow_unknown` set to `false`, they are handled like denied ones.
+- **Artifacts without an SBOM** are not checked.
+
+### Promotion Rules
+
+A promotion rule sets conditions for one pair of repositories. It has no warning mode: if a condition fails, the promotion is refused. `allowed_licenses` is not checked for an artifact without an SBOM or without licenses in it, and `min_health_score` not for one without a health score.
+
+```bash
+curl -X POST https://registry.example.com/api/v1/promotion-rules \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "maven-release-rule",
+    "source_repo_id": "STAGING_REPOSITORY_UUID",
+    "target_repo_id": "RELEASE_REPOSITORY_UUID",
+    "max_cve_severity": "low",
+    "min_staging_hours": 24
+  }'
+```
+
+`max_cve_severity` is the highest severity that is still **allowed**, and it also refuses unscanned artifacts. This differs from `max_severity` in a scan policy, which is the lowest severity that is refused. Other conditions are `allowed_licenses`, `require_signature`, `max_artifact_age_days` and `min_health_score`. Creating rules needs an administrator.
+
+:::caution[There is no automatic promotion]
+The API accepts `"auto_promote": true` on a rule, but nothing in the backend acts on it. Artifacts move only when someone calls a promotion endpoint or an approval is granted. The rule itself is still checked on those promotions.
+:::
 
 ### Skipping Policy Checks
 
-For emergency releases, you can bypass policy evaluation:
+For emergency releases, an administrator can bypass the quality gate, the scan and license policies, and the promotion rules:
 
 ```bash
-curl -X POST .../artifacts/{id}/promote \
+curl -X POST .../promotion/repositories/maven-staging/artifacts/{id}/promote \
   -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
   -d '{
     "target_repository": "maven-release",
     "skip_policy_check": true,
@@ -154,14 +197,14 @@ curl -X POST .../artifacts/{id}/promote \
   }'
 ```
 
-The policy skip is recorded in the promotion history for audit purposes.
+Other callers get HTTP 403 if they set the flag. It does not bypass a hold, a rejection or a required approval. The promotion history records it as `"policy_check_skipped": true`.
 
 ## Promotion History
 
 View the audit trail of all promotions for a repository:
 
 ```bash
-curl "https://registry.example.com/api/v1/repositories/maven-staging/promotion-history?per_page=20" \
+curl "https://registry.example.com/api/v1/promotion/repositories/maven-staging/promotion-history?per_page=20" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -196,10 +239,10 @@ curl ".../promotion-history?artifact_id=550e8400-..." \
 
 The promotion handler enforces:
 
-1. **Source must be a staging repository** -- local, remote, and virtual repos cannot promote
+1. **Source must be a staging or local repository** -- remote and virtual repos cannot promote
 2. **Target must be a local repository** -- you can only promote into release repos
 3. **Format must match** -- a Maven staging repo can only promote to a Maven release repo
-4. **Authentication required** -- all promotion endpoints require a valid token
+4. **Permission required** -- see [Promoting Artifacts](#promoting-artifacts)
 
 ## Typical Workflow
 
@@ -209,14 +252,14 @@ curl -X POST .../repositories -d '{"key":"npm-staging","format":"npm","repo_type
 curl -X POST .../repositories -d '{"key":"npm-release","format":"npm","repo_type":"local"}'
 
 # 2. Upload to staging (use native npm client)
-npm publish --registry https://registry.example.com/api/v1/npm/npm-staging/
+npm publish --registry https://registry.example.com/npm/npm-staging/
 
-# 3. Run scans (automatic on upload)
+# 3. Wait for the scan (runs on upload only if you turned on scanning for npm-staging)
 
 # 4. Promote when ready
-curl -X POST .../repositories/npm-staging/artifacts/{id}/promote \
+curl -X POST .../promotion/repositories/npm-staging/artifacts/{id}/promote \
   -d '{"target_repository":"npm-release"}'
 
 # 5. Consumers pull from release repo
-npm install my-package --registry https://registry.example.com/api/v1/npm/npm-release/
+npm install my-package --registry https://registry.example.com/npm/npm-release/
 ```

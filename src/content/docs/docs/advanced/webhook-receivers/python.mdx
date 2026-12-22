@@ -7,6 +7,8 @@ This page shows a minimal Python receiver that verifies the `X-ArtifactKeeper-Si
 
 Event delivery is off by default. If your receiver gets test deliveries but no events, see [Turn on event delivery](/docs/advanced/webhooks/#turn-on-event-delivery).
 
+The sample verifies `v1=` signatures. It works with webhooks whose `signing_mode` is `hmac` (the default) or `both`, and rejects every delivery of an `asymmetric` webhook. See [Asymmetric signatures](/docs/advanced/webhooks/#asymmetric-signatures).
+
 ## Verifier
 
 The verifier parses the multi-value header, runs a constant-time HMAC compare, and accepts the request if any `v1=` token matches. During a rotation overlap, the header carries both the new and the previous signature, so the receiver MUST iterate every token rather than stopping at the first.
@@ -46,7 +48,7 @@ def verify(secret: str, header: str, raw_body: bytes) -> bool:
     ).hexdigest()
 
     sigs = [p[3:] for p in parts if p.startswith("v1=")]
-    return any(hmac.compare_digest(expected, s) for s in sigs)
+    return any(hmac.compare_digest(expected.encode(), s.encode()) for s in sigs)
 ```
 
 ## Flask handler
@@ -80,10 +82,13 @@ def webhook():
     # same delivery_id can arrive multiple times. Use it as a dedup key.
     if delivery_id in seen_deliveries:
         return jsonify(status="duplicate"), 200
-    seen_deliveries.add(delivery_id)
 
     payload = request.get_json(force=True)
     process_event(event, schema, payload)
+
+    # Record the delivery only now, so that a retry after a failure is
+    # processed instead of being answered as a duplicate.
+    seen_deliveries.add(delivery_id)
 
     # Return 200 only after processing succeeds. Returning 200 too early
     # (before the work is durable) defeats the retry guarantee.
@@ -91,6 +96,7 @@ def webhook():
 
 
 def process_event(event: str, schema: str, payload: dict) -> None:
+    # payload has "event", "entity_id", "actor" (may be None) and "timestamp".
     # Your business logic. Raise on failure to keep the request open
     # so Flask returns 5xx and Artifact Keeper retries.
     pass

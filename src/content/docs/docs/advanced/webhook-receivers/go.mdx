@@ -7,12 +7,14 @@ This page shows a minimal Go receiver that verifies the `X-ArtifactKeeper-Signat
 
 Event delivery is off by default. If your receiver gets test deliveries but no events, see [Turn on event delivery](/docs/advanced/webhooks/#turn-on-event-delivery).
 
+The sample verifies `v1=` signatures. It works with webhooks whose `signing_mode` is `hmac` (the default) or `both`, and rejects every delivery of an `asymmetric` webhook. See [Asymmetric signatures](/docs/advanced/webhooks/#asymmetric-signatures).
+
 ## Verifier
 
 The verifier parses the multi-value header, runs a constant-time HMAC compare with `hmac.Equal`, and accepts the request if any `v1=` token matches. During a rotation overlap the header carries both the new and the previous signature, so the receiver MUST iterate every token rather than stopping at the first.
 
 ```go
-package webhook
+package main
 
 import (
 	"crypto/hmac"
@@ -86,7 +88,7 @@ func Verify(secret string, header string, rawBody []byte) bool {
 
 ## net/http handler
 
-`net/http` does not pre-parse the body, so capturing the raw bytes is straightforward. Read the full body once with `io.ReadAll`, verify the signature against those exact bytes, then unmarshal the same buffer into your event struct. Do NOT decode with `json.NewDecoder(r.Body).Decode(...)` first, because that consumes the reader and reorders fields in any re-encoded form.
+`net/http` does not pre-parse the body, so capturing the raw bytes is straightforward. Read the full body once with `io.ReadAll`, verify the signature against those exact bytes, then unmarshal the same buffer into your event struct. Put this file in the same package as the verifier. Do NOT decode with `json.NewDecoder(r.Body).Decode(...)` first, because that consumes the reader and reorders fields in any re-encoded form.
 
 ```go
 package main
@@ -114,9 +116,10 @@ var (
 )
 
 type eventEnvelope struct {
-	Event     string          `json:"event"`
-	Timestamp string          `json:"timestamp"`
-	Data      json.RawMessage `json:"data"`
+	Event     string  `json:"event"`
+	EntityID  string  `json:"entity_id"` // empty in test deliveries
+	Actor     *string `json:"actor"`     // can be null
+	Timestamp string  `json:"timestamp"`
 }
 
 func webhookHandler(w http.ResponseWriter, r *http.Request) {
@@ -145,14 +148,13 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 	// Idempotency: Artifact Keeper retries on any non-2xx response, so the
 	// same deliveryID can arrive multiple times. Use it as a dedup key.
 	mu.Lock()
-	if _, ok := seenDeliveries[deliveryID]; ok {
-		mu.Unlock()
+	_, seen := seenDeliveries[deliveryID]
+	mu.Unlock()
+	if seen {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"duplicate"}`))
 		return
 	}
-	seenDeliveries[deliveryID] = struct{}{}
-	mu.Unlock()
 
 	var env eventEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil {
@@ -165,6 +167,12 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "processing failed", http.StatusInternalServerError)
 		return
 	}
+
+	// Record the delivery only now, so that a retry after a failure is
+	// processed instead of being answered as a duplicate.
+	mu.Lock()
+	seenDeliveries[deliveryID] = struct{}{}
+	mu.Unlock()
 
 	// Return 200 only after processing succeeds. Returning 200 too early
 	// (before the work is durable) defeats the retry guarantee.
