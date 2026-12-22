@@ -23,49 +23,52 @@ Install the HuggingFace Hub library:
 pip install huggingface_hub
 ```
 
-Configure authentication:
-
-```python
-from huggingface_hub import login
-
-# Login with token
-login(token="your_artifact_keeper_token")
-```
-
-Or set environment variable:
+Point the client at the repository with environment variables. `huggingface_hub`
+takes its server from `HF_ENDPOINT` and its credential from `HF_TOKEN`, and
+`transformers` and `sentence-transformers` read the same variables:
 
 ```bash
-export HUGGING_FACE_HUB_TOKEN=your_artifact_keeper_token
 export HF_ENDPOINT=https://artifacts.example.com/huggingface/main
+export HF_TOKEN=your_artifact_keeper_token
 ```
+
+`HF_ENDPOINT` includes the `/huggingface/<repo_key>` prefix, with no trailing
+slash. `HF_TOKEN` is an **Artifact Keeper** API token, not a Hugging Face one
+(`read:artifacts` is enough to download); `huggingface_hub` sends it as
+`Authorization: Bearer <token>`. Leave it unset for a public repository.
+
+Do not use `login()` or `hf auth login` for Artifact Keeper: they check the
+token with the Hub's `whoami` call, which Artifact Keeper does not implement.
+And do not leave a real Hugging Face token in `HF_TOKEN` (or in
+`~/.cache/huggingface/token` from an earlier login) while `HF_ENDPOINT` points
+at Artifact Keeper: it is sent to Artifact Keeper, which refuses it with `401`.
 
 #### Uploading Models
 
-Upload a model to Artifact Keeper:
+`huggingface_hub`'s `upload_file`, `upload_folder` and `create_commit` use the
+Hub's commit API, which Artifact Keeper does not implement. Upload files to a
+local repository one at a time with Artifact Keeper's own route, naming the
+file in `X-Filename` (a path such as `onnx/model.onnx` is allowed):
 
-```python
-from huggingface_hub import HfApi
-
-api = HfApi(endpoint="https://artifacts.example.com/huggingface/main")
-
-# Upload entire model directory
-api.upload_folder(
-    folder_path="./my-model",
-    repo_id="myorg/my-model",
-    repo_type="model",
-)
-
-# Upload single file
-api.upload_file(
-    path_or_fileobj="./model.safetensors",
-    path_in_repo="model.safetensors",
-    repo_id="myorg/my-model",
-)
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $AK_TOKEN" \
+  -H "X-Filename: model.safetensors" \
+  --data-binary @model.safetensors \
+  https://artifacts.example.com/huggingface/main/api/models/myorg/my-model/upload/main
 ```
+
+The token needs `write:artifacts` and write permission on the repository. A
+published file is immutable: uploading to a path that already holds a file
+answers `409`. Upload every file of a revision to that revision (`upload/v1.0.0`
+for `revision="v1.0.0"`). See
+[Publishing to a Local repository](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/huggingface.md#publishing-to-a-local-repository)
+for size limits and streaming.
 
 #### Downloading Models
 
-Download models from your private repository:
+With `HF_ENDPOINT` and `HF_TOKEN` set as above, download models from your
+private repository:
 
 ```python
 from huggingface_hub import hf_hub_download
@@ -75,14 +78,10 @@ from transformers import AutoModel
 model_path = hf_hub_download(
     repo_id="myorg/my-model",
     filename="model.safetensors",
-    endpoint="https://artifacts.example.com/huggingface/main",
 )
 
-# Load model with transformers
-model = AutoModel.from_pretrained(
-    "myorg/my-model",
-    endpoint="https://artifacts.example.com/huggingface/main",
-)
+# Load model with transformers (reads HF_ENDPOINT too)
+model = AutoModel.from_pretrained("myorg/my-model")
 ```
 
 #### Snapshots and Revisions
@@ -92,38 +91,46 @@ Work with specific model versions:
 ```python
 from huggingface_hub import snapshot_download
 
-# Download entire model snapshot
+# Download entire model snapshot (from HF_ENDPOINT)
 snapshot_download(
     repo_id="myorg/my-model",
     revision="v1.0.0",
-    endpoint="https://artifacts.example.com/huggingface/main",
 )
 ```
+
+`snapshot_download` and `hf download` against a hosted (local) repository need
+the fix in [artifact-keeper#5300](https://github.com/artifact-keeper/artifact-keeper/pull/5300),
+which shipped in 1.11.12 and is in every 1.12 and later release.
+Earlier releases leave out the `id` field `huggingface_hub` requires in model
+info, so the first call fails. The
+[private model hub walkthrough](https://github.com/artifact-keeper/walkthroughs/tree/main/private-model-hub)
+runs these calls end to end against a hosted repository and a Hub remote.
 
 #### Remote Repositories and Xet Storage
 
 When a HuggingFace repository is configured as **remote** (pull-through to
-`https://huggingface.co`), disabling Xet on the client is recommended:
+`https://huggingface.co`), point `HF_ENDPOINT` at it and download as usual:
 
 ```bash
-export HF_HUB_DISABLE_XET=1
 export HF_ENDPOINT=https://artifacts.example.com/huggingface/hf-remote
 
 hf download openai-community/gpt2
 ```
 
-:::caution
-Without `HF_HUB_DISABLE_XET=1`, `hf download` fails with a `404` on
-`/api/models/{model_id}/xet-read-token/{revision}`.
-
 The Hub now serves most models through Xet, its content-addressed storage
-backend. `huggingface_hub` detects Xet-backed files from the upstream file
-listing and then requests a Xet access token, which Artifact Keeper does not
-issue. Setting the variable makes the client use the ordinary `/resolve/`
-download path, which is fully supported.
+backend, and `huggingface_hub` switches to Xet when the file metadata says a
+file is Xet-backed. Artifact Keeper does not issue Xet access tokens, so it
+strips the Xet fields (`xetHash`, `xetEnabled`) from the metadata it proxies,
+and clients keep using the ordinary `/resolve/` download path, which is fully
+supported and goes through the cache.
+
+:::tip
+If a client still tries Xet (a `404` on
+`/api/models/{model_id}/xet-read-token/{revision}` in its log), set
+`HF_HUB_DISABLE_XET=1` on the client.
 :::
 
-Disabling Xet does not change what you get: the downloaded files are
+Using `/resolve/` instead of Xet does not change what you get: the downloaded files are
 byte-identical, and integrity is still verified against the upstream checksum.
 Only the transfer mechanism differs — plain HTTP range downloads instead of
 Xet's chunked deduplication.
@@ -131,6 +138,27 @@ Xet's chunked deduplication.
 This applies to remote (proxying) repositories only. Hosted repositories that
 you upload models to yourself are unaffected, since their files never come from
 the Hub.
+
+#### Restricting Which Models a Remote Can Fetch
+
+An upstream filter limits a remote repository to the models you approve. A
+Hugging Face remote requests model info as `api/models/<org>/<name>...` and
+files as `<org>/<name>/resolve/...`, so the pattern must match both shapes:
+a filter on only one of them makes `snapshot_download` and `hf download` fail
+on their first call.
+
+```bash
+curl -X PUT https://artifacts.example.com/api/v1/repositories/hf-remote/upstream-filter \
+  -H "Authorization: Bearer $AK_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"include_patterns": ["^(api/models/)?(sentence-transformers|Qwen)/[^/]+(/|$)"]}'
+```
+
+A refused model answers `404` without the Hub being contacted. See
+[Restricting which models a Remote can fetch](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/huggingface.md#restricting-which-models-a-remote-can-fetch)
+for look-alike organisations, single models and case, and
+[Upstream filters](https://github.com/artifact-keeper/artifact-keeper/blob/main/docs/upstream-filter.md)
+for how filters work in every format.
 
 ### ML Model (Generic)
 
@@ -292,6 +320,14 @@ publishPlugin {
 ```bash
 ./gradlew publishPlugin
 ```
+
+### Agent Plugins
+
+Host Claude Code, Cursor, Codex and GitHub Copilot plugin bundles in a hosted `agentplugins` repository, or proxy another Artifact Keeper's with a remote one. Claude Code adds the generated marketplace directly with `claude plugin marketplace add`; the other agents install through `ak agent plugins install`. See the [Agent Plugins guide](/docs/guides/agent-plugins/).
+
+### MCP Registry
+
+Host a private catalog of Model Context Protocol servers in an `mcp` repository. It speaks the MCP registry API v0.1, so VS Code's MCP gallery, GitHub Copilot's private registry policy and `mcp-publisher` use it in place of the public registry. See the [MCP Registry guide](/docs/guides/mcp-registry/).
 
 ### JupyterLab Extensions
 
@@ -534,13 +570,21 @@ curl -X POST \
 
 ## Generic
 
-Store any file type with custom metadata using the generic storage endpoint.
+Store any file type at an arbitrary path through the repository REST API.
 
-**Endpoint Format:** `/generic/{repo}`
+**Upload:** `PUT /api/v1/repositories/{key}/artifacts/{path}` (raw request body)
+**Download:** `GET /api/v1/repositories/{key}/download/{path}`
+**Metadata:** `GET /api/v1/repositories/{key}/artifacts/{path}`
 **Repository Key:** `generic`
 
-:::tip
-Enable [artifact versioning](/docs/advanced/versioning) on a `generic` repository to append an immutable revision on every re-upload to a path (instead of overwriting), with a `?version=<rev|label>` selector for retrieving any prior revision.
+Uploads need a token or basic auth with the `write:artifacts` scope. Downloads are anonymous on public repositories and need `read:artifacts` otherwise.
+
+:::caution[Paths are write-once]
+Uploading to a path that already holds an artifact returns **HTTP 409** (`Artifact version already exists and is immutable`); nothing is overwritten. To replace a file, delete it first with `DELETE /api/v1/repositories/{key}/artifacts/{path}`, which needs the `delete:artifacts` scope (a token with only `read:artifacts,write:artifacts` gets 403). Alternatively, enable [artifact versioning](/docs/advanced/versioning) on the repository (`versioning_enabled`): each upload to a path then appends an immutable revision, with a `?version=<rev|label>` selector for retrieving any prior revision.
+:::
+
+:::note
+The backend also serves read-only downloads at `GET /general/{key}/{path}`, but the stock Docker Compose Caddyfile in 1.10.x does not route `/general/`, so behind it requests to that path reach the web UI instead. Use the `/api/v1/repositories/{key}/download/{path}` route unless you expose the backend directly.
 :::
 
 ### Upload Examples
@@ -548,19 +592,22 @@ Enable [artifact versioning](/docs/advanced/versioning) on a `generic` repositor
 Upload files via curl:
 
 ```bash
-# Upload single file
-curl -X POST \
+# Upload a file (raw body, not multipart)
+curl -fsS -X PUT \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@build-output.tar.gz" \
-  https://artifacts.example.com/generic/main/builds/v1.0.0/output.tar.gz
+  -H "Content-Type: application/gzip" \
+  --data-binary @build-output.tar.gz \
+  https://artifacts.example.com/api/v1/repositories/main/artifacts/builds/v1.0.0/output.tar.gz
 
-# Upload with custom metadata
-curl -X POST \
-  -H "Authorization: Bearer $TOKEN" \
-  -F "file=@docs.zip" \
-  -F "metadata={\"type\":\"documentation\",\"version\":\"1.0.0\",\"commit\":\"abc123\"}" \
-  https://artifacts.example.com/generic/main/docs/v1.0.0/docs.zip
+# Same with basic auth (an API token works as the password)
+curl -fsS -u "username:$TOKEN" -T docs.zip \
+  -H "Content-Type: application/zip" \
+  https://artifacts.example.com/api/v1/repositories/main/artifacts/docs/v1.0.0/docs.zip
 ```
+
+Set `Content-Type` explicitly. The stored content type is whatever the client sent, and it is returned on download; `curl --data-binary` without `-H "Content-Type: ..."` sends, stores and later serves `application/x-www-form-urlencoded`.
+
+A multipart form is also accepted: `POST` to the same `/api/v1/repositories/{key}/artifacts/{path}` URL with the file in a form field that has a file name (for example `-F "file=@docs.zip"`).
 
 Python example:
 
@@ -569,19 +616,16 @@ import requests
 
 # Upload file
 with open("artifact.bin", "rb") as f:
-    response = requests.post(
-        "https://artifacts.example.com/generic/main/artifacts/v1.0.0/artifact.bin",
-        headers={"Authorization": f"Bearer {token}"},
-        files={"file": f},
-        data={
-            "metadata": json.dumps({
-                "build_id": "12345",
-                "platform": "linux-x64",
-                "checksum": "sha256:abc123...",
-            })
+    response = requests.put(
+        "https://artifacts.example.com/api/v1/repositories/main/artifacts/artifacts/v1.0.0/artifact.bin",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/octet-stream",
         },
+        data=f,
     )
 
+response.raise_for_status()  # 409 if the path already exists
 print(response.json())
 ```
 
@@ -590,14 +634,14 @@ print(response.json())
 Download files via curl:
 
 ```bash
-# Download file
-curl -H "Authorization: Bearer $TOKEN" \
-  https://artifacts.example.com/generic/main/builds/v1.0.0/output.tar.gz \
+# Download file (omit the Authorization header for public repositories)
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://artifacts.example.com/api/v1/repositories/main/download/builds/v1.0.0/output.tar.gz \
   -o output.tar.gz
 
-# Download with metadata
-curl -H "Authorization: Bearer $TOKEN" \
-  https://artifacts.example.com/generic/main/builds/v1.0.0/output.tar.gz?metadata=true
+# Artifact metadata (size, checksum, content type, ...)
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  https://artifacts.example.com/api/v1/repositories/main/artifacts/builds/v1.0.0/output.tar.gz
 ```
 
 Python example:
@@ -605,24 +649,26 @@ Python example:
 ```python
 import requests
 
+base = "https://artifacts.example.com/api/v1/repositories/main"
+
 # Download file
 response = requests.get(
-    "https://artifacts.example.com/generic/main/artifacts/v1.0.0/artifact.bin",
+    f"{base}/download/artifacts/v1.0.0/artifact.bin",
     headers={"Authorization": f"Bearer {token}"},
 )
+response.raise_for_status()
 
 with open("artifact.bin", "wb") as f:
     f.write(response.content)
 
 # Get metadata
 response = requests.get(
-    "https://artifacts.example.com/generic/main/artifacts/v1.0.0/artifact.bin",
+    f"{base}/artifacts/artifacts/v1.0.0/artifact.bin",
     headers={"Authorization": f"Bearer {token}"},
-    params={"metadata": "true"},
 )
 
 metadata = response.json()
-print(f"Build ID: {metadata['build_id']}")
+print(f"SHA-256: {metadata['checksum_sha256']}")
 ```
 
 ### Use Cases
@@ -630,44 +676,48 @@ print(f"Build ID: {metadata['build_id']}")
 **Build Outputs:**
 ```bash
 # Store compiled binaries
-curl -X POST \
+curl -fsS -X PUT \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@app-linux-x64" \
-  https://artifacts.example.com/generic/main/releases/v1.0.0/linux/app
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @app-linux-x64 \
+  https://artifacts.example.com/api/v1/repositories/main/artifacts/releases/v1.0.0/linux/app
 
 # Store build artifacts
-curl -X POST \
+curl -fsS -X PUT \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@build-artifacts.zip" \
-  https://artifacts.example.com/generic/main/builds/${BUILD_ID}/artifacts.zip
+  -H "Content-Type: application/zip" \
+  --data-binary @build-artifacts.zip \
+  https://artifacts.example.com/api/v1/repositories/main/artifacts/builds/${BUILD_ID}/artifacts.zip
 ```
 
 **Documentation Bundles:**
 ```bash
 # Upload generated docs
-curl -X POST \
+curl -fsS -X PUT \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@docs-bundle.tar.gz" \
-  https://artifacts.example.com/generic/main/docs/v1.0.0/bundle.tar.gz
+  -H "Content-Type: application/gzip" \
+  --data-binary @docs-bundle.tar.gz \
+  https://artifacts.example.com/api/v1/repositories/main/artifacts/docs/v1.0.0/bundle.tar.gz
 ```
 
 **Proprietary Formats:**
 ```bash
 # Store custom file formats
-curl -X POST \
+curl -fsS -X PUT \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@project.proprietary" \
-  -F "metadata={\"type\":\"project\",\"tool\":\"CustomTool\",\"version\":\"3.0\"}" \
-  https://artifacts.example.com/generic/main/projects/project-1/data.proprietary
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @project.proprietary \
+  https://artifacts.example.com/api/v1/repositories/main/artifacts/projects/project-1/data.proprietary
 ```
 
 **Configuration Files:**
 ```bash
 # Versioned configuration
-curl -X POST \
+curl -fsS -X PUT \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@app-config.yaml" \
-  https://artifacts.example.com/generic/main/configs/prod/v2/config.yaml
+  -H "Content-Type: application/yaml" \
+  --data-binary @app-config.yaml \
+  https://artifacts.example.com/api/v1/repositories/main/artifacts/configs/prod/v2/config.yaml
 ```
 
 ## CI/CD Integration
@@ -693,21 +743,22 @@ jobs:
 
       - name: Upload to Generic Storage
         run: |
-          curl -X POST \
+          curl -fsS -X PUT \
             -H "Authorization: Bearer ${{ secrets.ARTIFACT_KEEPER_TOKEN }}" \
-            -F "file=@dist/output.tar.gz" \
-            https://artifacts.example.com/generic/main/releases/${{ github.ref_name }}/output.tar.gz
+            -H "Content-Type: application/gzip" \
+            --data-binary @dist/output.tar.gz \
+            https://artifacts.example.com/api/v1/repositories/main/artifacts/releases/${{ github.ref_name }}/output.tar.gz
 
       - name: Upload ML Model
         run: |
-          pip install huggingface_hub
-          python -c "
-          from huggingface_hub import HfApi
-          api = HfApi(endpoint='https://artifacts.example.com/huggingface/main')
-          api.upload_folder(folder_path='./models', repo_id='myorg/model')
-          "
-        env:
-          HUGGING_FACE_HUB_TOKEN: ${{ secrets.ARTIFACT_KEEPER_TOKEN }}
+          cd models
+          find . -type f | sed 's|^\./||' | while read -r f; do
+            curl -fsS -X POST \
+              -H "Authorization: Bearer ${{ secrets.ARTIFACT_KEEPER_TOKEN }}" \
+              -H "X-Filename: $f" \
+              --data-binary "@$f" \
+              https://artifacts.example.com/huggingface/main/api/models/myorg/model/upload/${{ github.ref_name }}
+          done
 ```
 
 ## Best Practices
@@ -739,7 +790,7 @@ jobs:
 
 ## Remote & Virtual Repositories
 
-All formats on this page support remote proxy and virtual repository aggregation.
+All formats on this page support remote proxy and virtual repository aggregation, except Agent Plugins: an Agent Plugins remote proxies only another Artifact Keeper's hosted Agent Plugins repository, and virtual Agent Plugins repositories are not supported yet.
 
 ### Common Upstream URLs
 
@@ -767,7 +818,7 @@ Virtual repositories can combine internal and cached packages for any of these f
 
 ## Next Steps
 
-- Learn about [repository management](/docs/concepts/repositories)
-- Configure [access control](/docs/concepts/permissions)
-- Set up [monitoring and metrics](/docs/operations/monitoring)
-- Explore [API documentation](/docs/api/overview)
+- Learn about [repository management](/docs/advanced/remote-virtual/)
+- Configure [access control](/docs/advanced/auth/)
+- Set up [monitoring and metrics](/docs/monitoring/metrics/)
+- Explore [API documentation](/docs/reference/api/)

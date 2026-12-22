@@ -81,6 +81,12 @@ These settings apply to local users only. SSO users authenticate through their i
 | `QUARANTINE_ENABLED` | No | `false` | Hold newly uploaded artifacts in quarantine until security scanning completes or the hold period expires. Downloads return 409 while an artifact is quarantined. |
 | `QUARANTINE_DURATION_MINUTES` | No | `60` | Default quarantine hold period in minutes. Per-repository overrides are available via the `repository_config` table keys `quarantine_enabled` and `quarantine_duration_minutes`. |
 
+## Repository Metadata Signing
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `SIGNATURE_EXPIRY_SECONDS` | No | `604800` | Validity window (seconds) stamped on OpenPGP repository-metadata signatures (Debian `InRelease` / `Release.gpg`, RPM `repomd.xml.asc`). The registry re-signs on request; mirrors that copy a signature once must refresh within this window. Clamped to 7200-31536000; `0` disables the expiry. See [Signing](/docs/security/signing/#signature-expiry-and-mirrors). |
+
 ## LDAP Integration
 
 | Variable | Required | Default | Description |
@@ -321,9 +327,15 @@ Read by the **backend** process.
 | `METRICS_ENABLED` | No | `true` | Enable Prometheus metrics |
 | `METRICS_PATH` | No | `/metrics` | Metrics endpoint path |
 | `METRICS_PORT` | No | - | Port for an unauthenticated Prometheus metrics-only listener. When set, a second TCP listener serves only `GET /metrics` with no authentication. Intended for internal Prometheus scraping where the scraper cannot present credentials. Ensure this port is not reachable from untrusted networks. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | No | - | OTLP endpoint for distributed tracing (e.g., `http://jaeger:4317`). When unset, tracing exports are disabled and logging is stdout-only. |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `grpc` | Type of exporter for [OpenTelemetry](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/) (either `grpc` or `http/protobuf`) |
-| `OTEL_SERVICE_NAME` | No | `artifact-keeper` | Service name reported in traces |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | No | - | OTLP endpoint (e.g., `http://jaeger:4317`). Setting it turns on OpenTelemetry export; when unset, or set to an empty value, nothing is exported and logging is stdout-only. With `http/protobuf`, give the full traces URL ending in `/v1/traces`. Only traces are exported by default; see `OTEL_LOGS_EXPORTER` and `OTEL_METRICS_EXPORTER`. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `grpc` | Type of exporter for [OpenTelemetry](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/) (either `grpc` or `http/protobuf`). Logs and metrics use the same protocol as traces. |
+| `OTEL_SERVICE_NAME` | No | `artifact-keeper` | Service name reported on every exported signal |
+| `OTEL_TRACES_EXPORTER` | No | `otlp` | `none` stops span export while the endpoint is set. Only `otlp` and `none` are recognised; any other value keeps the default and logs a startup warning. |
+| `OTEL_LOGS_EXPORTER` | No | `none` | **Off by default.** `otlp` also exports the diagnostics log as OpenTelemetry log records (with `trace_id`/`span_id`) to the collector; stdout is unchanged. Leave it off when the endpoint is a traces-only backend such as Tempo or Jaeger. Since 1.12.0. |
+| `OTEL_METRICS_EXPORTER` | No | `none` | **Off by default.** `otlp` pushes the `/metrics` instruments as OTLP metrics every `OTEL_METRIC_EXPORT_INTERVAL` ms (default `60000`); `/metrics` is unchanged. Leave it off when the endpoint is a traces-only backend. Since 1.12.0. |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | No | derived | Full URL for log records, used verbatim. Default: the shared endpoint with gRPC; with `http/protobuf`, the traces URL with `/v1/traces` replaced by `/v1/logs`. Since 1.12.0. |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | No | derived | Full URL for metrics, used verbatim. Default: as above, with `/v1/metrics`. Since 1.12.0. |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | - | Extra resource attributes (`k=v,...`). Every signal carries `service.instance.id`, taken from here when set, else `HOSTNAME`, else a random id per process. |
 | `AUDIT_LOG_ENABLED` | No | `true` | Enable audit logging |
 | `AUDIT_LOG_PATH` | No | `/var/log/artifact-keeper/audit.log` | Audit log file path |
 | `AUDIT_STREAM` | No | `off` | Emit every recorded audit action as a self-contained NDJSON record on stdout, so it can be shipped to a SIEM by collecting stdout without polling the admin API or reading Postgres. `off` emits nothing; `stdout` emits one NDJSON audit record per line, matching the published schema at `backend/schemas/audit-event.v1.schema.json`. Independent of `LOG_FORMAT`, though pairing with `LOG_FORMAT=json` gives fully structured stdout. See the [audit log export reference](/docs/security/audit-log/#exporting-audit-events) for the schema. |
@@ -394,10 +406,18 @@ Email delivery is disabled when `SMTP_HOST` is not set. Used for password expira
 |----------|----------|---------|-------------|
 | `SMTP_HOST` | No | - | SMTP server hostname. Email delivery is disabled when unset. |
 | `SMTP_PORT` | No | `587` | SMTP server port |
-| `SMTP_USERNAME` | No | - | SMTP username for authentication |
+| `SMTP_USERNAME` | No | - | SMTP username. With `SMTP_PASSWORD`, authenticates with AUTH PLAIN or LOGIN (NTLM and GSSAPI are not supported). Leave both unset to send without authenticating. |
 | `SMTP_PASSWORD` | No | - | SMTP password for authentication |
 | `SMTP_FROM_ADDRESS` | No | `noreply@artifact-keeper.local` | Default sender address |
-| `SMTP_TLS_MODE` | No | `starttls` | TLS mode: `starttls` (default), `tls`, or `none` |
+| `SMTP_TLS_MODE` | No | `starttls` | `starttls`: plaintext, then STARTTLS; fails if the server does not offer it. `starttls-opportunistic`: STARTTLS when the server offers it, otherwise unencrypted (like Forgejo's `smtp+starttls` and Nexus's "enable STARTTLS"); a STARTTLS that is offered but fails is still an error. `tls`: TLS from the first byte (SMTPS, usually port 465). `none`: plaintext only. |
+| `SMTP_TLS_CA_CERT` | No | - | Extra CA certificate(s) trusted for the SMTP server, as a PEM file path or the PEM text itself. Added to the system trust store. When unset, `CUSTOM_CA_CERT_PATH` applies to SMTP as well. |
+| `SMTP_TLS_SKIP_VERIFY` | No | `false` | `true` accepts any certificate and hostname from the SMTP server and logs a warning at startup. For testing only: it exposes the SMTP password to anyone on the network path. |
+
+Without any SMTP-specific setting, a private CA can also be trusted through OpenSSL's `SSL_CERT_FILE` (a PEM bundle that includes the CA; it replaces the system bundle, so include the public CAs you still need) or by mounting a bundle over `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` in the UBI image.
+
+When the admin SMTP test (`POST /api/v1/admin/smtp/test`) fails, the response (HTTP 502) carries the server's reply, what the server advertised before and after STARTTLS, and a one-line hint. A delivery that gets no SMTP reply within 60 seconds fails instead of waiting indefinitely.
+
+For on-prem Microsoft Exchange: the default client connector offers `AUTH LOGIN` only after STARTTLS, so use `SMTP_TLS_MODE=starttls` with credentials. `535 5.7.3 Authentication unsuccessful` means the credentials were refused; check that SMTP AUTH is allowed for the mailbox and connector, and try the username as `DOMAIN\user` and as `user@domain`. For an anonymous relay connector without TLS, use `SMTP_TLS_MODE=starttls-opportunistic` (or `none`) and leave `SMTP_USERNAME` and `SMTP_PASSWORD` unset.
 
 ## gRPC
 
@@ -446,7 +466,7 @@ The enhanced search layer is powered by [OpenSearch](https://opensearch.org/). O
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `ALLOW_HTTP_INTEGRATIONS` | No | `false` | Allow HTTP (non-TLS) connections for remote repository proxying, Artifactory migration, and Dependency-Track integration. Required when upstream services use plain HTTP, which is common in air-gapped or development environments. When `false`, all outbound connections to external services enforce HTTPS. |
-| `CUSTOM_CA_CERT_PATH` | No | - | Path to a PEM file containing one or more custom CA certificates. Used for HTTPS connections to internal services (Artifactory, Nexus, remote repositories) that use certificates signed by a private CA. Mount the cert file into the container and set this path (e.g., `/etc/ssl/certs/custom-ca.pem`). The file can contain multiple certificates for CA bundles. |
+| `CUSTOM_CA_CERT_PATH` | No | - | Path to a PEM file containing one or more custom CA certificates. Used for HTTPS connections to internal services (Artifactory, Nexus, remote repositories) and for the SMTP server (unless `SMTP_TLS_CA_CERT` is set) when they use certificates signed by a private CA. Mount the cert file into the container and set this path (e.g., `/etc/ssl/certs/custom-ca.pem`). The file can contain multiple certificates for CA bundles. |
 | `AK_ENFORCE_HTTPS` | No | `false` | Force the `Secure` flag on auth cookies (and treat requests as HTTPS) even when the direct connection is plain HTTP. Set to `true` when terminating TLS at a proxy. Ignored when `ENVIRONMENT=development`. |
 | `AK_EXTERNAL_URL` | No | - | The trusted public base URL of the deployment (e.g., `https://registry.example.com`). Used to build absolute callback/ACS URLs (SAML, OIDC) instead of trusting request headers, which closes a host-header spoofing vector. |
 | `AK_GUEST_ACCESS_ENABLED` | No | `true` | Allow unauthenticated read of public repositories. Set to `false` (or `0`) to require authentication for all access. |
