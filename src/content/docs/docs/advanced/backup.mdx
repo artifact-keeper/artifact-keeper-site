@@ -11,7 +11,7 @@ Artifact Keeper has a built-in backup that writes registry metadata and artifact
 - **Restore only adds.** It does not roll back changed rows or remove newer ones.
 - **Archives are not encrypted.** See [Protect the archive](#protect-the-archive).
 
-For disaster recovery, back up PostgreSQL (`pg_dump`, WAL archiving or provider snapshots) and the artifact storage together. See [Recommended Practice](#recommended-practice).
+For disaster recovery, back up PostgreSQL (`pg_dump`, WAL archiving or provider snapshots) and the artifact storage together. See [Recommended Practice](#recommended-practice) and [Recovering a Lost Server](#recovering-a-lost-server).
 :::
 
 This page covers 1.11, 1.12 and 1.13. The archive content and the restore changed in 1.12.0, and each difference is marked.
@@ -43,13 +43,13 @@ An archive written by 1.11 has the manifests of an image but not its layers or t
 | `metadata` | Rows only. **It contains no artifact files.** |
 | `incremental` | Rows and files, limited to artifacts changed at or after `since`. Without `since` the request is refused with `400`. |
 
-An incremental archive holds only the changes. To recover from it you also need the earlier full backup, and you restore each one yourself.
+An incremental archive holds only the changes. To recover from it you also need the earlier full backup, and you restore each one yourself. The order matters: see [Restoring Incremental Backups](#restoring-incremental-backups).
 
 ### What Is Not in the Archive
 
 Every version leaves these out:
 
-- Package and version indexes, per-artifact metadata and npm dist-tags (`packages`, `package_versions`, `artifact_metadata`, `npm_dist_tags`)
+- Package and version indexes, per-artifact metadata and npm dist-tags (`packages`, `package_versions`, `artifact_metadata`, `npm_dist_tags`). Some formats cannot serve restored packages correctly without them. See [Bringing Back a Deleted Repository](#bringing-back-a-deleted-repository).
 - Repository signing keys and signing configuration
 - The proxy cache and its scan results
 - Webhook delivery history and the audit log
@@ -184,6 +184,7 @@ The equivalent API endpoints:
 | `DELETE /api/v1/admin/backups/{id}` | Delete the backup record and its archive. |
 
 - **Cancel does not stop a run.** It only changes the recorded status. A run that is still working finishes and records its own result.
+- **Do not execute a completed backup again.** The server does not refuse it. The new run writes to the same `storage_path`, so a successful run replaces the old archive with the current state. If the run fails or is cut off, the backup is no longer `completed` and cannot be restored. Create a new backup instead.
 - **Run one backup at a time.** The server does not reliably refuse a second execute while one is running.
 - There is no download endpoint. Fetch an archive from the storage backend, at the backup's `storage_path`.
 
@@ -213,7 +214,20 @@ Archives are plain `tar.gz` files. They contain user records with password hashe
 
 - Encrypt it at the storage layer, for example with S3 server-side encryption or an encrypted volume.
 - Restrict who can read the bucket or directory.
-- Keep `SSO_ENCRYPTION_KEY`, `JWT_SECRET` and `AK_WEBHOOK_SECRET_KEY` somewhere else that is also backed up. Without the same keys, the encrypted credentials cannot be used after a restore. `JWT_SECRET` is the encryption key when `SSO_ENCRYPTION_KEY` is not set.
+- Keep the [encryption keys](#encryption-keys) somewhere else that is also backed up.
+
+### Encryption Keys
+
+Some values in the database are encrypted with keys that exist only in your configuration. This applies to a database dump and to a built-in archive. Without the same keys, these values cannot be used after a recovery:
+
+| Variable | What it encrypts |
+|----------|------------------|
+| `JWT_SECRET` | Repository signing keys, always. Also everything in the next row when `SSO_ENCRYPTION_KEY` is not set. |
+| `SSO_ENCRYPTION_KEY` | OIDC client secrets, LDAP bind passwords, upstream repository credentials, egress proxy URLs, and the API keys of saved remote instances. |
+| `AK_WEBHOOK_SECRET_KEY` | Webhook secrets and webhook signing keys. |
+| `MIGRATION_ENCRYPTION_KEY` | Credentials of saved migration source connections. When it is not set, a built-in key is used and there is nothing to keep. |
+
+Record which of these are set as well as their values. If you set `SSO_ENCRYPTION_KEY` only after a recovery, values encrypted with `JWT_SECRET` can no longer be read.
 
 ## Restoring from Backup
 
@@ -286,11 +300,37 @@ There is no command that verifies an archive without restoring it.
 - **1.13.3 and later:** the newer file is kept, and `errors` names it.
 - **Before 1.13.3:** the archived file overwrites the newer one, while the database keeps the newer row. The checksum in the database then no longer matches the file. On these versions, do not restore files over an instance where artifacts were replaced since the backup.
 
+**A deleted artifact can stay deleted.** A deleted artifact keeps its row, marked as deleted, until storage garbage collection removes it. While that row exists, a restore leaves it alone and the artifact stays deleted, without an error. Find it with `GET /api/v1/admin/trash` and bring it back with `POST /api/v1/admin/trash/{id}/restore`.
+
 **Failed rows are skipped.** From 1.12.0, `errors` gives the number of failed rows per table and names the first few. On 1.11 they appear only in the server log, as `Failed to restore row`, so a 1.11 restore can return an empty `errors` with rows missing.
 
 **Restore is not atomic.** An interrupted restore can leave part of the data in place. From 1.12.0 files are written before rows. You can run the same restore again.
 
 The restore runs against the live service. Plan a maintenance window yourself.
+
+### Restoring Incremental Backups
+
+Restore the **newest archive first and the full backup last**. An artifact that was replaced keeps its row, and a restore never changes an existing row. If you start with the full backup, the old rows go in first and the newer ones are ignored.
+
+The remaining steps depend on the version that runs the restore:
+
+- **1.13.3 and later:** restore the incremental backups from newest to oldest, then the full backup. `errors` names the older files that were not written over newer ones. That is expected here.
+- **Before 1.13.3:** do the same, then restore the incremental backups a second time, from **oldest to newest**. The full backup writes its older files over newer ones for formats that store files by path, such as Maven. The second round puts the newer files back.
+
+On every version, if `errors` reports failed rows for an incremental backup, restore that backup again after the full one. The failed rows can depend on rows that only the full backup has. On 1.11, look for them in the server log.
+
+Archives do not record deletions. Anything that was deleted after the full backup comes back.
+
+### Bringing Back a Deleted Repository
+
+A restore can bring back the repository, its artifact rows and its files. It has these limits:
+
+- **Package metadata does not come back.** Restored Cargo crates and npm packages list no dependencies, and Maven version lists (`maven-metadata.xml`) cannot be generated. Republish such packages, or recover from a database copy.
+- **Signing keys and policies do not come back.** Create the repository's signing key again and distribute the new public key.
+- **1.11 archives do not bring back Docker/OCI images.**
+- **The key must be free.** If you created a new repository with the same key, the archived repository is skipped and its artifact rows fail. Before 1.13.3, on filesystem storage, the restore can also overwrite files of the new repository, because both use the same directory.
+- **The delete must have finished.** From 1.12.0, a repository is deleted by a background job. Until the job has removed the repository's rows, a restore skips them, and the job then deletes them. The delete request returns the job's `status_url`. Wait until its `status` is `completed` or `completed_with_errors`.
+- **You cannot restore only that repository.** A restore covers the whole archive, so other users, tokens, repositories and artifacts deleted since the backup come back too. A backup made with `repository_ids` limits this, but still contains all users and tokens.
 
 ## Scheduled Backups
 
@@ -351,11 +391,49 @@ The [audit log](/docs/security/audit-log/) records `BACKUP_STARTED`, `BACKUP_COM
 
 1. **Back up PostgreSQL** with `pg_dump`, WAL archiving or provider snapshots. This covers every table, and it is the only route to point-in-time recovery.
 2. **Copy the artifact storage** with bucket versioning and replication, or volume snapshots, taken as close to the database backup as you can.
-3. **Keep the encryption keys and the configuration** outside both.
-4. **Use the built-in backup in addition**, for example to bring back a repository that was deleted by mistake.
+3. **Keep the [encryption keys](#encryption-keys) and the configuration** outside both.
+4. **Use the built-in backup in addition**, for example to bring back the files of a repository that was deleted by mistake. Read [its limits](#bringing-back-a-deleted-repository) first.
 5. **Test the recovery.** Restore the database and storage copies into a staging instance and pull real artifacts from it. If you rely on built-in archives, restore one there too, and read `errors`.
 
 For moving content between disconnected instances, note that a restore also brings in the archive's users, roles and API tokens. Export and import between servers is tracked in [#2463](https://github.com/artifact-keeper/artifact-keeper/issues/2463).
+
+## Recovering a Lost Server
+
+:::caution[Not yet rehearsed]
+This procedure is derived from the backend code. It has not been run end to end. Rehearse it in staging before you depend on it.
+:::
+
+It uses a PostgreSQL dump and a copy of the artifact storage, not a built-in archive.
+
+### Take the Copies
+
+1. Stop the backend, so that the two copies match. If you cannot, dump the database first and copy the storage afterwards. A file that is replaced or garbage-collected in between will not match the dump.
+2. Dump the database, with a `pg_dump` at least as new as the PostgreSQL server:
+
+   ```bash
+   pg_dump -Fc -f artifact-keeper.dump "$DATABASE_URL"
+   ```
+
+3. Copy the artifact storage: the whole `STORAGE_PATH` directory, or the whole bucket.
+4. Store these somewhere else: the [encryption keys](#encryption-keys), the rest of your configuration, and the exact Artifact Keeper version.
+
+If you also want to use built-in archives after a recovery, dump the database **after** the built-in backup completes, so that the dump contains the backup's record. Copy the archives too if they are in a separate bucket.
+
+### Recover
+
+1. Keep the backend stopped. On an empty database it creates its own tables and admin user, which conflict with the dump.
+2. Put the storage copy back at the same `STORAGE_PATH`, or in the same bucket and prefix. Filesystem repositories record their full path in the database, so the path must not change.
+3. Create an empty database and load the dump. The database user must be allowed to create the `pg_trgm` extension.
+
+   ```bash
+   pg_restore --no-owner -d "$DATABASE_URL" artifact-keeper.dump
+   ```
+
+   Read any errors it prints before you continue.
+4. Set the same encryption keys and configuration.
+5. Start the same Artifact Keeper version that made the dump. Upgrade later, as a separate step.
+6. If you use OpenSearch, start with an empty index, which the backend fills at startup. If the index is not empty, call `POST /api/v1/admin/reindex`.
+7. Sign in and pull real artifacts from several repositories, including a Docker image. If you use signed repositories, SSO, authenticated upstreams or webhooks, test one of each, because they depend on the keys.
 
 ## Troubleshooting
 
@@ -379,4 +457,4 @@ From 1.13.0, a backup that would be written to filesystem storage fails while th
 
 ### Data is missing after a restore
 
-Read `errors`, then `excluded` (1.12.0 and later). On 1.11, search the server log for `Failed to restore row`. Rows that already existed were left as they were.
+Read `errors`, then `excluded` (1.12.0 and later). On 1.11, search the server log for `Failed to restore row`. Rows that already existed were left as they were, including those of [deleted artifacts](#restore-behavior) that are still in the trash.
