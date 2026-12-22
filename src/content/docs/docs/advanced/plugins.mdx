@@ -322,16 +322,15 @@ curl https://registry.example.com/api/v1/plugins \
 ### System-wide settings
 
 ```bash
-# Enable plugin system
+# Plugin system (on unless set to false or 0)
 PLUGINS_ENABLED=true
 
-# Plugin storage path
-PLUGINS_PATH=/var/lib/artifact-keeper/plugins
+# Local directory for plugin modules (default ./plugins)
+PLUGINS_DIR=/var/lib/artifact-keeper/plugins
 
-# Default resource limits (can be overridden per plugin in plugin.toml)
-PLUGIN_MAX_MEMORY_MB=256
-PLUGIN_MAX_CPU_MS=5000
-PLUGIN_MAX_EXECUTION_TIME_MS=30000
+# Plugin signatures: required by default, verified against this Ed25519 key
+PLUGINS_REQUIRE_SIGNED=true
+PLUGINS_TRUSTED_PUBKEY=<base64-encoded Ed25519 public key>
 ```
 
 ### Running several replicas
