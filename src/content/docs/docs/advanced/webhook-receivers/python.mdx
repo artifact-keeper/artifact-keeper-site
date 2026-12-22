@@ -5,6 +5,8 @@ description: "Verify Artifact Keeper webhook signatures in Python with Flask, in
 
 This page shows a minimal Python receiver that verifies the `X-ArtifactKeeper-Signature` header, enforces the 5 minute replay window, and handles the 24h secret rotation overlap. Signature verification is required for any production receiver, because without it any caller can forge an event payload that looks like Artifact Keeper.
 
+Event delivery is off by default. If your receiver gets test deliveries but no events, see [Turn on event delivery](/docs/advanced/webhooks/#turn-on-event-delivery).
+
 ## Verifier
 
 The verifier parses the multi-value header, runs a constant-time HMAC compare, and accepts the request if any `v1=` token matches. During a rotation overlap, the header carries both the new and the previous signature, so the receiver MUST iterate every token rather than stopping at the first.

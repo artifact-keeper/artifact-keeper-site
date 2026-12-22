@@ -11,7 +11,7 @@ Artifact Keeper provides comprehensive authentication and authorization features
 
 Artifact Keeper uses JSON Web Tokens (JWT) for stateless authentication:
 
-- **Access tokens**: Short-lived tokens (default 15 minutes) for API requests
+- **Access tokens**: Short-lived tokens (default 30 minutes) for API requests
 - **Refresh tokens**: Long-lived tokens (default 7 days) to obtain new access tokens
 - Tokens are signed with HS256 using the `JWT_SECRET` environment variable
 
@@ -27,7 +27,7 @@ curl -X POST https://registry.example.com/api/v1/auth/login \
 {
   "access_token": "eyJhbGc...",
   "refresh_token": "eyJhbGc...",
-  "expires_in": 900
+  "expires_in": 1800
 }
 
 # Use access token in subsequent requests
@@ -252,7 +252,7 @@ Map OIDC claims to user attributes:
 ```bash
 OIDC_USERNAME_CLAIM=preferred_username
 OIDC_EMAIL_CLAIM=email
-OIDC_NAME_CLAIM=name
+OIDC_DISPLAY_NAME_CLAIM=name  # Since 1.13.0
 OIDC_GROUPS_CLAIM=groups
 ```
 
@@ -294,17 +294,7 @@ curl -X POST https://registry.example.com/api/v1/admin/sso/saml \
   }'
 ```
 
-Or configure via environment variables:
-
-```bash
-SAML_IDP_SSO_URL=https://yourcompany.okta.com/app/artifact-keeper/sso/saml
-SAML_IDP_ISSUER=https://www.okta.com/exk1234567890
-SAML_IDP_CERTIFICATE="-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----"
-SAML_SP_ENTITY_ID=artifact-keeper
-SAML_ACS_URL=https://registry.example.com/auth/saml/acs
-SAML_SIGN_REQUESTS=false
-SAML_REQUIRE_SIGNED_ASSERTIONS=true
-```
+SAML cannot be configured through environment variables: `SAML_*` variables have no effect.
 
 ### SAML Login Flow
 
@@ -317,27 +307,22 @@ SAML_REQUIRE_SIGNED_ASSERTIONS=true
 
 ### Attribute Mapping
 
-Map SAML assertion attributes to user fields:
+The provider's `attribute_mapping` maps SAML assertion attributes to user fields. These are the defaults:
 
-```bash
-SAML_USERNAME_ATTR=NameID          # Or a custom attribute name
-SAML_EMAIL_ATTR=email
-SAML_DISPLAY_NAME_ATTR=displayName
-SAML_GROUPS_ATTR=groups
-```
+| Key | Default attribute |
+|-----|-------------------|
+| `username` | `NameID` |
+| `email` | `email` |
+| `display_name` | `displayName` |
+| `groups` | `groups` |
 
-### Group-to-Role Mapping
+### Admin Group
 
-Map IdP groups to Artifact Keeper roles:
-
-```bash
-SAML_ADMIN_GROUP=ArtifactKeeper-Admins    # Members get admin role
-SAML_GROUP_ROLE_MAP="Developers:developer;QA:viewer"
-```
+Set `admin_group` on the provider to the IdP group whose members get the admin role, for example `"admin_group": "ArtifactKeeper-Admins"`. There is no mapping from other IdP groups to roles.
 
 ### Group-to-Group Membership Mapping
 
-Separately from the role mapping above, a SAML provider can reflect its assertion `groups` attribute values as membership in local Artifact Keeper groups, rather than (or in addition to) mapping them to a role. This is opt-in per provider via `map_groups_to_groups` on the SAML provider config (`POST`/`PUT /api/v1/admin/sso/saml`), and defaults to `false` so existing providers keep their pre-existing behavior (groups only feed `SAML_ADMIN_GROUP`/`SAML_GROUP_ROLE_MAP`) on upgrade.
+Separately from the admin group above, a SAML provider can reflect its assertion `groups` attribute values as membership in local Artifact Keeper groups, rather than (or in addition to) granting the admin role. This is opt-in per provider via `map_groups_to_groups` on the SAML provider config (`POST`/`PUT /api/v1/admin/sso/saml`), and defaults to `false` so existing providers keep their pre-existing behavior (groups are only compared with `admin_group`) on upgrade.
 
 When enabled, groups named by the assertion are auto-created (tagged with `external_source = "saml"` and the provider id) and membership rows are kept in sync on every login: memberships are upserted for groups the assertion lists and pruned for groups it no longer lists, scoped to that provider so SAML-managed, OIDC-managed, and operator-managed groups never interfere with each other.
 
@@ -461,16 +446,17 @@ JWT_SECRET=your-generated-secret
 Configure appropriate token lifetimes:
 
 ```bash
-JWT_ACCESS_TOKEN_EXPIRY=900      # 15 minutes
-JWT_REFRESH_TOKEN_EXPIRY=604800  # 7 days
+JWT_ACCESS_TOKEN_EXPIRY_MINUTES=15  # Default: 30
+JWT_REFRESH_TOKEN_EXPIRY_DAYS=7     # Default: 7
 ```
 
 ### HTTPS Only
 
-Always use HTTPS in production:
+Always use HTTPS in production. Redirect HTTP to HTTPS at your [reverse proxy](/docs/deployment/reverse-proxy); the backend does not refuse plain HTTP. Mark auth cookies as `Secure` even when the proxy connects to the backend over HTTP. This needs `ENVIRONMENT=production`: the Docker Compose file and the Helm chart default to `development`, where `AK_ENFORCE_HTTPS` has no effect.
 
 ```bash
-REQUIRE_HTTPS=true
+ENVIRONMENT=production
+AK_ENFORCE_HTTPS=true
 ```
 
 ### Rate Limiting
@@ -478,17 +464,16 @@ REQUIRE_HTTPS=true
 Protect against brute force attacks:
 
 ```bash
-RATE_LIMIT_LOGIN=5       # Max 5 login attempts
-RATE_LIMIT_WINDOW=300    # Per 5 minutes
+RATE_LIMIT_LOGIN_PER_WINDOW=5      # Max 5 login attempts (default: 10)
+RATE_LIMIT_LOGIN_WINDOW_SECS=300   # Per 5 minutes (default: 900)
 ```
 
 ### Audit Logging
 
-Enable comprehensive audit logs:
+Audit events are always recorded in the database. To also write each one to stdout as a JSON line, for example for a SIEM:
 
 ```bash
-AUDIT_LOG_ENABLED=true
-AUDIT_LOG_PATH=/var/log/artifact-keeper/audit.log
+AUDIT_STREAM=stdout
 ```
 
 ## Troubleshooting

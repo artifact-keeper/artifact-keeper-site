@@ -1,9 +1,18 @@
 ---
 title: "Protobuf / BSR Guide"
-description: "Using Artifact Keeper as a Buf Schema Registry compatible protobuf module host"
+description: "Host protobuf modules and use them with the buf CLI or JSON calls"
 ---
 
-Artifact Keeper provides a Buf Schema Registry (BSR) compatible endpoint for hosting and distributing protobuf modules. It implements the Connect RPC protocol used by the `buf` CLI.
+Artifact Keeper hosts and distributes protobuf modules through the Connect RPC services of the Buf Schema Registry (BSR). You can use it in two ways:
+
+| | Works on | Needs |
+|---|---|---|
+| [`buf` CLI](#using-the-buf-cli) | 1.12.0 and later, local repositories only | A host name for the repository in your reverse proxy |
+| [JSON calls](#publishing-modules) with `curl` or a script | 1.11 and later | Nothing extra |
+
+:::caution[On 1.11 the `buf` CLI does not work]
+1.11 accepts JSON only and answers `415 Unsupported Media Type` to the binary protobuf that `buf` sends. Use the JSON calls on this page, or upgrade.
+:::
 
 ## Endpoint
 
@@ -13,7 +22,7 @@ Protobuf operations use the `/proto/{repo_key}` endpoint:
 http://localhost:8080/proto/my-protobuf-repo
 ```
 
-This implements the BSR Connect RPC services: `ModuleService`, `CommitService`, `UploadService`, `DownloadService`, `LabelService`, `GraphService`, and `ResourceService`.
+Under it, Artifact Keeper serves the BSR Connect RPC services `ModuleService`, `CommitService`, `UploadService`, `DownloadService`, `LabelService`, `GraphService` and `ResourceService`. See the [API reference](#connect-rpc-api-reference) for the methods.
 
 ## Configuration
 
@@ -34,35 +43,80 @@ curl -X POST http://localhost:8080/api/v1/repositories \
   }'
 ```
 
-### Configure buf CLI
+### Authentication
 
-In your `buf.yaml`, point at your Artifact Keeper instance as the registry:
+Write calls (`Upload`, `CreateModules`, `CreateOrUpdateLabels`) need credentials: an API token as `Authorization: Bearer $TOKEN`, or Basic auth with a username and password. An API token also needs the `write:artifacts` scope. Read calls on a public repository work without them.
 
-```yaml
-version: v2
-name: buf.build/acme/payments
-deps: []
+## Using the buf CLI
+
+This needs Artifact Keeper 1.12.0 or later and a **local** repository. Remote and virtual repositories answer `501` to the `buf` CLI.
+
+### 1. Give the repository a host name
+
+A module name in `buf.yaml` is exactly `registry/owner/name`, and `buf` sends its requests to the root of the `registry` host. Artifact Keeper serves a repository under `/proto/{repo_key}/`, so your reverse proxy must map the root of one host name to that path. Each protobuf repository needs its own host name.
+
+This nginx example serves the repository `protobuf-local` at `protos.example.com`:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name protos.example.com;
+
+    ssl_certificate     /etc/nginx/certs/protos.example.com.crt;
+    ssl_certificate_key /etc/nginx/certs/protos.example.com.key;
+
+    # Artifact Keeper accepts up to 256 MiB per push
+    client_max_body_size 256m;
+
+    location / {
+        # The path at the end maps / to the repository
+        proxy_pass http://artifact-keeper:8080/proto/protobuf-local/;
+    }
+}
 ```
 
-The `buf` CLI communicates using Connect RPC over HTTP. Set the `BUF_TOKEN` environment variable for authentication:
+Serving a repository at a host root without a reverse proxy is tracked in [#6009](https://github.com/artifact-keeper/artifact-keeper/issues/6009).
+
+### 2. Name the module
+
+```yaml
+# buf.yaml
+version: v2
+modules:
+  - path: .
+    name: protos.example.com/acme/payments
+```
+
+### 3. Push
+
+`BUF_TOKEN` is an Artifact Keeper API token with the `write:artifacts` scope.
 
 ```bash
-export BUF_TOKEN="your-api-token-or-password"
+export BUF_TOKEN="your-api-token"
+buf push --create --create-visibility public
+```
+
+### 4. Use the module from another one
+
+```yaml
+# buf.yaml
+version: v2
+modules:
+  - path: .
+deps:
+  - protos.example.com/acme/payments
+```
+
+```bash
+buf dep update   # pins the commit and its digest in buf.lock
+buf build
 ```
 
 ## Publishing Modules
 
-### Push with buf CLI
-
-Push a module to Artifact Keeper:
-
-```bash
-buf push --registry http://localhost:8080/proto/protobuf-local
-```
-
 ### Push via Connect RPC (curl)
 
-You can also push directly via the Upload endpoint:
+Push a module with the Upload endpoint:
 
 ```bash
 # Base64-encode your proto file content
@@ -239,7 +293,7 @@ Routes requests to member repositories in priority order. Supports both local an
 
 ## Connect RPC API Reference
 
-All endpoints accept and return JSON with `Content-Type: application/json`.
+All endpoints accept and return JSON with `Content-Type: application/json`. From 1.12.0, local repositories also accept binary protobuf (`application/proto`), which the `buf` CLI uses.
 
 | Service | Method | Auth Required |
 |---------|--------|---------------|
@@ -258,6 +312,25 @@ Authentication supports both Basic auth (`username:password`) and Bearer tokens 
 
 ## Integration with CI/CD
 
+On 1.12.0 and later, run `buf push` in the pipeline once the repository has [a host name of its own](#using-the-buf-cli).
+
+Without that, or on 1.11, publish with the Upload call. This script uploads every `.proto` file under `proto/` as module `acme/payments` and labels the commit with the tag being built. It needs `bash`, `jq` and `curl`:
+
+```bash
+#!/usr/bin/env bash
+# publish-protos.sh <registry-url> <repo-key> <label>
+set -euo pipefail
+files=$(find proto -type f -name '*.proto' | sort | while read -r f; do
+  jq -n --arg path "${f#proto/}" --arg content "$(base64 < "$f" | tr -d '\n')" '{path: $path, content: $content}'
+done | jq -s .)
+jq -n --argjson files "$files" --arg label "$3" \
+  '{contents: [{moduleRef: {owner: "acme", module: "payments"}, files: $files, labelRefs: [{name: $label}]}]}' |
+curl --fail-with-body -X POST "$1/proto/$2/buf.registry.module.v1beta1.UploadService/Upload" \
+  -H "Authorization: Bearer $ARTIFACT_KEEPER_TOKEN" \
+  -H "Content-Type: application/json" \
+  --data-binary @-
+```
+
 ### GitHub Actions
 
 ```yaml
@@ -273,27 +346,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: bufbuild/buf-setup-action@v1
-        with:
-          version: 'latest'
-
       - name: Push to Artifact Keeper
         env:
-          BUF_TOKEN: ${{ secrets.ARTIFACT_KEEPER_TOKEN }}
-        run: |
-          buf push --registry ${{ vars.REGISTRY_URL }}/proto/protobuf-local
+          ARTIFACT_KEEPER_TOKEN: ${{ secrets.ARTIFACT_KEEPER_TOKEN }}
+        run: ./publish-protos.sh "${{ vars.REGISTRY_URL }}" protobuf-local "${GITHUB_REF_NAME}"
 ```
 
 ### GitLab CI
 
 ```yaml
 publish-protos:
-  image: bufbuild/buf:latest
+  image: alpine:3.20
   stage: deploy
+  before_script:
+    - apk add --no-cache bash curl jq
   script:
-    - buf push --registry ${REGISTRY_URL}/proto/protobuf-local
-  variables:
-    BUF_TOKEN: ${ARTIFACT_KEEPER_TOKEN}
+    - ./publish-protos.sh "${REGISTRY_URL}" protobuf-local "${CI_COMMIT_TAG}"
   only:
     - tags
 ```
@@ -339,9 +407,13 @@ To migrate modules from the public BSR to a self-hosted Artifact Keeper instance
      }'
    ```
 
-4. **Point your `buf` CLI** at the virtual repository and your modules resolve from local first, falling back to the upstream BSR.
+4. **Point clients at the right repository.** The virtual repository serves JSON calls only. For the `buf` CLI, use the local repository through [its own host name](#using-the-buf-cli).
 
 ## Troubleshooting
+
+### `buf` Fails With 415 or 501
+
+`415 Unsupported Media Type` means the server is older than 1.12.0. `501` with the code `unimplemented` means the host name points at a remote or virtual repository; point it at a local one.
 
 ### Upload Rejected (405)
 
