@@ -7,10 +7,10 @@ Artifact Keeper provides a Cargo-compatible registry using the sparse registry p
 
 ## Endpoint
 
-Cargo operations use the `/cargo` endpoint:
+Each Cargo repository has its own registry URL, which includes the repository key:
 
 ```
-http://localhost:8080/cargo
+http://localhost:8080/cargo/<repo-key>/
 ```
 
 This implements the [Cargo sparse registry protocol](https://doc.rust-lang.org/cargo/reference/registry-index.html#sparse-protocol).
@@ -23,17 +23,19 @@ Configure Cargo to use Artifact Keeper by creating or editing `.cargo/config.tom
 
 ```toml
 [registries.artifact-keeper]
-index = "sparse+http://localhost:8080/cargo/"
+index = "sparse+http://localhost:8080/cargo/cargo-local/"
 
 [registry]
 default = "artifact-keeper"
 ```
 
+Replace `cargo-local` with your repository key. Keep the trailing slash, and do not add `index/`: Cargo reads `config.json` from this URL, and a URL that ends in `/index/` fails with `config.json not found in registry`.
+
 Or configure without making it the default:
 
 ```toml
 [registries.artifact-keeper]
-index = "sparse+http://localhost:8080/cargo/"
+index = "sparse+http://localhost:8080/cargo/cargo-local/"
 ```
 
 ### Authentication
@@ -189,10 +191,10 @@ cargo yank --vers 0.1.0 --undo --registry artifact-keeper
 
 ```toml
 [registries.artifact-keeper]
-index = "sparse+http://localhost:8080/cargo/"
+index = "sparse+http://localhost:8080/cargo/cargo-local/"
 
 [registries.company-internal]
-index = "sparse+http://internal-registry:8080/cargo/"
+index = "sparse+http://internal-registry:8080/cargo/cargo-local/"
 
 [registries.crates-io]
 index = "https://github.com/rust-lang/crates.io-index"
@@ -400,7 +402,7 @@ For HTTPS registries:
 
 ```toml
 [registries.artifact-keeper]
-index = "sparse+https://registry.example.com/cargo/"
+index = "sparse+https://registry.example.com/cargo/cargo-local/"
 ```
 
 ### Custom HTTP Headers
@@ -569,15 +571,17 @@ curl -X POST http://localhost:8080/api/v1/repositories \
     "name": "Cargo Remote",
     "format": "cargo",
     "repo_type": "remote",
-    "upstream_url": "https://crates.io"
+    "upstream_url": "https://index.crates.io"
   }'
 ```
+
+Set `upstream_url` to the host that serves the registry's sparse index. For crates.io that is `https://index.crates.io`, not `https://crates.io`: the index and the crate downloads are on different hosts. Artifact Keeper reads the download host from the upstream's `config.json`, so you do not configure it.
 
 Configure Cargo to use the remote repository in `.cargo/config.toml`:
 
 ```toml
 [registries.cache]
-index = "sparse+http://localhost:8080/cargo/cargo-remote/index/"
+index = "sparse+http://localhost:8080/cargo/cargo-remote/"
 ```
 
 ### Virtual Repository
