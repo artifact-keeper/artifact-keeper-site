@@ -5,6 +5,8 @@ description: Guides for Hex, Pub, Swift, CocoaPods, CRAN, SBT, and Conda package
 
 Artifact Keeper supports additional package formats beyond the most common ones. This guide covers configuration and usage for Hex, Pub, Swift, CocoaPods, CRAN, SBT, and Conda.
 
+In the examples, replace `my-repo` with your repository key. New repositories are private, so clients need credentials to download as well as to publish. Where an example shows `your-username` and `your-api-token`, your account password works too, unless the account uses two-factor authentication.
+
 ## Hex (Elixir / Erlang)
 
 Hex is the package manager for the Erlang ecosystem, used by Elixir and Erlang projects.
@@ -13,48 +15,51 @@ Hex is the package manager for the Erlang ecosystem, used by Elixir and Erlang p
 
 - **Repository Type Key**: `hex`
 - **API Endpoint**: `/hex/{repo}`
-- **Clients**: `mix`, `rebar3`
+- **Clients**: `mix`
 
 ### Client Configuration
 
-Configure the `HEX_MIRROR` environment variable to point to your Artifact Keeper instance:
+A hosted repository signs its packages with its own key. Download that public key, then register the repository with Mix. The name must be the repository key, because Hex compares it with the name in the signed index:
 
 ```bash
-export HEX_MIRROR=https://artifact-keeper.example.com/hex/my-repo
+curl --fail -o my-repo.pem \
+  -H "Authorization: Bearer ${API_TOKEN}" \
+  https://artifact-keeper.example.com/hex/my-repo/public_key
+
+mix hex.repo add my-repo https://artifact-keeper.example.com/hex/my-repo \
+  --public-key my-repo.pem \
+  --auth-key ${API_TOKEN}
 ```
 
-For Mix projects, you can also configure the mirror in `mix.exs`:
+Then name the repository in `mix.exs`:
 
 ```elixir
 defp deps do
   [
-    {:my_package, "~> 1.0", organization: "my-repo"}
+    {:my_package, "~> 1.0", repo: "my-repo"}
   ]
 end
 ```
 
+Do not use `organization:`. It selects an organization on hex.pm.
+
 ### Publishing Packages
 
-Publish packages using `mix hex.publish`:
+`mix hex.publish` publishes to hex.pm. For Artifact Keeper, build the tarball and upload it:
 
 ```bash
-# Build and publish
 mix hex.build
-mix hex.publish --organization my-repo
+
+curl --fail-with-body -X POST \
+  -H "Authorization: Bearer ${API_TOKEN}" \
+  --data-binary @my_package-1.0.0.tar \
+  https://artifact-keeper.example.com/hex/my-repo/publish
 ```
 
 ### Installing Packages
 
-Install packages using Mix:
-
 ```bash
 mix deps.get
-```
-
-Or with rebar3:
-
-```bash
-rebar3 get-deps
 ```
 
 ---
@@ -87,16 +92,28 @@ dependencies:
     version: ^1.0.0
 ```
 
+For a private repository, and to publish, store an API token for that URL. Dart asks for it and saves it:
+
+```bash
+dart pub token add https://artifact-keeper.example.com/pub/my-repo
+```
+
 ### Publishing Packages
 
-Publish packages using `dart pub publish` or `flutter pub publish`:
+Set the repository in the package's `pubspec.yaml`, so it cannot be published to pub.dev by mistake:
+
+```yaml
+publish_to: https://artifact-keeper.example.com/pub/my-repo
+```
+
+Then publish using `dart pub publish` or `flutter pub publish`:
 
 ```bash
 # Dry run
 dart pub publish --dry-run
 
 # Publish
-dart pub publish --server https://artifact-keeper.example.com/pub/my-repo
+dart pub publish
 ```
 
 ### Installing Packages
@@ -125,7 +142,13 @@ Swift Package Manager is the official package manager for Swift and Apple ecosys
 
 ### Client Configuration
 
-Configure package dependencies in `Package.swift`:
+Artifact Keeper is a Swift package registry. It does not serve packages over Git, so depend on packages by identifier (`scope.name`), not by URL. Set the registry for your project:
+
+```bash
+swift package-registry set https://artifact-keeper.example.com/swift/my-repo
+```
+
+Then declare dependencies in `Package.swift`:
 
 ```swift
 // swift-tools-version:5.9
@@ -134,28 +157,56 @@ import PackageDescription
 let package = Package(
     name: "MyPackage",
     dependencies: [
-        .package(
-            url: "https://artifact-keeper.example.com/swift/my-repo/MyDependency",
-            from: "1.0.0"
-        )
+        .package(id: "mycompany.MyDependency", from: "1.0.0")
     ],
     targets: [
         .target(
             name: "MyPackage",
-            dependencies: ["MyDependency"]
+            dependencies: [
+                .product(name: "MyDependency", package: "mycompany.MyDependency")
+            ]
         )
     ]
 )
 ```
 
+`swift package-registry login` does not work, because Artifact Keeper has no registry login route. For a private repository, add the credentials by hand. Put them in `~/.netrc` (mode `600`):
+
+```
+machine artifact-keeper.example.com
+login your-username
+password your-api-token
+```
+
+Then add an `authentication` entry for the same host to `.swiftpm/configuration/registries.json`, which `swift package-registry set` created in your project. Include the port in this key if the URL has one:
+
+```json
+{
+  "authentication": {
+    "artifact-keeper.example.com": { "type": "basic" }
+  },
+  "registries": {
+    "[default]": {
+      "supportsAvailability": false,
+      "url": "https://artifact-keeper.example.com/swift/my-repo"
+    }
+  },
+  "version": 1
+}
+```
+
 ### Publishing Packages
 
-Swift packages are typically published via Git tags. Configure your repository URL to point to Artifact Keeper:
+Archive the package from its Git repository, then upload the archive as `{scope}/{name}/{version}`:
 
 ```bash
-# Tag and push to Artifact Keeper
-git tag 1.0.0
-git push https://artifact-keeper.example.com/swift/my-repo/MyPackage --tags
+swift package archive-source --output MyDependency-1.0.0.zip
+
+curl --fail-with-body -X PUT \
+  -u your-username:your-api-token \
+  -H "Content-Type: application/zip" \
+  --data-binary @MyDependency-1.0.0.zip \
+  https://artifact-keeper.example.com/swift/my-repo/mycompany/MyDependency/1.0.0
 ```
 
 ### Resolving Packages
@@ -165,6 +216,12 @@ Resolve and update packages:
 ```bash
 swift package resolve
 swift package update
+```
+
+On macOS, add `--netrc` so that SwiftPM reads `~/.netrc` instead of the keychain:
+
+```bash
+swift package --netrc resolve
 ```
 
 ---
@@ -197,17 +254,33 @@ target 'MyApp' do
 end
 ```
 
+For a private repository, put the credentials in `~/.netrc` (mode `600`). Without them, `pod install` fails:
+
+```
+machine artifact-keeper.example.com
+login your-username
+password your-api-token
+```
+
 ### Publishing Pods
 
-Publish a pod to your private repository:
+`pod repo push` does not work with Artifact Keeper: CocoaPods treats it as a read-only CDN source. Upload an archive instead. Artifact Keeper serves the podspec as you upload it, so `source` must point to the address the archive will have:
+
+```ruby
+# MyPod.podspec
+s.source = { :http => 'https://artifact-keeper.example.com/cocoapods/my-repo/pods/MyPod-1.0.0.tar.gz' }
+```
+
+The archive must contain the podspec as JSON, next to the sources:
 
 ```bash
-# Validate podspec
-pod spec lint MyPod.podspec
+pod ipc spec MyPod.podspec > MyPod.podspec.json
+tar -czf MyPod-1.0.0.tar.gz MyPod.podspec.json Sources LICENSE
 
-# Push to Artifact Keeper
-pod repo add my-repo https://artifact-keeper.example.com/cocoapods/my-repo
-pod repo push my-repo MyPod.podspec
+curl --fail-with-body -X POST \
+  -u your-username:your-api-token \
+  --data-binary @MyPod-1.0.0.tar.gz \
+  https://artifact-keeper.example.com/cocoapods/my-repo/pods
 ```
 
 ### Installing Pods
@@ -243,14 +316,10 @@ options(repos = c(
 ))
 ```
 
-Or set it per-session:
+For a private repository, put credentials in the URL, or in a netrc file that the `netrc` option names:
 
 ```r
-# Single session
-repos <- c(
-  "https://artifact-keeper.example.com/cran/my-repo",
-  "https://cran.r-project.org"
-)
+options(netrc = "~/.netrc")
 ```
 
 ### Publishing Packages
@@ -259,13 +328,13 @@ Build and publish R packages:
 
 ```bash
 # Build package
-R CMD build my-package
+R CMD build mypackage
 
-# Submit to Artifact Keeper (via API or web interface)
-curl -X POST \
+# Upload to Artifact Keeper
+curl --fail-with-body -X PUT \
   -H "Authorization: Bearer ${API_TOKEN}" \
-  -F "file=@my-package_1.0.0.tar.gz" \
-  https://artifact-keeper.example.com/cran/my-repo/upload
+  --data-binary @mypackage_1.0.0.tar.gz \
+  https://artifact-keeper.example.com/cran/my-repo/src/contrib/mypackage_1.0.0.tar.gz
 ```
 
 ### Installing Packages
@@ -274,10 +343,10 @@ Install packages from your repository:
 
 ```r
 # Install from configured repository
-install.packages("my-package")
+install.packages("mypackage")
 
 # Install from specific repository
-install.packages("my-package", repos = "https://artifact-keeper.example.com/cran/my-repo")
+install.packages("mypackage", repos = "https://artifact-keeper.example.com/cran/my-repo")
 ```
 
 ---
@@ -294,7 +363,7 @@ SBT (Scala Build Tool) uses Ivy repository format for Scala and JVM projects.
 
 ### Client Configuration
 
-Configure `build.sbt` to use Artifact Keeper as a resolver:
+Configure `build.sbt` to use Artifact Keeper as a resolver. A hosted SBT repository accepts the Ivy layout, so use an Ivy-style resolver. `"name" at "url"` is a Maven-style resolver and does not find these packages:
 
 ```scala
 // build.sbt
@@ -303,7 +372,10 @@ ThisBuild / version := "1.0.0"
 ThisBuild / scalaVersion := "3.3.1"
 
 resolvers ++= Seq(
-  "Artifact Keeper" at "https://artifact-keeper.example.com/ivy/my-repo",
+  Resolver.url(
+    "Artifact Keeper",
+    url("https://artifact-keeper.example.com/ivy/my-repo")
+  )(Resolver.ivyStylePatterns),
   Resolver.defaultLocal
 )
 
@@ -312,16 +384,18 @@ libraryDependencies ++= Seq(
 )
 ```
 
-For publishing, configure credentials in `~/.sbt/1.0/credentials.sbt`:
+For a private repository, and to publish, configure credentials in `~/.sbt/1.0/credentials.sbt`:
 
 ```scala
 credentials += Credentials(
-  "Artifact Keeper",
+  "artifact-keeper",
   "artifact-keeper.example.com",
-  "username",
-  "token"
+  "your-username",
+  "your-api-token"
 )
 ```
+
+The first value is the authentication realm that the server sends. It must be `artifact-keeper`.
 
 ### Publishing Artifacts
 
@@ -330,7 +404,10 @@ Publish your library:
 ```scala
 // In build.sbt, add publishing configuration
 publishTo := Some(
-  "Artifact Keeper" at "https://artifact-keeper.example.com/ivy/my-repo"
+  Resolver.url(
+    "Artifact Keeper",
+    url("https://artifact-keeper.example.com/ivy/my-repo")
+  )(Resolver.ivyStylePatterns)
 )
 
 publishMavenStyle := false  // Use Ivy style
@@ -359,9 +436,8 @@ Conda is a cross-platform package manager used primarily in data science and sci
 
 ### Endpoint Information
 
-- **Repository Type Key**: `conda_native`
+- **Repository Type Key**: `conda` or `conda_native`
 - **API Endpoint**: `/conda/{repo}`
-- **Alias**: Routes through PyPI for simple API compatibility
 - **Clients**: `conda`, `mamba`, `micromamba`
 
 ### Client Configuration
@@ -388,6 +464,12 @@ conda config --add channels https://artifact-keeper.example.com/conda/my-repo
 conda config --set channel_priority strict
 ```
 
+For a private repository, include credentials in the channel URL:
+
+```
+https://your-username:your-api-token@artifact-keeper.example.com/conda/my-repo
+```
+
 ### Publishing Packages
 
 Build and publish Conda packages:
@@ -396,21 +478,14 @@ Build and publish Conda packages:
 # Build package
 conda build my-package
 
-# Upload to Artifact Keeper
-anaconda upload \
-  --token ${API_TOKEN} \
-  --url https://artifact-keeper.example.com/conda/my-repo \
-  /path/to/my-package-1.0.0-py39_0.tar.bz2
-```
-
-Or use the API directly:
-
-```bash
-curl -X POST \
+# Upload to Artifact Keeper, under the platform the package was built for
+curl --fail-with-body -X PUT \
   -H "Authorization: Bearer ${API_TOKEN}" \
-  -F "file=@my-package-1.0.0-py39_0.tar.bz2" \
-  https://artifact-keeper.example.com/conda/my-repo/upload
+  --data-binary @my-package-1.0.0-py39_0.tar.bz2 \
+  https://artifact-keeper.example.com/conda/my-repo/linux-64/my-package-1.0.0-py39_0.tar.bz2
 ```
+
+`anaconda upload` does not work with Artifact Keeper.
 
 ### Installing Packages
 
@@ -439,7 +514,10 @@ conda create -n myenv \
 
 ## Remote & Virtual Repositories
 
-All formats covered on this page support remote proxy and virtual repository aggregation.
+Pub, Swift, CRAN, SBT, and Conda support remote and virtual repositories. Two formats have limits:
+
+- **Hex**: remote repositories work as a mirror. `mix` cannot use a virtual Hex repository.
+- **CocoaPods**: use hosted repositories only. A remote or virtual repository answers `404` to the CDN requests that `pod install` makes.
 
 ### Common Upstream URLs
 
@@ -449,6 +527,8 @@ All formats covered on this page support remote proxy and virtual repository agg
 | CRAN (R) | `https://cran.r-project.org` |
 | Conda | `https://repo.anaconda.com/pkgs/main` |
 | Sbt (Scala) | `https://repo1.maven.org/maven2` |
+
+Maven Central uses the Maven layout, so for a remote SBT repository that proxies it, use the `"name" at "url"` resolver.
 
 ### Example: Hex Pull-Through Cache
 
@@ -465,11 +545,18 @@ curl -X POST http://localhost:8080/api/v1/repositories \
   }'
 ```
 
+The packages keep hex.pm's own signatures, so use the repository as a mirror of hex.pm. Do not add it with `mix hex.repo add`:
+
 ```bash
-mix hex.repo add ak-cache http://localhost:8080/hex/hex-remote/
+# Public repository
+export HEX_MIRROR=http://localhost:8080/hex/hex-remote
+
+# Private repository: Hex sends credentials only to a trusted mirror
+export HEX_TRUSTED_MIRROR=http://localhost:8080/hex/hex-remote
+export HEX_REPOS_KEY=your-api-token
 ```
 
-Virtual repositories can combine internal and cached packages for any of these formats. See the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide for full setup instructions, cache TTL configuration, and priority ordering.
+See the [Remote & Virtual Repositories](/docs/advanced/remote-virtual) guide for full setup instructions, cache TTL configuration, and priority ordering.
 
 ## See Also
 
