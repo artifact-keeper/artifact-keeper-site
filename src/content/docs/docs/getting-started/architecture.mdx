@@ -99,7 +99,7 @@ flowchart TD
 
 Handlers are thin HTTP endpoints. They validate input, call services, and format responses. There are three categories:
 
-- **Format handlers** — One per package format (Maven, PyPI, NPM, Docker/OCI, etc.). Each speaks the native wire protocol that `pip install`, `npm publish`, `docker push`, etc. expect.
+- **Format handlers** — One per package format (Maven, PyPI, NPM, Docker/OCI, etc.). For 33 of the 40 formats, the handler speaks the protocol that the usual client expects, such as `pip install`, `npm publish` or `docker push`. For the others, such as Chef, Incus and Generic, you upload and download files over HTTP, for example with `curl`.
 - **Core handlers** — Repositories, artifacts, users, auth, search, tree browsing.
 - **Advanced handlers** — Security scanning, WASM plugins, peer replication, migration, webhooks, signing.
 

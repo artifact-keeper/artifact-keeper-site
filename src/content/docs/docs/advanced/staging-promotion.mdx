@@ -124,7 +124,7 @@ The [scan policy](/docs/security/policies) of the source repository decides, or 
 | Medium | **Warning only**, if `max_severity` is `medium` or `low`. The promotion goes ahead. |
 | Low | Ignored |
 
-With `block_unscanned`, artifacts without a completed scan are refused too. `block_on_fail` is not checked here.
+With `block_unscanned`, artifacts that no scanner has finished scanning are refused too. One finished scanner is enough, even if others are [still running or have failed](/docs/security/policies#wait-for-every-scanner). `block_on_fail` is not checked here.
 
 If a policy already exists when an artifact is scanned, a violation also puts the artifact on hold, and the hold stops the promotion whatever the severity. The table above decides for artifacts that are not on hold.
 
