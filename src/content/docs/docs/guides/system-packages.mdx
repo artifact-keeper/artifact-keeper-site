@@ -328,7 +328,7 @@ sudo apk update --allow-untrusted
 
 ### Repository Signing
 
-A repository is signed only after you give it an `rsa` signing key. Then import the public key, which signs the package index. Packages carry the signature of whoever built them, so `apk` also needs that builder's key:
+A repository is signed only after you give it an `rsa` signing key. Then import the public key, which signs the package index. `apk` checks each package against the checksum in that index, so it does not need the key of whoever built the package:
 
 ```bash
 # Download public key
