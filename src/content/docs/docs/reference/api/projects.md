@@ -31,7 +31,7 @@ GET /api/v1/projects
 POST /api/v1/projects
 ```
 
-**Access:** Instance admin. API tokens need the `write` scope.
+**Access:** Instance admin.
 
 **Request body:** [CreateProjectRequest](#createprojectrequest)
 
@@ -70,7 +70,7 @@ PUT /api/v1/projects/{id}
 
 Fields you leave out keep their value.
 
-**Access:** An admin of the project, or an instance admin. API tokens need the `write` scope.
+**Access:** An admin of the project, or an instance admin. API tokens need the `admin` scope.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -94,7 +94,7 @@ DELETE /api/v1/projects/{id}
 
 Removes the project and its member grants. Its repositories stay and are no longer assigned to a project.
 
-**Access:** Instance admin. API tokens need the `delete` scope.
+**Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -132,7 +132,7 @@ GET /api/v1/projects/{id}/members
 POST /api/v1/projects/{id}/members
 ```
 
-**Access:** An admin of the project, or an instance admin. API tokens need the `write` scope.
+**Access:** An admin of the project, or an instance admin. API tokens need the `admin` scope.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -154,7 +154,7 @@ POST /api/v1/projects/{id}/members
 DELETE /api/v1/projects/{id}/members
 ```
 
-**Access:** An admin of the project, or an instance admin. API tokens need the `delete` scope.
+**Access:** An admin of the project, or an instance admin. API tokens need the `admin` scope.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

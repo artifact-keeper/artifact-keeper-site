@@ -17,7 +17,7 @@ RBAC permission management. This page is for version 1.13.3. See the [REST API o
 GET /api/v1/permissions
 ```
 
-**Access:** Instance admin. API tokens need the `read` scope.
+**Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -40,7 +40,7 @@ GET /api/v1/permissions
 POST /api/v1/permissions
 ```
 
-**Access:** Instance admin. API tokens need the `write` scope.
+**Access:** Instance admin.
 
 **Request body:** [CreatePermissionRequest](#createpermissionrequest)
 
@@ -58,7 +58,7 @@ POST /api/v1/permissions
 GET /api/v1/permissions/{id}
 ```
 
-**Access:** Instance admin. API tokens need the `read` scope.
+**Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -77,7 +77,7 @@ GET /api/v1/permissions/{id}
 PUT /api/v1/permissions/{id}
 ```
 
-**Access:** Instance admin. API tokens need the `write` scope.
+**Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -99,7 +99,7 @@ PUT /api/v1/permissions/{id}
 DELETE /api/v1/permissions/{id}
 ```
 
-**Access:** Instance admin. API tokens need the `delete` scope.
+**Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

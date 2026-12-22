@@ -55,6 +55,8 @@ POST /api/v1/builds
 POST /api/v1/builds/delete
 ```
 
+*Added in 1.13.0.*
+
 IDs you can't delete are listed in `failed` and don't stop the others. The artifacts stay.
 
 **Access:** Any signed-in user or API token. API tokens need the `delete:artifacts` scope. Only the build's creator or an admin.
@@ -130,6 +132,8 @@ PUT /api/v1/builds/{id}
 ```http
 DELETE /api/v1/builds/{id}
 ```
+
+*Added in 1.13.0.*
 
 The artifacts stay.
 

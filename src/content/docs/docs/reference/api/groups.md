@@ -36,7 +36,7 @@ GET /api/v1/groups
 POST /api/v1/groups
 ```
 
-**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `write` scope. The admin grant must be on the system, not on one group.
+**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `admin` scope. The admin grant must be on the system, not on one group.
 
 **Request body:** [CreateGroupRequest](#creategrouprequest)
 
@@ -73,7 +73,7 @@ GET /api/v1/groups/{id}
 PUT /api/v1/groups/{id}
 ```
 
-**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `write` scope.
+**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `admin` scope.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -94,7 +94,7 @@ PUT /api/v1/groups/{id}
 DELETE /api/v1/groups/{id}
 ```
 
-**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `delete` scope.
+**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `admin` scope.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -112,6 +112,8 @@ DELETE /api/v1/groups/{id}
 ```http
 GET /api/v1/groups/{id}/members
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Any signed-in user or API token. Non-admins see only the groups that are visible to them.
 
@@ -133,7 +135,7 @@ GET /api/v1/groups/{id}/members
 POST /api/v1/groups/{id}/members
 ```
 
-**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `write` scope.
+**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `admin` scope.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -154,7 +156,7 @@ POST /api/v1/groups/{id}/members
 DELETE /api/v1/groups/{id}/members
 ```
 
-**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `delete` scope.
+**Access:** An instance admin, or a user with admin permission on the group. API tokens need the `admin` scope.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

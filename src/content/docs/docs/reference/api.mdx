@@ -1,11 +1,11 @@
 ---
 title: "REST API Reference"
-description: "Complete REST API reference for Artifact Keeper"
+description: "How to use the Artifact Keeper REST API: authentication, pagination, errors and examples, with links to every operation"
 ---
 
-Artifact Keeper provides a comprehensive REST API for managing artifacts, repositories, users, and system configuration.
+This page explains how the REST API works and shows the most common calls. Every operation, with its access rule, parameters and schemas, is listed under [Operations](#operations).
 
-This page is a curated reference for the most used endpoints. The complete, versioned list of every route, with request and response schemas, is the backend's OpenAPI document. Set `ENABLE_SWAGGER=true` on the backend and it is served at `/api/v1/openapi.json`, with an interactive Swagger UI at `/swagger-ui`; both require authentication. The switch is off by default so that an unauthenticated map of the API is never exposed by accident.
+The operation pages describe version 1.13.3. Operations that are newer than 1.11.0 say which release added them. To get the list for the exact version you run, set `ENABLE_SWAGGER=true` on the backend. It then serves its OpenAPI document at `/api/v1/openapi.json` and a Swagger UI at `/swagger-ui`. Both are off by default. When they are on and guest access is enabled, anyone who can reach the server can read them without logging in.
 
 ## Base URL
 
@@ -13,36 +13,46 @@ This page is a curated reference for the most used endpoints. The complete, vers
 https://registry.example.com/api/v1
 ```
 
+Paths on this page are relative to it unless they start with another prefix. The [health checks](/docs/reference/api/health/) and the package format endpoints, such as `/v2/` and `/npm/`, sit at the root of the server.
+
 ## Authentication
 
-Most endpoints require authentication via JWT token:
+Send an access token or an API token in the `Authorization` header:
 
 ```http
-Authorization: Bearer <access_token>
+Authorization: Bearer <token>
 ```
 
-## Demo Mode
+- **Access tokens** come from `POST /auth/login` and are short-lived.
+- **API tokens** come from `POST /users/me/tokens`, or from an admin for a [service account](/docs/reference/api/service-accounts/). They last until they expire or you revoke them. `Authorization: ApiKey <token>` and `X-API-Key: <token>` work too.
 
-**Important**: All write endpoints (POST, PUT, DELETE) return `403 Forbidden` in demo mode. Only GET requests are allowed.
+You can also send a username and password with Basic authentication. An API token as the Basic password is refused under `/api/v1`, except for `GET /repositories/{key}/download/{path}`. The package format endpoints do accept it.
 
----
+Where a client can't send headers, such as a browser download link, create a single-use ticket with `POST /auth/ticket` and add it to the URL as `?ticket=`.
 
-## Authentication Endpoints
+### API token scopes
 
-### POST /auth/login
+A token can do only what its user can do, and only within its scopes:
 
-Authenticate and receive access/refresh tokens.
+| Scope | Who can create a token with it |
+|---|---|
+| `read:artifacts`, `write:artifacts` | Any user |
+| `read:repositories`, `write:repositories` | Any user |
+| `read:users` | Any user |
+| `delete:artifacts`, `delete:repositories` | Admins |
+| `promote:artifacts`, `trigger:sync` | Admins |
+| `write:users`, `write:findings`, `mcp:introspect` | Admins |
+| `admin`, `*` | Admins. These grant every scope. |
 
-**Request:**
+For operations marked "Instance admin", a token needs the `admin` or `*` scope, must belong to an admin, and must not be restricted to specific repositories.
 
-```json
-{
-  "username": "admin",
-  "password": "admin"
-}
+### Log in
+
+```bash
+curl -X POST https://registry.example.com/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "alice", "password": "<password>"}'
 ```
-
-**Response:**
 
 ```json
 {
@@ -54,67 +64,22 @@ Authenticate and receive access/refresh tokens.
 }
 ```
 
-`must_change_password` is `true` when the account must set a new password before doing anything else (for example after an admin-forced reset). Clients should route to a password-change flow rather than using the tokens for other calls.
+Check these fields before you use the tokens:
 
-**TOTP flow:** when the account has TOTP enabled, this endpoint does not return real tokens on the first call. It returns a pending challenge instead, with `access_token`, `refresh_token`, `must_change_password`, and `token_type` omitted:
+- `must_change_password: true`: change the password with `POST /users/me/password` first. Until then, other calls answer `428`.
+- `totp_required: true`: the token fields are empty strings. Send `totp_token` and the current code to `POST /auth/totp/verify` to get the real tokens.
+- `totp_enrollment_required: true`: the server requires two-factor authentication and the account doesn't have it yet. Use `totp_token` with `POST /auth/totp/enroll/setup`, then `POST /auth/totp/enroll/complete`.
 
-```json
-{
-  "totp_required": true,
-  "totp_token": "eyJhbGc..."
-}
+To get new tokens, send the refresh token to `POST /auth/refresh`. The response has the same shape as the login response. `POST /auth/logout` answers `200`.
+
+### CI pipelines
+
+A CI job can exchange the OIDC token of its platform for an access token, so you don't need to store a secret. An admin first adds the provider with `POST /admin/ci-oidc`.
+
+```bash
+curl -X POST https://registry.example.com/api/v1/auth/ci/token \
+  -H "Authorization: Bearer $CI_JOB_JWT"
 ```
-
-Exchange `totp_token` together with the current TOTP code via `POST /auth/totp/verify` to receive the real tokens (same response shape as this endpoint).
-
-### POST /auth/refresh
-
-Refresh access token using refresh token.
-
-**Request:**
-
-```json
-{
-  "refresh_token": "eyJhbGc..."
-}
-```
-
-**Response:**
-
-```json
-{
-  "access_token": "eyJhbGc...",
-  "expires_in": 900
-}
-```
-
-### POST /auth/logout
-
-Invalidate current session.
-
-**Headers:** `Authorization: Bearer <token>`
-
-**Response:** `204 No Content`
-
-### POST /auth/ci/token
-
-Exchange a CI-issued OIDC JWT for a short-lived Artifact Keeper access token — keyless CI authentication, no static secrets. *(Added in v1.4.0.)*
-
-The CI JWT is supplied in the `Authorization` header (not the body) so it never appears in access logs or HTTP traces. The provider referenced by `provider_id` must be pre-configured by an administrator (see `POST /admin/ci-oidc`) and enabled.
-
-This endpoint is public — the CI JWT is the credential — so no prior bearer token is required.
-
-**Headers:** `Authorization: Bearer <CI-issued OIDC JWT>`
-
-**Request:**
-
-```json
-{
-  "provider_id": "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
-}
-```
-
-**Response:**
 
 ```json
 {
@@ -125,1307 +90,193 @@ This endpoint is public — the CI JWT is the credential — so no prior bearer 
 }
 ```
 
-The returned `username` can be used directly as the Docker login username (no separate `/auth/me` call needed). `expires_in` is the token lifetime in seconds (default 900). Docker caches credentials and does not auto-refresh — re-exchange the CI JWT if a pipeline runs longer than this window.
+The provider is found from the token's `iss` claim. If several enabled providers match it, name one in the body: `{"provider_id": "<uuid>"}`. You can use `username` and `access_token` for `docker login`. Docker doesn't renew the token, so run the exchange again if the job outlasts `expires_in` (in seconds).
 
-**Errors:** `401` invalid CI token or provider configuration (including a disabled provider); `404` CI OIDC provider not found.
+### Anonymous access
 
----
+With guest access on, you can read public repositories without credentials. With guest access off, a request without credentials gets `401` with `"error": "GUEST_ACCESS_DISABLED"`. Login, setup status, banners, `GET /system/config`, `GET /webhooks/jwks` and the health probes still answer.
 
-## Repository Endpoints
+## Pagination
 
-### GET /repositories
-
-List all repositories.
-
-**Query Parameters:**
-- `page` (number): Page number (default: 1)
-- `per_page` (number): Items per page
-- `q` (string): Search by key/name
-- `type` (string, alias `repo_type`): Filter by repository type (hosted, remote, virtual)
-- `format` (string): Filter by format (docker, maven, npm, etc.)
-- `project` (uuid): Filter to repositories assigned to this project
-
-**Response:**
+Most lists take `page` (starting at 1) and `per_page` (20 by default, 100 at most). Some lists have other limits. A paginated response usually looks like this:
 
 ```json
 {
-  "items": [
-    {
-      "id": "repo-123",
-      "key": "my-docker-repo",
-      "name": "my-docker-repo",
-      "format": "docker",
-      "repo_type": "hosted",
-      "description": "Production Docker images",
-      "is_public": false,
-      "allow_anonymous_access": false,
-      "storage_used_bytes": 5368709120,
-      "created_at": "2026-01-15T10:00:00Z",
-      "updated_at": "2026-02-01T12:00:00Z"
-    }
-  ],
+  "items": [],
   "pagination": {
     "page": 1,
     "per_page": 20,
-    "total": 10,
-    "total_pages": 1
+    "total": 0,
+    "total_pages": 0
   }
 }
 ```
 
-There is no `artifact_count` or `size_bytes` field; storage usage is reported as `storage_used_bytes`.
+Some lists return `items` with only a `total`. The operation pages show the response of each one.
 
-### POST /repositories
+## Errors
 
-Create a new repository.
-
-**Request:**
+Errors have a stable `code` and a `message` for people:
 
 ```json
 {
-  "name": "my-maven-repo",
-  "format": "maven",
-  "description": "Maven artifacts",
-  "public": false
+  "code": "NOT_FOUND",
+  "message": "Repository not found"
 }
 ```
 
-**Response:** `201 Created`
+Errors from the login check, the rate limiter and the body parser can be plain text instead, so check the status first.
 
-### GET /repositories/:id
+| Status | Meaning |
+|---|---|
+| `400` | The request isn't valid |
+| `401` | Credentials are missing or not valid |
+| `403` | You aren't allowed to do this, or a quota is used up |
+| `404` | Not found, or you aren't allowed to know that it exists |
+| `409` | Conflict with the current state, such as a key that is already used |
+| `412` | An `If-Match` or `If-None-Match` condition failed |
+| `422` | The JSON doesn't match the schema, or the setting doesn't apply to this repository |
+| `428` | The password must be changed first |
+| `429` | Rate limit reached |
+| `500` | Server error |
+| `501` | Not implemented |
+| `502` | An upstream server failed |
+| `503` | Temporarily unavailable. Wait for the time in `Retry-After`, then try again |
+| `507` | The storage backend is full |
 
-Get repository details.
+## Rate limits
 
-**Response:**
+Rate-limited responses carry these headers:
 
-```json
-{
-  "id": "repo-123",
-  "name": "my-docker-repo",
-  "format": "docker",
-  "description": "Production Docker images",
-  "public": false,
-  "created_at": "2026-01-15T10:00:00Z",
-  "updated_at": "2026-02-01T12:00:00Z",
-  "artifact_count": 142,
-  "size_bytes": 5368709120
-}
+```http
+X-RateLimit-Limit: 1000
+X-RateLimit-Remaining: 999
 ```
 
-### PATCH /repositories/:key
+When you reach the limit, you get `429` with a `Retry-After` header that says how many seconds to wait.
 
-Update repository settings. The request is a partial update: every field is optional and an omitted field is left unchanged.
+## Demo mode
 
-**Auth:** requires `repository:admin` on the target repository (global admins bypass). Some fields, such as `promotion_only`, are global-admin only.
+In demo mode, only read requests work. Other requests answer `403`, except login, logout, token refresh, download tickets, two-factor and single sign-on.
 
-**Request:**
+## Examples
 
-```json
-{
-  "name": "Internal npm",
-  "description": "Updated description",
-  "visibility": "internal",
-  "quota_bytes": 10737418240
-}
+### Create a repository
+
+`key`, `name`, `format` and `repo_type` are required. `repo_type` is `local`, `remote`, `virtual` or `staging`.
+
+```bash
+curl -X POST https://registry.example.com/api/v1/repositories \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "key": "maven-releases",
+    "name": "Maven releases",
+    "format": "maven",
+    "repo_type": "local",
+    "visibility": "private"
+  }'
 ```
 
-Commonly used fields:
+See [Create a new repository](/docs/reference/api/repositories/#create-a-new-repository) for all fields.
 
-- `name`, `description`, `key` (renames the repository)
-- `visibility`: `public`, `internal`, or `private`. This is the authoritative read-audience field; `is_public` and `allow_anonymous_access` are legacy aliases.
-- `quota_bytes`, `project_id`, `upstream_url` (Remote repositories; also used to rotate credentials embedded in the URL)
-- `promotion_only`, `release_repository_key` (staging flows), `versioning_enabled`
-- `quarantine_enabled`, `quarantine_duration_minutes`, `curation_enabled`, `curation_default_action` (`allow` or `review`)
-- Format-specific keys such as `npm_allowed_scopes`, `npm_allow_unscoped`, `pypi_upstream_index_path`, `index_upstream_url` (Cargo), `apt_origin`, `apt_label`, `repodata_depth` (RPM), `oci_trusted_bearer_realms`, `custom_user_agent`, `virtual_metadata_partial`
+### Change a repository
 
-The full field list is in the OpenAPI schema `UpdateRepositoryRequest`.
+`PATCH /repositories/{key}` changes only the fields you send. Send a new `key` to rename the repository.
 
-**Response:** `200 OK` with the updated repository, in the same shape as `GET /repositories/:id`.
-
-**Errors:** `400` for an invalid value, `403` without repository admin, `404` when the key is unknown, `409` when a rename collides with an existing key, `422` when a field does not apply to the repository's format or type.
-
-### DELETE /repositories/:id
-
-Delete repository and all artifacts.
-
-**Response:** `204 No Content`
-
-### GET /repositories/:key/npm-scope-policy
-
-Get the npm scope allow-list for a repository. *(Added in v1.5.1.)*
-
-Only **Remote** (proxy) npm repositories consume this policy — it controls which npm scopes may be resolved through the repository when it is a candidate in a virtual npm repository.
-
-**Auth:** requires `repository:admin` on the target repository (global admins bypass).
-
-**Response:**
-
-```json
-{
-  "repository_key": "npm-proxy",
-  "allowed_scopes": ["@myorg", "@types"],
-  "allow_unscoped": false,
-  "active": true
-}
+```bash
+curl -X PATCH https://registry.example.com/api/v1/repositories/maven-releases \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"visibility": "internal", "quota_bytes": 10737418240}'
 ```
 
-`active` is `false` when the stored policy places no restriction (virtual resolution then treats the repository as unrestricted).
+`visibility` (`public`, `internal` or `private`) decides who can read the repository. `is_public` and `allow_anonymous_access` are older fields for the same thing.
 
-### PUT /repositories/:key/npm-scope-policy
+### Delete a repository
 
-Set the npm scope allow-list for a Remote npm repository. *(Added in v1.5.1.)*
+`DELETE /repositories/{key}` answers `202` with a job. The repository is gone for clients at once, and its data is removed in the background. Follow the job with `GET /repository-deletions/{id}`.
 
-Scope literals are lowercased, de-duplicated, and validated: each must start with `@` followed by lowercase letters, digits, `-`, `_`, or `.` (no leading `.`/`_`). An empty `allowed_scopes` places no scope restriction.
+### Give a group access to a repository
 
-**Auth:** requires `repository:admin` on the target repository (global admins bypass).
-
-**Request:**
-
-```json
-{
-  "allowed_scopes": ["@myorg", "@types"],
-  "allow_unscoped": false
-}
+```bash
+curl -X POST https://registry.example.com/api/v1/permissions \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "principal_type": "group",
+    "principal_id": "<group ID>",
+    "target_type": "repository",
+    "target_id": "<repository ID>",
+    "actions": ["read", "write"]
+  }'
 ```
 
-**Response:** `200 OK` with the same body shape as `GET /repositories/:key/npm-scope-policy`.
+### Download a file
 
-**Errors:** `400` when the repository is not a Remote npm repository, or when a scope literal is malformed.
-
----
-
-## Artifact Endpoints
-
-### GET /artifacts/:id
-
-Get artifact metadata.
-
-**Response:**
-
-```json
-{
-  "id": "artifact-456",
-  "repository_id": "repo-123",
-  "package_name": "my-app",
-  "version": "1.2.3",
-  "format": "docker",
-  "size_bytes": 104857600,
-  "checksums": {
-    "md5": "098f6bcd4621d373cade4e832627b4f6",
-    "sha1": "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
-    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
-  },
-  "uploaded_at": "2026-02-01T12:00:00Z",
-  "uploaded_by": "alice"
-}
+```bash
+curl -L -H "Authorization: Bearer $TOKEN" -O \
+  https://registry.example.com/api/v1/repositories/generic-files/download/tools/app.tar.gz
 ```
 
-### GET /repositories/:key/download/:path
+Use `-L`: if presigned downloads are enabled, the server can answer `302` with a link to the storage backend. Some proxied packages must be downloaded through their package format endpoint because they are scanned there. Those answer `403` with `"error": "scan_on_proxy_route_required"`.
 
-Download an artifact by its path within a repository. `HEAD` is supported and returns the same headers without a body. Accepts the `?version=` selector described under [Artifact Versioning Endpoints](#version-selector-versionrevisionlabel).
+## Artifact versions
 
-**Auth:** requires read access to the repository (anonymous on a public repository).
+Repositories of the `generic` and `mlmodel` formats can keep every upload to a path as a new revision. Turn it on with `versioning_enabled` on the repository. The server numbers revisions from 1. To add your own label, send an `X-Artifact-Version` header with `PUT /repositories/{key}/artifacts/{path}`.
 
-**Response:** `200 OK` with the binary content and its Content-Type, or `302 Found` redirecting to a presigned URL when the storage backend is S3-compatible.
-
-**Errors:** `403` with `error: scan_on_proxy_route_required` when the file is a proxied package of a scan-on-proxy enforced format in a Remote or Virtual repository, which must be downloaded through the format's own route; `404` when the path is unknown; `503` when the repository's scan-on-proxy configuration cannot be read.
-
----
-
-## Artifact Versioning Endpoints
-
-First-class artifact versioning keeps an immutable revision history per artifact coordinate. *(Added in v1.4.0.)*
-
-Versioning is active only for repositories that have `versioning_enabled` set **and** whose format is `generic` or `mlmodel`. On any other repository these behaviors are inert. Version-history access is gated by the repository's visibility (public, or the caller has access) — it is **not** admin-only.
-
-A human version label is recorded at upload time via the `X-Artifact-Version` request header on the artifact upload (`PUT /repositories/:key/artifacts/:path`). Each upload to the same coordinate creates a new server-assigned, 1-based `revision`.
-
-### GET /repositories/:key/versions/:path
-
-List the immutable revision history for a versioned artifact, newest first.
-
-**Response:**
-
-```json
-{
-  "repository_key": "models",
-  "path": "vision/resnet50.onnx",
-  "items": [
-    {
-      "revision": 3,
-      "version_label": "v2.1.0",
-      "size_bytes": 104857600,
-      "checksum_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-      "content_type": "application/octet-stream",
-      "uploaded_by": "b1d2c3e4-5f60-7182-93a4-b5c6d7e8f901",
-      "created_at": "2026-02-01T12:00:00Z"
-    }
-  ]
-}
-```
-
-`version_label` is present only when one was supplied at upload. `uploaded_by` is always present (`null` for anonymous uploads).
-
-**Errors:** `404` when the repository or artifact has no version history.
+`GET /repositories/{key}/versions/{path}` lists the revisions, newest first.
 
 ### Version selector: `?version=<revision|label>`
 
-The artifact metadata (`GET /repositories/:key/artifacts/:path`) and download (`GET /repositories/:key/download/:path`) routes accept a `?version=` selector on versioning-enabled repositories:
+`GET /repositories/{key}/artifacts/{path}` and `GET /repositories/{key}/download/{path}` take a `version` parameter:
 
-- a numeric value selects by server-assigned `revision`;
-- `latest` (or omitting the parameter) selects the HEAD revision;
-- any other string selects by human `version_label`.
+- A number selects that revision.
+- `latest`, or no parameter, selects the newest revision.
+- Anything else selects by label.
 
-The selector is ignored on repositories without versioning enabled. When versioning is active, the metadata response also carries `revision` and (if set) `version_label`.
+Repositories without versioning ignore it.
 
----
+## Conda allowlist
 
-## Package Endpoints
+An allowlist limits which packages a virtual conda repository serves. Packages that aren't on the list are left out of the channel index, and downloading one through the virtual repository answers `404`. You need admin permission on the repository.
 
-### GET /packages
-
-Search and list packages.
-
-**Query Parameters:**
-- `query` (string): Search query
-- `repository_id` (string): Filter by repository
-- `format` (string): Filter by format
-- `page` (number): Page number
-- `limit` (number): Items per page
-
-**Response:**
-
-```json
-{
-  "packages": [
-    {
-      "name": "my-app",
-      "repository_id": "repo-123",
-      "format": "docker",
-      "latest_version": "1.2.3",
-      "version_count": 15,
-      "total_size_bytes": 1572864000,
-      "last_updated": "2026-02-01T12:00:00Z"
-    }
-  ],
-  "total": 50
-}
+```bash
+curl -X PUT https://registry.example.com/api/v1/repositories/conda-all/allowlist \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "enabled": true,
+    "scope": "all_members",
+    "entries": [
+      {"name": "numpy", "version": ">=1.26,<3"},
+      {"name": "py*", "subdirs": ["noarch"]}
+    ]
+  }'
 ```
 
-### GET /packages/:name/versions
-
-List all versions of a package.
-
-**Response:**
-
-```json
-{
-  "versions": [
-    {
-      "version": "1.2.3",
-      "artifact_id": "artifact-456",
-      "size_bytes": 104857600,
-      "uploaded_at": "2026-02-01T12:00:00Z"
-    }
-  ]
-}
-```
-
----
-
-## User Endpoints
-
-### GET /users
-
-List users (admin only).
-
-**Query Parameters:**
-- `search` (string): Filter by username/email
-- `is_active` (boolean): Filter by active status
-- `is_admin` (boolean): Filter by admin status
-- `page` (number): Page number
-- `per_page` (number): Items per page
-
-**Response:**
-
-```json
-{
-  "items": [
-    {
-      "id": "user-789",
-      "username": "alice",
-      "email": "alice@example.com",
-      "display_name": "Alice",
-      "auth_provider": "local",
-      "is_active": true,
-      "is_admin": false,
-      "must_change_password": false,
-      "last_login_at": "2026-02-01T09:00:00Z",
-      "created_at": "2026-01-01T00:00:00Z"
-    }
-  ],
-  "pagination": {
-    "page": 1,
-    "per_page": 20,
-    "total": 1,
-    "total_pages": 1
-  }
-}
-```
-
-There is no string `role` field; admin status is the boolean `is_admin`.
-
-### POST /users
-
-Create user (admin only).
-
-**Request:**
-
-```json
-{
-  "username": "bob",
-  "email": "bob@example.com",
-  "password": "secure-password",
-  "display_name": "Bob",
-  "is_admin": false
-}
-```
-
-`password` is optional; when omitted, a password is auto-generated.
-
-**Response:**
-
-```json
-{
-  "user": {
-    "id": "user-890",
-    "username": "bob",
-    "email": "bob@example.com",
-    "display_name": "Bob",
-    "auth_provider": "local",
-    "is_active": true,
-    "is_admin": false,
-    "must_change_password": true,
-    "last_login_at": null,
-    "created_at": "2026-02-01T12:00:00Z"
-  },
-  "generated_password": "Xk7#mPq2Rn9!vLc4"
-}
-```
-
-`generated_password` is present only when `password` was omitted from the request.
-
-### GET /users/me
-
-Get current user profile.
-
-### Canonical self-service aliases
-
-The following `/users/me/*` routes let the authenticated caller manage their own record, API tokens, and password without needing their user id. *(Added in v1.4.0.)*
-
-#### GET /users/me
-
-Return the caller's own user record.
-
-#### GET /users/me/tokens
-
-List the caller's own API tokens.
-
-#### POST /users/me/tokens
-
-Create an API token for the caller.
-
-**Request:**
-
-```json
-{
-  "name": "ci-publish",
-  "scopes": ["read", "write"],
-  "expires_in_days": 90
-}
-```
-
-**Response:** `200 OK`
-
-```json
-{
-  "id": "9c1f...",
-  "name": "ci-publish",
-  "token": "ak_live_..."
-}
-```
-
-The `token` value is shown only once, at creation.
-
-#### DELETE /users/me/tokens/:token_id
-
-Revoke one of the caller's own API tokens.
-
-#### POST /users/me/password
-
-Change the caller's own password. This route is rate-limited (password-change throttle).
-
-**Request:**
-
-```json
-{
-  "current_password": "old-secret",
-  "new_password": "new-secret"
-}
-```
-
-`current_password` is required for non-admin callers.
-
-### PATCH /users/:id
-
-Update a user (admin only). Every field is optional.
-
-**Request:**
-
-```json
-{
-  "email": "alice@example.com",
-  "display_name": "Alice",
-  "is_active": true,
-  "is_admin": false
-}
-```
-
-**Response:** `200 OK` with the updated user record.
-
-### DELETE /users/:id
-
-Delete user (admin only).
-
----
-
-## Group Endpoints
-
-### GET /groups
-
-List groups.
-
-### POST /groups
-
-Create group (admin only).
-
-**Request:**
-
-```json
-{
-  "name": "developers",
-  "description": "Development team"
-}
-```
-
-### POST /groups/:id/members
-
-Add users to group.
-
-**Request:**
-
-```json
-{
-  "user_ids": ["user-789", "user-890"]
-}
-```
-
----
-
-## Project Endpoints
-
-Projects are a metadata grouping of repositories: a project owns zero or more repositories (`repositories.project_id`), and a permission grant on a project is inherited by every repository assigned to it. All project endpoints are admin-only.
-
-### GET /projects
-
-List projects (admin only).
-
-**Response:**
-
-```json
-{
-  "items": [
-    {
-      "id": "project-123",
-      "key": "payments",
-      "name": "Payments",
-      "description": "Payments team repositories",
-      "quota_bytes": null,
-      "created_at": "2026-01-01T00:00:00Z",
-      "updated_at": "2026-01-01T00:00:00Z"
-    }
-  ]
-}
-```
-
-`quota_bytes` is stored but not yet enforced.
-
-### POST /projects
-
-Create a project (admin only).
-
-**Request:**
-
-```json
-{
-  "key": "payments",
-  "name": "Payments",
-  "description": "Payments team repositories",
-  "quota_bytes": null
-}
-```
-
-`key` must be 1-128 characters of letters, digits, `.`, `_`, or `-`, must not start with a dot or hyphen, and must not contain consecutive dots.
-
-**Response:** the created project object (same shape as one `items` entry above).
-
-**Errors:** `409` when the project key already exists.
-
-### GET /projects/:id
-
-Get project details (admin only).
-
-### PUT /projects/:id
-
-Update a project (admin only).
-
-**Request:**
-
-```json
-{
-  "name": "Payments",
-  "description": "Updated description",
-  "quota_bytes": 107374182400
-}
-```
-
-All fields are optional.
-
-### DELETE /projects/:id
-
-Delete a project (admin only).
-
-### GET /projects/:id/members
-
-List membership grants on a project (admin only).
-
-**Response:**
-
-```json
-{
-  "items": [
-    {
-      "principal_type": "group",
-      "principal_id": "group-456",
-      "actions": ["read", "write"]
-    }
-  ]
-}
-```
-
-### POST /projects/:id/members
-
-Grant a user or group access to every repository in the project (admin only).
-
-**Request:**
-
-```json
-{
-  "principal_type": "group",
-  "principal_id": "group-456",
-  "actions": ["read", "write"]
-}
-```
-
-`principal_type` is `user` or `group`. `actions` must be non-empty.
-
-### DELETE /projects/:id/members
-
-Revoke a membership grant (admin only).
-
-**Request:**
-
-```json
-{
-  "principal_type": "group",
-  "principal_id": "group-456"
-}
-```
-
----
-
-## Permission Endpoints
-
-### GET /permissions
-
-List permissions.
-
-### POST /permissions
-
-Grant permissions.
-
-**Request:**
-
-```json
-{
-  "repository_id": "repo-123",
-  "user_id": "user-789",
-  "permissions": ["read", "write"]
-}
-```
-
-### DELETE /permissions/:id
-
-Revoke permissions.
-
----
-
-## Security Endpoints
-
-### GET /security/scans
-
-List security scans.
-
-**Response:**
-
-```json
-{
-  "items": [
-    {
-      "id": "scan-123",
-      "artifact_id": "artifact-456",
-      "repository_id": "repo-123",
-      "scan_type": "trivy",
-      "status": "completed",
-      "findings_count": 19,
-      "critical_count": 0,
-      "high_count": 2,
-      "medium_count": 5,
-      "low_count": 12,
-      "info_count": 0,
-      "started_at": "2026-02-01T12:29:00Z",
-      "completed_at": "2026-02-01T12:30:00Z",
-      "created_at": "2026-02-01T12:28:00Z"
-    }
-  ],
-  "total": 1
-}
-```
-
-Severity counts are flat fields (`critical_count`, `high_count`, `medium_count`, `low_count`, `info_count`), not a nested `vulnerabilities` object. There is no top-level `scanned_at`; use `started_at`/`completed_at`/`created_at`.
-
-### POST /security/scan
-
-Trigger a security scan. Note the path is singular (`/security/scan`, not `/security/scans`).
-
-**Request:**
-
-```json
-{
-  "artifact_id": "artifact-456",
-  "repository_id": "repo-123",
-  "bypass_dedup": false
-}
-```
-
-`artifact_id` and `repository_id` are both optional (target either one artifact or every artifact in a repository). `bypass_dedup` skips the hash-based dedup short-circuit and is admin-only; non-admin callers get `403` if they set it.
-
-### GET /security/scans/:id
-
-Get scan details and report.
-
-### GET /security/policies
-
-List security policies.
-
-### POST /security/policies
-
-Create security policy (admin only).
-
----
-
-## Plugin Endpoints
-
-### GET /plugins
-
-List installed plugins.
-
-**Response:**
-
-```json
-{
-  "plugins": [
-    {
-      "id": "plugin-123",
-      "name": "format-handler-conan",
-      "version": "1.0.0",
-      "enabled": true,
-      "capabilities": ["format_handler"]
-    }
-  ]
-}
-```
-
-### POST /plugins
-
-Install plugin (admin only).
-
-### POST /plugins/:id/enable
-
-Enable plugin.
-
-### POST /plugins/:id/disable
-
-Disable plugin.
-
-### DELETE /plugins/:id
-
-Uninstall plugin.
-
----
-
-## Webhook Endpoints
-
-### GET /webhooks
-
-List webhooks.
-
-### POST /webhooks
-
-Create webhook.
-
-**Request:**
-
-```json
-{
-  "url": "https://example.com/webhook",
-  "events": ["artifact.uploaded", "scan.completed"],
-  "secret": "webhook-secret"
-}
-```
-
-### GET /webhooks/:id
-
-Get one webhook.
-
-### DELETE /webhooks/:id
-
-Delete webhook.
-
-### POST /webhooks/:id/enable
-
-Enable a webhook. `POST /webhooks/:id/disable` disables it. There is no update route: to change a webhook's URL or events, create a new one and delete the old one.
-
-### POST /webhooks/:id/rotate-secret
-
-Rotate the signing secret. The new secret is generated server-side and is **not** returned; the previous secret keeps verifying deliveries for 24 hours so receivers can roll over without dropped events.
-
-**Response:**
-
-```json
-{
-  "id": "wh-123",
-  "secret_digest": "a1b2c3d4",
-  "previous_secret_expires_at": "2026-10-16T12:00:00Z"
-}
-```
-
-**Errors:** `409` when a previous-secret overlap window is still active.
-
-### GET /webhooks/:id/deliveries
-
-List delivery attempts for a webhook, newest first.
-
-**Response:**
-
-```json
-{
-  "items": [
-    {
-      "id": "dl-1",
-      "webhook_id": "wh-123",
-      "event": "artifact.uploaded",
-      "payload": {},
-      "response_status": 500,
-      "response_body": "upstream error",
-      "success": false,
-      "attempts": 3,
-      "delivered_at": null,
-      "created_at": "2026-10-15T09:00:00Z"
-    }
-  ],
-  "total": 1
-}
-```
-
-### POST /webhooks/:id/deliveries/:delivery_id/redeliver
-
-Retry a failed delivery. Returns the new delivery record.
-
-### POST /webhooks/:id/test
-
-Send test webhook.
-
----
-
-## Admin Endpoints
-
-### GET /admin/backups
-
-List backups (admin only).
-
-### POST /admin/backups
-
-Create backup (admin only).
-
-**Request:**
-
-```json
-{
-  "description": "Manual backup",
-  "include_artifacts": true
-}
-```
-
-### POST /admin/backups/:id/restore
-
-Restore from backup (admin only).
-
-### GET /admin/settings
-
-Get system settings (admin only).
-
-### POST /admin/settings
-
-Update system settings (admin only). Send the full settings object as returned by `GET /admin/settings`.
-
-**Request:**
-
-```json
-{
-  "storage_backend": "s3",
-  "storage_path": "/data/storage",
-  "allow_anonymous_download": false,
-  "max_upload_size_bytes": 5368709120,
-  "retention_days": 90,
-  "audit_retention_days": 365,
-  "backup_retention_count": 7,
-  "edge_stale_threshold_minutes": 15
-}
-```
-
-`environment` is read-only and comes from the `ENVIRONMENT` configuration value.
-
-### GET /admin/settings/system
-
-Read the runtime settings (admin only): whether guest (anonymous) access is allowed right now, where that value comes from (`environment` or `database`), the value stored through this API, and whether a `PATCH` would change the effective value.
-
-### PATCH /admin/settings/system
-
-Change runtime settings without a restart (admin only). Takes effect on the next request on the replica that served it and within about five seconds on the others.
-
-**Request:**
-
-```json
-{
-  "guest_access_enabled": false
-}
-```
-
-When `AK_GUEST_ACCESS_ENABLED` is set explicitly it wins: the value is stored, `guest_access_editable` is `false`, and the stored value takes over once the environment variable is unset.
-
-### GET /admin/stats
-
-Get system statistics (admin only).
-
-**Response:**
-
-```json
-{
-  "total_repositories": 25,
-  "total_artifacts": 1523,
-  "total_storage_bytes": 107374182400,
-  "total_downloads": 8562,
-  "total_users": 42,
-  "active_peers": 2,
-  "pending_sync_tasks": 0,
-  "proxy_artifact_count": 314,
-  "proxy_storage_bytes": 10737418240
-}
-```
-
-`total_storage_bytes` already includes proxy-cached and OCI layer/config blob bytes; `proxy_storage_bytes` is a breakdown of that total, not a separate figure to add on top.
-
-### POST /admin/cleanup
-
-Run garbage collection (admin only).
-
-### POST /admin/reindex
-
-Reindex search database (admin only).
-
-### GET /admin/audit
-
-Query the audit log (admin only). *(Added in v1.4.0.)* Returns recorded audit events newest-first.
-
-**Query Parameters:**
-- `user_id` (uuid): Filter by acting/subject user id
-- `action` (string): Filter by action (e.g. `LOGIN`, `USER_CREATED`, `ARTIFACT_DOWNLOADED`)
-- `resource_type` (string): Filter by resource type (e.g. `user`, `repository`, `artifact`)
-- `resource_id` (uuid): Filter by the affected resource id
-- `correlation_id` (string): Filter by exact request correlation ID
-- `from` (RFC 3339): Inclusive lower time bound
-- `to` (RFC 3339): Inclusive upper time bound
-- `page` (number): 1-based page (default 1)
-- `per_page` (number): Page size (default 50, max 200)
-
-**Response:**
-
-```json
-{
-  "items": [
-    {
-      "id": "a1b2c3d4-...",
-      "user_id": "b1d2c3e4-...",
-      "actor_username": "alice",
-      "action": "ARTIFACT_DOWNLOADED",
-      "resource_type": "artifact",
-      "resource_id": "c1d2e3f4-...",
-      "details": {},
-      "ip_address": "203.0.113.10",
-      "correlation_id": "req-abc123",
-      "created_at": "2026-02-01T12:00:00Z"
-    }
-  ],
-  "total": 1284,
-  "page": 1,
-  "per_page": 50
-}
-```
-
-`actor_username` is `null` for system/non-user actors and for actors that have since been deleted. `correlation_id` is a string (caller-supplied values and W3C trace IDs are not UUIDs).
-
-### GET /admin/downloads
-
-List attributed download telemetry (admin only). *(Added in v1.4.0.)* Download attribution is sensitive, so this surface is admin-only.
-
-**Query Parameters:**
-- `artifact_id` (uuid): Filter to downloads of one artifact
-- `user_id` (uuid): Filter to downloads by one user
-- `ip` (string): Filter to downloads from one client IP (exact match)
-- `from` (RFC 3339): Inclusive lower bound on `downloaded_at`
-- `to` (RFC 3339): Inclusive upper bound on `downloaded_at`
-- `page` (number): 1-based page (default 1)
-- `per_page` (number): Page size (default 20, max 100)
-
-**Response:**
-
-```json
-{
-  "downloads": [
-    {
-      "artifact_id": "c1d2e3f4-...",
-      "user_id": "b1d2c3e4-...",
-      "username": "alice",
-      "ip_address": "203.0.113.10",
-      "user_agent": "docker/24.0.5",
-      "downloaded_at": "2026-02-01T12:00:00Z"
-    }
-  ],
-  "total": 42,
-  "page": 1,
-  "per_page": 20
-}
-```
-
-`ip_address` is `null` for legacy rows and unresolvable clients; `username` is `null` for anonymous downloads or deleted users.
-
-### GET /admin/downloads/by-ip/:ip
-
-Downloads originating from one client IP — "what did this network location pull?" (admin only). The `:ip` path segment must be a valid IP address and overrides the `ip` filter. Accepts the same `artifact_id`, `user_id`, `from`, `to`, `page`, and `per_page` query parameters; returns the same envelope as `GET /admin/downloads`.
-
-**Errors:** `400` invalid IP address.
-
-### GET /admin/downloads/by-user/:user_id
-
-Downloads performed by one user — "what did this user pull?" (admin only). The `:user_id` path segment overrides the `user_id` filter. Accepts the same `artifact_id`, `ip`, `from`, `to`, `page`, and `per_page` query parameters; returns the same envelope as `GET /admin/downloads`.
-
-### GET /admin/security/cve/:cve_id/blast-radius
-
-Blast-radius report for a CVE (admin only): who downloaded any artifact flagged with the CVE, and how exposed the repositories holding those artifacts are. *(Added in v1.5.0.)*
-
-**Query Parameters:**
-- `from` (RFC 3339): Inclusive lower bound on `downloaded_at`
-- `to` (RFC 3339): Inclusive upper bound on `downloaded_at`
-- `page` (number): 1-based page over the downloaders list (default 1)
-- `per_page` (number): Downloaders per page (default 20, max 100)
-
-**Response:**
-
-```json
-{
-  "target": { "kind": "cve", "value": "CVE-2021-44228" },
-  "summary": {
-    "affected_artifact_count": 4,
-    "affected_repo_count": 2,
-    "downloader_user_count": 3,
-    "anonymous_download_present": true,
-    "distinct_ip_count": 7,
-    "total_download_count": 19
-  },
-  "affected_repos": [
-    {
-      "repository_id": "d1e2f3a4-...",
-      "repository_key": "libs-release",
-      "is_public": false,
-      "access_scope": "restricted_acl"
-    }
-  ],
-  "downloaders": [
-    {
-      "user_id": "b1d2c3e4-...",
-      "username": "alice",
-      "download_count": 5,
-      "distinct_ip_count": 2,
-      "first_download": "2026-01-10T09:00:00Z",
-      "last_download": "2026-02-01T12:00:00Z",
-      "ip_addresses": ["203.0.113.10", "198.51.100.4"]
-    }
-  ],
-  "total_downloaders": 3,
-  "page": 1,
-  "per_page": 20
-}
-```
-
-Notes:
-- `access_scope` classifies each repository as `public`, `restricted_acl` (private with at least one explicit ACL row), or `restricted_roles` (private with no ACL rows; access flows through roles).
-- `affected_repos` lists every repository containing an affected artifact (downloaded or not), bounded to 200 entries.
-- Each downloader's `ip_addresses` is a bounded sample of at most 50 distinct IPs; the counts (`distinct_ip_count`, etc.) stay exact.
-- `downloaders` with a `null` `user_id`/`username` is the aggregated anonymous bucket, which counts as one entry in `total_downloaders`.
-
-**Errors:** `400` empty/invalid parameter.
-
-### GET /admin/security/artifact/:artifact_id/blast-radius
-
-Blast-radius report for one artifact (admin only): who downloaded it, regardless of which CVE flagged it. *(Added in v1.5.0.)* Same query parameters and response shape as the CVE blast-radius endpoint, with `target.kind` set to `artifact`.
-
-### GET /admin/ci-oidc
-
-List configured CI OIDC providers (admin only). *(Added in v1.4.0.)* Provider config powers the keyless `POST /auth/ci/token` exchange.
-
-### POST /admin/ci-oidc
-
-Create a CI OIDC provider (admin only).
-
-### GET /admin/ci-oidc/:id
-
-Get a CI OIDC provider (admin only).
-
-### PUT /admin/ci-oidc/:id
-
-Update a CI OIDC provider (admin only).
-
-### DELETE /admin/ci-oidc/:id
-
-Delete a CI OIDC provider (admin only).
-
-### PATCH /admin/ci-oidc/:id/toggle
-
-Enable/disable a CI OIDC provider (admin only).
-
-### GET /admin/ci-oidc/:id/mappings
-
-List identity mappings for a provider (admin only). Mappings are also created (`POST`), read/updated/deleted (`GET`/`PUT`/`DELETE /admin/ci-oidc/:id/mappings/:mid`), and toggled (`PATCH /admin/ci-oidc/:id/mappings/:mid/toggle`).
-
----
-
-## Search Endpoints
-
-### GET /search/quick
-
-Quick search across artifacts.
-
-**Query Parameters:**
-- `q` (string): Search query
-- `limit` (number): Max results (default: 10)
-
-**Response:**
-
-```json
-{
-  "results": [
-    {
-      "type": "artifact",
-      "name": "my-app",
-      "version": "1.2.3",
-      "repository": "my-docker-repo",
-      "score": 0.95
-    }
-  ]
-}
-```
-
-### GET /search/advanced
-
-Advanced search with filters.
-
-**Query Parameters:**
-- `query` (string): Search query
-- `format` (string): Filter by format
-- `repository` (string): Filter by repository
-- `min_date` (ISO date): Uploaded after
-- `max_date` (ISO date): Uploaded before
-
-### GET /search/checksum
-
-Search by checksum.
-
-**Query Parameters:**
-- `checksum` (string): MD5, SHA1, or SHA256 hash
-
-### GET /search/suggest
-
-Get search suggestions.
-
-**Query Parameters:**
-- `q` (string): Partial query
-
----
-
-## Peer Endpoints
-
-### GET /peers
-
-List peers (admin only).
-
-### POST /peers
-
-Register peer (admin only).
-
-### DELETE /peers/:id
-
-Deregister peer (admin only).
-
-### POST /peers/:id/repositories
-
-Assign repository to peer.
-
----
-
-## Migration Endpoints
-
-### GET /migrations
-
-List migration jobs.
-
-### POST /migrations
-
-Create migration from Artifactory.
-
-**Request:**
-
-```json
-{
-  "source_url": "https://artifactory.example.com",
-  "source_username": "admin",
-  "source_password": "password",
-  "repositories": ["libs-release", "libs-snapshot"]
-}
-```
-
-### GET /migrations/:id
-
-Get migration status.
-
----
-
-## Signing Endpoints
-
-### GET /signing/keys
-
-List signing keys.
-
-### POST /signing/keys
-
-Generate signing key pair.
-
-### POST /signing/artifacts/:artifact_id/sign
-
-Sign one hosted artifact with its repository's active signing key and record the attestation that the promotion `require_signature` gate reads (admin only). There is no request body. Proxy-cached remote artifacts cannot be signed.
-
-**Response:**
-
-```json
-{
-  "artifact_id": "artifact-456",
-  "key_id": "key-123",
-  "algorithm": "rsa4096",
-  "signature_sha256": "9f86d08..."
-}
-```
-
-**Errors:** `404` when the artifact does not exist or is not eligible, `409` when the repository has no active signing key or config.
-
-### Key and repository signing routes
-
-`GET`/`DELETE /signing/keys/:key_id`, `POST /signing/keys/:key_id/revoke`, `POST /signing/keys/:key_id/rotate`, `GET /signing/keys/:key_id/public`, `GET`/`POST /signing/repositories/:repo_id/config` and `GET /signing/repositories/:repo_id/public-key` are described in [Signing Key Management](/docs/security/signing#signing-key-management). There is no signature-verification endpoint.
-
----
-
-## OCI Distribution Token
-
-### GET /v2/token
-
-The OCI/Distribution bearer-token endpoint used by Docker/OCI clients (registry root, **not** under `/api/v1`). The issued token is derived from the authenticated identity's permissions, not from the requested scope.
-
-Two behaviors were tightened in v1.5.1:
-
-- **Repeated `?scope=` parameters are honored.** The OCI token spec permits multiple `scope` query parameters, and clients such as kaniko/BuildKit send one per resource (e.g. a push target plus a base-image repo for a cross-repo blob mount). The endpoint now ignores the repeated `scope` values instead of rejecting the request with `400 duplicate field scope`.
-- **API-token repository allow-lists are enforced.** When the caller authenticates with an API token that declares an `allowed_repo_ids` allow-list, that allow-list is carried into the minted OCI bearer and enforced by the resource handlers on pull/push — a ceiling that applies even to admins. JWT/password credentials (no allow-list) are unaffected.
-
----
-
-## Error Responses
-
-All errors follow this format:
-
-```json
-{
-  "error": {
-    "code": "NOT_FOUND",
-    "message": "Repository not found",
-    "details": {}
-  }
-}
-```
-
-**Common HTTP Status Codes:**
-- `200`: Success
-- `201`: Created
-- `204`: No Content
-- `400`: Bad Request
-- `401`: Unauthorized
-- `403`: Forbidden (including demo mode)
-- `404`: Not Found
-- `409`: Conflict
-- `500`: Internal Server Error
-
----
-
-## Rate Limiting
-
-API requests are rate limited:
-
-**Headers:**
-```
-X-RateLimit-Limit: 1000
-X-RateLimit-Remaining: 999
-X-RateLimit-Reset: 1612137600
-```
-
-**Exceeded:**
-```
-429 Too Many Requests
-Retry-After: 60
-```
+- `enabled` is required. An enabled list with no entries serves nothing. `false` keeps the entries but turns the filter off.
+- `scope` is `all_members` (the default) or `remote_only`, which leaves hosted members unfiltered. If you leave it out, the stored scope is kept. *Added in 1.11.9.* Earlier versions filter remote members only.
+- `name` is an exact package name or a pattern with `*` and `?`. Case doesn't matter.
+- `version` is an optional conda version spec, such as `2.2.3`, `2.2.*` or `>=2,<3`.
+- `subdirs` optionally limits the entry to platforms, such as `noarch` or `linux-64`.
+
+A package is served if any entry matches it. A list can have up to 10,000 entries, with names up to 128 bytes, version specs up to 256 bytes and 32 subdirs per entry. The change applies to the next request and is recorded in the audit log as `REPOSITORY_ALLOWLIST_CHANGED`. Index responses say how many packages were left out in the `X-AK-Allowlist-Dropped` header.
+
+`GET` on the same path returns the list. `DELETE` removes it, so everything is served again.
+
+## Docker and OCI tokens
+
+Docker and OCI clients get their token from `GET /v2/token`, at the root of the server. What the token can do depends on your permissions, not on the `scope` in the request. If you log in with an API token that is restricted to repositories, the restriction also applies to the OCI token.
+
+## Operations
+
+| Area | Operations |
+|---|---|
+| Sign-in and users | [Authentication](/docs/reference/api/auth/), [Single sign-on](/docs/reference/api/sso/), [Users](/docs/reference/api/users/), [Groups](/docs/reference/api/groups/), [Service accounts](/docs/reference/api/service-accounts/), [Permissions](/docs/reference/api/permissions/), [Projects](/docs/reference/api/projects/) |
+| Repositories | [Repositories](/docs/reference/api/repositories/), [Repository tokens](/docs/reference/api/repository-tokens/), [Repository labels](/docs/reference/api/repository-labels/), [Email subscriptions](/docs/reference/api/email-subscriptions/), [Lifecycle](/docs/reference/api/lifecycle/) |
+| Artifacts and packages | [Artifacts](/docs/reference/api/artifacts/), [Artifact labels](/docs/reference/api/artifact-labels/), [Uploads](/docs/reference/api/uploads/), [Packages](/docs/reference/api/packages/), [Search](/docs/reference/api/search/), [Builds](/docs/reference/api/builds/), [Image builds](/docs/reference/api/image-builds/), [Promotion](/docs/reference/api/promotion/), [Approval](/docs/reference/api/approval/) |
+| Formats | [Conda](/docs/reference/api/conda/), [Environments](/docs/reference/api/environments/), [MCP servers](/docs/reference/api/mcp/), [PyPI](/docs/reference/api/pypi/), [Plugins and formats](/docs/reference/api/plugins/) |
+| Security | [Security](/docs/reference/api/security/), [SBOM](/docs/reference/api/sbom/), [Signing](/docs/reference/api/signing/), [Attestations](/docs/reference/api/attestations/), [Quality gates and health](/docs/reference/api/quality/), [Quarantine](/docs/reference/api/quarantine/), [Download holds](/docs/reference/api/holds/), [Age gate](/docs/reference/api/age-gate/), [Curation](/docs/reference/api/curation/) |
+| Replication and migration | [Peers and sync policies](/docs/reference/api/peers/), [Peer instance labels](/docs/reference/api/peer-instance-labels/), [Migration](/docs/reference/api/migration/), [Bundles](/docs/reference/api/bundles/) |
+| Administration | [Administration](/docs/reference/api/admin/), [Analytics](/docs/reference/api/analytics/), [Monitoring](/docs/reference/api/monitoring/), [Telemetry](/docs/reference/api/telemetry/), [Banners](/docs/reference/api/banners/), [Webhooks](/docs/reference/api/webhooks/), [Events](/docs/reference/api/events/), [System](/docs/reference/api/system/), [Health checks and metrics](/docs/reference/api/health/) |

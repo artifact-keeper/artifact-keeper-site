@@ -17,6 +17,8 @@ MCP server catalog, sync, namespace proofs and introspection jobs. This page is 
 GET /api/v1/admin/mcp/namespace-proofs
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Instance admin.
 
 | Status | Description | Body |
@@ -30,6 +32,8 @@ GET /api/v1/admin/mcp/namespace-proofs
 ```http
 POST /api/v1/admin/mcp/namespace-proofs
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Instance admin.
 
@@ -47,6 +51,8 @@ POST /api/v1/admin/mcp/namespace-proofs
 ```http
 GET /api/v1/admin/mcp/namespace-proofs/{id}
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Instance admin.
 
@@ -67,6 +73,8 @@ GET /api/v1/admin/mcp/namespace-proofs/{id}
 DELETE /api/v1/admin/mcp/namespace-proofs/{id}
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |
@@ -85,6 +93,8 @@ DELETE /api/v1/admin/mcp/namespace-proofs/{id}
 ```http
 POST /api/v1/admin/mcp/namespace-proofs/{id}/verify
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Instance admin.
 
@@ -105,6 +115,8 @@ POST /api/v1/admin/mcp/namespace-proofs/{id}/verify
 POST /api/v1/mcp/introspection/jobs/claim
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Any signed-in user or API token. API tokens need the `mcp:introspect` scope. Any other token is refused with 403.
 
 **Request body:** object. `{kinds?: ["remote_probe" | "sandbox_run"], workerId?}`
@@ -123,6 +135,8 @@ POST /api/v1/mcp/introspection/jobs/claim
 ```http
 POST /api/v1/mcp/introspection/jobs/{id}/complete
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Any signed-in user or API token. API tokens need the `mcp:introspect` scope. Any other token is refused with 403.
 
@@ -147,6 +161,8 @@ POST /api/v1/mcp/introspection/jobs/{id}/complete
 GET /api/v1/mcp/pending-summary
 ```
 
+*Added in 1.12.0.*
+
 **Access:** A signed-in user or API token. You only get data from repositories you can read. API tokens need the `read:repositories` scope.
 
 | Status | Description | Body |
@@ -160,6 +176,8 @@ GET /api/v1/mcp/pending-summary
 ```http
 GET /api/v1/repositories/{key}/mcp/catalog
 ```
+
+*Added in 1.12.0.*
 
 **Access:** A signed-in user or API token. You only get data from repositories you can read. API tokens need the `read:repositories` scope.
 
@@ -188,6 +206,8 @@ GET /api/v1/repositories/{key}/mcp/catalog
 POST /api/v1/repositories/{key}/mcp/catalog/bulk-approve
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
 | Parameter | In | Type | Required | Description |
@@ -209,6 +229,8 @@ POST /api/v1/repositories/{key}/mcp/catalog/bulk-approve
 ```http
 POST /api/v1/repositories/{key}/mcp/catalog/bulk-block
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
@@ -232,6 +254,8 @@ POST /api/v1/repositories/{key}/mcp/catalog/bulk-block
 POST /api/v1/repositories/{key}/mcp/catalog/bulk-decide
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
 | Parameter | In | Type | Required | Description |
@@ -252,6 +276,8 @@ POST /api/v1/repositories/{key}/mcp/catalog/bulk-decide
 ```http
 POST /api/v1/repositories/{key}/mcp/catalog/pins
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
@@ -277,6 +303,8 @@ POST /api/v1/repositories/{key}/mcp/catalog/pins
 GET /api/v1/repositories/{key}/mcp/catalog/servers/{serverName}
 ```
 
+*Added in 1.12.0.*
+
 **Access:** A signed-in user or API token. You only get data from repositories you can read. API tokens need the `read:repositories` scope.
 
 | Parameter | In | Type | Required | Description |
@@ -296,6 +324,8 @@ GET /api/v1/repositories/{key}/mcp/catalog/servers/{serverName}
 ```http
 POST /api/v1/repositories/{key}/mcp/catalog/{id}/request-approval
 ```
+
+*Added in 1.12.0.*
 
 **Access:** A signed-in user or API token. You only get data from repositories you can read. API tokens need the `read:repositories` scope.
 
@@ -317,6 +347,8 @@ POST /api/v1/repositories/{key}/mcp/catalog/{id}/request-approval
 ```http
 POST /api/v1/repositories/{key}/mcp/catalog/{id}/{decision}
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
@@ -344,6 +376,8 @@ POST /api/v1/repositories/{key}/mcp/catalog/{id}/{decision}
 POST /api/v1/repositories/{key}/mcp/seed
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope. An API token with `trigger:sync` and write access to the repository also works.
 
 | Parameter | In | Type | Required | Description |
@@ -368,6 +402,8 @@ POST /api/v1/repositories/{key}/mcp/seed
 GET /api/v1/repositories/{key}/mcp/seed/{job_id}
 ```
 
+*Added in 1.12.0.*
+
 **Access:** A signed-in user or API token. You only get data from repositories you can read. API tokens need the `read:repositories` scope.
 
 | Parameter | In | Type | Required | Description |
@@ -387,6 +423,8 @@ GET /api/v1/repositories/{key}/mcp/seed/{job_id}
 ```http
 GET /api/v1/repositories/{key}/mcp/servers/{name}/versions/{version}/health
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Optional. Without credentials you can reach public repositories only.
 
@@ -408,6 +446,8 @@ GET /api/v1/repositories/{key}/mcp/servers/{name}/versions/{version}/health
 ```http
 GET /api/v1/repositories/{key}/mcp/servers/{ns}/{name}/versions/{version}/health
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Optional. Without credentials you can reach public repositories only.
 
@@ -431,6 +471,8 @@ GET /api/v1/repositories/{key}/mcp/servers/{ns}/{name}/versions/{version}/health
 GET /api/v1/repositories/{key}/mcp/sync
 ```
 
+*Added in 1.12.0.*
+
 **Access:** A signed-in user or API token. You only get data from repositories you can read. API tokens need the `read:repositories` scope.
 
 | Parameter | In | Type | Required | Description |
@@ -448,6 +490,8 @@ GET /api/v1/repositories/{key}/mcp/sync
 ```http
 POST /api/v1/repositories/{key}/mcp/sync
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope. An API token with `trigger:sync` and write access to the repository also works.
 

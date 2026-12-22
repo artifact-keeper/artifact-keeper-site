@@ -188,6 +188,8 @@ DELETE /api/v1/service-accounts/{id}/tokens/{token_id}
 GET /api/v1/service-accounts/{id}/tokens/{token_id}/scope-analysis
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Instance admin.
 
 | Parameter | In | Type | Required | Description |

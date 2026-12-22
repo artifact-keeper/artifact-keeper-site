@@ -374,6 +374,8 @@ Answers 200 even when the path isn't cached.
 POST /api/v1/repositories/{key}/cache/seed
 ```
 
+*Added in 1.12.0.*
+
 Each item is fetched like a client download, so the upstream filter, cache cap and scan rules apply.
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
@@ -398,6 +400,8 @@ Each item is fetched like a client download, so the upstream filter, cache cap a
 ```http
 GET /api/v1/repositories/{key}/cache/seed/{job_id}
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `read:repositories` scope.
 
@@ -611,6 +615,8 @@ PUT /api/v1/repositories/{key}/npm-scope-policy
 GET /api/v1/repositories/{key}/on-upstream-not-found
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Optional. Without credentials you can reach public repositories only.
 
 | Parameter | In | Type | Required | Description |
@@ -627,6 +633,8 @@ GET /api/v1/repositories/{key}/on-upstream-not-found
 ```http
 PUT /api/v1/repositories/{key}/on-upstream-not-found
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
@@ -650,6 +658,8 @@ PUT /api/v1/repositories/{key}/on-upstream-not-found
 GET /api/v1/repositories/{key}/proxy-cache-cap
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Admin permission on the repository. API tokens need the `read:repositories` scope.
 
 | Parameter | In | Type | Required | Description |
@@ -669,6 +679,8 @@ GET /api/v1/repositories/{key}/proxy-cache-cap
 ```http
 PUT /api/v1/repositories/{key}/proxy-cache-cap
 ```
+
+*Added in 1.12.0.*
 
 When the cache goes over the cap, the least recently used entries are removed. An object larger than the cap is served but not cached.
 
@@ -693,6 +705,8 @@ When the cache goes over the cap, the least recently used entries are removed. A
 ```http
 DELETE /api/v1/repositories/{key}/proxy-cache-cap
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
@@ -836,6 +850,8 @@ DELETE /api/v1/repositories/{key}/routing-rules
 POST /api/v1/repositories/{key}/rpm/repodata/rebuild
 ```
 
+*Added in 1.12.0.*
+
 With `wait=true`, it answers once the metadata includes every publish made before the call.
 
 **Access:** Write permission on the repository. API tokens need the `write:repositories` scope.
@@ -864,6 +880,8 @@ With `wait=true`, it answers once the metadata includes every publish made befor
 GET /api/v1/repositories/{key}/stale-if-error-grace
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Optional. Without credentials you can reach public repositories only.
 
 | Parameter | In | Type | Required | Description |
@@ -880,6 +898,8 @@ GET /api/v1/repositories/{key}/stale-if-error-grace
 ```http
 PUT /api/v1/repositories/{key}/stale-if-error-grace
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
@@ -1072,6 +1092,8 @@ DELETE /api/v1/repositories/{key}/upstream-filter
 GET /api/v1/repositories/{key}/upstream-limits
 ```
 
+*Added in 1.13.0.*
+
 **Access:** Optional. Without credentials you can reach public repositories only.
 
 | Parameter | In | Type | Required | Description |
@@ -1088,6 +1110,8 @@ GET /api/v1/repositories/{key}/upstream-limits
 ```http
 PUT /api/v1/repositories/{key}/upstream-limits
 ```
+
+*Added in 1.13.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
@@ -1111,6 +1135,8 @@ PUT /api/v1/repositories/{key}/upstream-limits
 GET /api/v1/repositories/{key}/upstream-mode
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Optional. Without credentials you can reach public repositories only.
 
 | Parameter | In | Type | Required | Description |
@@ -1127,6 +1153,8 @@ GET /api/v1/repositories/{key}/upstream-mode
 ```http
 PUT /api/v1/repositories/{key}/upstream-mode
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
@@ -1167,6 +1195,8 @@ GET /api/v1/repositories/{key}/versions/{path}
 ```http
 GET /api/v1/repository-deletions/{id}
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Any signed-in user or API token. Only the user who started the delete, or an admin.
 

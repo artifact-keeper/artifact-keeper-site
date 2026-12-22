@@ -155,6 +155,8 @@ PUT /api/v1/repositories/{key}/age-gate
 GET /api/v1/repositories/{key}/age-gate/reviews
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Admin permission on the repository. API tokens need the `read:repositories` scope.
 
 | Parameter | In | Type | Required | Description |
@@ -177,6 +179,8 @@ GET /api/v1/repositories/{key}/age-gate/reviews
 GET /api/v1/repositories/{key}/age-gate/reviews/{id}
 ```
 
+*Added in 1.12.0.*
+
 **Access:** Admin permission on the repository. API tokens need the `read:repositories` scope.
 
 | Parameter | In | Type | Required | Description |
@@ -196,6 +200,8 @@ GET /api/v1/repositories/{key}/age-gate/reviews/{id}
 ```http
 POST /api/v1/repositories/{key}/age-gate/reviews/{id}/{decision}
 ```
+
+*Added in 1.12.0.*
 
 **Access:** Admin permission on the repository. API tokens need the `write:repositories` scope.
 
