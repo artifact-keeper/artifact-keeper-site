@@ -181,7 +181,7 @@ Like remote repos, virtual repositories are **read-only**. Uploads must target a
 
 ### Access
 
-Members keep their own permissions. **To read through a virtual, the principal needs read on each member it should see; a grant on the virtual alone yields an empty channel.** For example, a group granted `read` on a Maven virtual but not on its remote member gets a 404 for every artifact requested through the virtual. See [Virtual Repositories](/docs/advanced/auth#virtual-repositories) for a group-grant example and the `X-AK-Virtual-Members-Notice` header the listing endpoints add in that case.
+Members keep their own permissions. **To read through a virtual, the principal needs read on each private member it should see.** Public and internal members need no grant for a signed-in user. If every member is private, a grant on the virtual alone yields an empty channel. For example, a group granted `read` on a Maven virtual whose only member is a private remote, but not on that remote, gets a 404 for every artifact requested through the virtual. See [Virtual Repositories](/docs/advanced/auth#virtual-repositories) for a group-grant example and the `X-AK-Virtual-Members-Notice` header the listing endpoints add in that case.
 
 ### npm scope policy (v1.5.1)
 
