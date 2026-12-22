@@ -249,9 +249,11 @@ HTTPS_PORT=8443
 
 ### Login Works but API Returns 401
 
-If you can submit the login form without errors but the UI redirects back to login (or the network tab shows 401 "Missing authorization header" on API calls), auth cookies are likely being dropped by the browser. This happens when the backend runs in production mode (`ENVIRONMENT=production`, the default) but the browser connects over HTTP instead of HTTPS. Production cookies have the `Secure` flag, which browsers enforce strictly.
+If you can submit the login form without errors but the UI redirects back to login (or the network tab shows 401 "Missing authorization header" on API calls), auth cookies are likely being dropped by the browser. This happens when the cookies have the `Secure` flag but the browser connects over HTTP. The backend sets the flag when `ENVIRONMENT` is not `development` and either `AK_ENFORCE_HTTPS=true` is set or the proxy sends `X-Forwarded-Proto: https`.
 
-Fix: configure TLS on your reverse proxy, or set `ENVIRONMENT=development` on the backend for HTTP-only setups. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy) for details.
+Fix: configure TLS on your reverse proxy. For HTTP-only setups, remove `AK_ENFORCE_HTTPS` and make the proxy send the real scheme.
+
+The Compose file defaults to `ENVIRONMENT=development`, which never sets the `Secure` flag. For production, set `ENVIRONMENT=production` in `.env` and see [Reverse Proxy & TLS](/docs/deployment/reverse-proxy).
 
 ### Corporate proxy / all services show 503 unhealthy
 
