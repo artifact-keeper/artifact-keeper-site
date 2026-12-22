@@ -15,10 +15,11 @@ Configure Artifact Keeper using environment variables. This page provides a comp
 |----------|----------|---------|-------------|
 | `BIND_ADDRESS` | No | `0.0.0.0:8080` | HTTP server bind address in `host:port` form. (There is no separate `PORT`/`HOST` variable.) |
 | `RUST_LOG` | No | `info` | Log level (trace, debug, info, warn, error) |
-| `LOG_FORMAT` | No | `json` | Log format (json, pretty, compact) |
+| `LOG_FORMAT` | No | `pretty` | Diagnostics stdout log format. Accepted values are `pretty` (human-readable multi-line) and `json` (one JSON object per line, for structured stdout collection). Unrecognized values fall back to `pretty`. |
+| `LOG_PROBE_REQUESTS` | No | `false` | Log the per-request "Request completed" line for health/readiness/liveness probe endpoints (`/health`, `/healthz`, `/ready`, `/readyz`, `/livez`). Off by default so probe polling does not bury real request logs; a non-2xx probe response is always logged. Read once at first request. |
 | `ENVIRONMENT` | No | `production` | Runtime environment. Set to `development` to disable the `Secure` flag on auth cookies, allowing cookie-based auth over plain HTTP. See [Reverse Proxy & TLS](/docs/deployment/reverse-proxy). |
 | `DEMO_MODE` | No | `false` | Enable demo mode (read-only) |
-| `AK_EXTERNAL_URL` | No | - | Public base URL (e.g., `https://registry.example.com`). See [Network Security](#network-security) for the full behavior. |
+| `BASE_URL` | No | - | Public base URL (e.g., https://registry.example.com) |
 
 ## Database
 
@@ -46,6 +47,7 @@ Configure Artifact Keeper using environment variables. This page provides a comp
 | `SSO_ENCRYPTION_KEY` | No | - | Encryption key for storing OIDC/LDAP/SAML client secrets in the database |
 | `REQUIRE_HTTPS` | No | `false` | Require HTTPS for all connections |
 | `ALLOW_LOCAL_ADMIN_LOGIN` | No | `false` | When SSO is enabled, local login is disabled by default. Set to `true` to allow the built-in admin account to log in with local credentials even when SSO providers are configured. Intended as a break-glass recovery mechanism. See [Authentication Security](/docs/security/authentication). |
+| `SETUP_PASSWORD_HINT` | No | - | Free-text hint shown alongside the setup lock, telling operators how to retrieve the generated admin password (e.g. a `kubectl exec` command or a link to internal documentation). Leave unset to keep the built-in Docker Compose default. Whitespace-only values are ignored. |
 
 Login attempt limits are configured in the [Rate Limiting](#rate-limiting) section, and brute-force lockout in [Account Lockout](#account-lockout) below.
 
@@ -79,6 +81,12 @@ These settings apply to local users only. SSO users authenticate through their i
 | `QUARANTINE_ENABLED` | No | `false` | Hold newly uploaded artifacts in quarantine until security scanning completes or the hold period expires. Downloads return 409 while an artifact is quarantined. |
 | `QUARANTINE_DURATION_MINUTES` | No | `60` | Default quarantine hold period in minutes. Per-repository overrides are available via the `repository_config` table keys `quarantine_enabled` and `quarantine_duration_minutes`. |
 
+## Repository Metadata Signing
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `SIGNATURE_EXPIRY_SECONDS` | No | `604800` | Validity window (seconds) stamped on OpenPGP repository-metadata signatures (Debian `InRelease` / `Release.gpg`, RPM `repomd.xml.asc`). The registry re-signs on request; mirrors that copy a signature once must refresh within this window. Clamped to 7200-31536000; `0` disables the expiry. See [Signing](/docs/security/signing/#signature-expiry-and-mirrors). |
+
 ## LDAP Integration
 
 | Variable | Required | Default | Description |
@@ -111,12 +119,12 @@ set.
 | `OIDC_SCOPES` | No | `openid profile email` | OIDC scopes, space-separated |
 | `OIDC_USERNAME_CLAIM` | No | `preferred_username` | OIDC claim for username |
 | `OIDC_EMAIL_CLAIM` | No | `email` | OIDC claim for email |
-| `OIDC_NAME_CLAIM` | No | `name` | OIDC claim for display name |
-| `OIDC_GROUPS_CLAIM` | No | `groups` | OIDC claim for groups — see below |
-| `OIDC_MAP_GROUPS_TO_GROUPS` | No | `false` | Sync IdP group membership to matching local groups on login |
-| `OIDC_PKCE_ENABLED` | No | `true` | Enable PKCE for the authorization code flow |
-| `OIDC_ADMIN_GROUP` | No | - | OIDC group whose members are granted admin rights on login |
-| `OIDC_AUTO_CREATE_USERS` | No | `true` | Create a local account on first OIDC login |
+| `OIDC_NAME_CLAIM` | No | `name` | OIDC claim for full name |
+| `OIDC_GROUPS_CLAIM` | No | `groups` | OIDC claim for groups |
+| `OIDC_MAP_GROUPS_TO_GROUPS` | No | `false` | Reflect OIDC group claims as local Artifact Keeper groups. Accepts `true`/`1` or `false`/`0`. |
+| `OIDC_AUTO_CREATE_USERS` | No | `true` | Auto-provision users on first OIDC login. Accepts `true`/`1` or `false`/`0`. |
+| `OIDC_PKCE_ENABLED` | No | `true` | Enable PKCE (S256) on the authorization request. Accepts `true`/`1` or `false`/`0`. |
+| `OIDC_ADMIN_GROUP` | No | - | OIDC group that decides admin rights. While it is set, each OIDC login grants admin to members of the group and removes it from everyone else. Unset, logins leave admin rights unchanged. |
 
 \* `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` are individually optional,
 but all three are required together to activate env-based OIDC bootstrap.
@@ -126,17 +134,16 @@ label: **"Sign in with `{OIDC_NAME}`"** (e.g. `OIDC_NAME=Apps-SSO` → "Sign in 
 Apps-SSO"). If left unset, the login page shows a generic "Sign in with SSO (OIDC)"
 label rather than the literal word "default". This same value is also the key used
 to match the provider on every restart — see "Env-bootstrap reconciliation" below
-before renaming an existing deployment.
+before changing it on an existing deployment.
 
 **`OIDC_REDIRECT_URI`** defaults to `{external-url}/api/v1/auth/sso/oidc/callback`,
 where `{external-url}` is `AK_EXTERNAL_URL` if you've set it, otherwise it's
 auto-detected from the incoming request (reverse-proxy headers, then the `Host`
-header). Set `AK_EXTERNAL_URL` explicitly for a stable, spoof-proof value rather than
-relying on auto-detection. Only set `OIDC_REDIRECT_URI` itself if you need to
-override that computed value. Note this callback path (no provider ID in it) is for
-the **env-bootstrapped** provider only — providers created via the Admin UI/API
-instead use `{external-url}/api/v1/auth/sso/oidc/{provider_id}/callback`, where
-`{provider_id}` is the provider's UUID shown in the admin SSO settings page.
+header). If `RATE_LIMIT_TRUSTED_PROXY_CIDRS` is set, the reverse-proxy headers count
+only when the request comes from one of those ranges. Set `AK_EXTERNAL_URL`
+explicitly for a stable, spoof-proof value rather than relying on auto-detection. Only set `OIDC_REDIRECT_URI` itself if you need to
+override that computed value. Every OIDC provider, whether bootstrapped from the
+environment or created through the admin API, uses this callback path by default.
 
 **`OIDC_GROUPS_CLAIM`**, when unset, falls back to trying `groups_direct` and then
 `roles` (useful for IdPs like GitLab that publish direct group membership under
@@ -158,11 +165,15 @@ restart, matched by `OIDC_NAME` (or `default` if unset):
   anything and logs a warning, rather than silently creating a duplicate provider.
   To let env vars take over an existing provider, set `OIDC_NAME` to that provider's
   exact name (or rename the provider to match `OIDC_NAME` via the Admin UI).
-- **`OIDC_ISSUER`/`OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET` are later removed** — the
-  env-managed provider (matched by `OIDC_NAME`) is disabled, not deleted, so it
-  stops appearing on the login page. Re-setting the env vars and restarting
-  re-enables it. Providers created via the Admin UI/API are never touched by this
-  reconciliation, regardless of name.
+- **`OIDC_ISSUER`/`OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET` are later removed** — every
+  provider the environment still manages is disabled, not deleted, so it stops
+  appearing on the login page. Re-setting the env vars and restarting re-enables it.
+  Editing or toggling a provider through the Admin UI/API takes it over, and it is
+  then left enabled when the variables are removed. While the variables are set, the
+  next restart takes it back.
+
+The match is by name only, so a provider created through the Admin UI/API is updated
+too if its name equals `OIDC_NAME`. Providers with any other name are not updated.
 
 ## SAML Integration
 
@@ -193,6 +204,7 @@ All storage variables are read by the **backend** process.
 | `STORAGE_BACKEND` | No | `filesystem` | Storage backend type (`filesystem`, `s3`, `gcs`, `azure`) |
 | `STORAGE_PATH` | No | `/var/lib/artifact-keeper/artifacts` | Filesystem storage path |
 | `STORAGE_PATH_FORMAT` | No | `native` | Path layout: `native`, `artifactory` (JFrog-compatible), or `migration` (reads both during migration) |
+| `STORAGE_KEY_SCHEME` | No | `repo-scoped` | Storage key scheme for path-addressed format objects (Maven/sbt) on shared cloud backends (S3/GCS/Azure): `repo-scoped` writes `{format}/{repository_id}/{path}` so keys can never collide across repositories; `flat` keeps the legacy `{format}/{path}` layout. Reads fall back to the flat key, so existing objects stay readable either way. Filesystem storage is unaffected (already isolated per repository). |
 | `STORAGE_DIRECT_IO` | No | `false` | Enable direct I/O for large files |
 | `STORAGE_BUFFER_SIZE` | No | `1048576` | Buffer size in bytes (1 MB) |
 
@@ -372,11 +384,18 @@ Read by the **backend** process.
 | `METRICS_ENABLED` | No | `true` | Enable Prometheus metrics |
 | `METRICS_PATH` | No | `/metrics` | Metrics endpoint path |
 | `METRICS_PORT` | No | - | Port for an unauthenticated Prometheus metrics-only listener. When set, a second TCP listener serves only `GET /metrics` with no authentication. Intended for internal Prometheus scraping where the scraper cannot present credentials. Ensure this port is not reachable from untrusted networks. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | No | - | OTLP endpoint for distributed tracing (e.g., `http://jaeger:4317`). When unset, tracing exports are disabled and logging is stdout-only. |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `grpc` | Type of exporter for [OpenTelemetry](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/) (either `grpc` or `http/protobuf`) |
-| `OTEL_SERVICE_NAME` | No | `artifact-keeper` | Service name reported in traces |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | No | - | OTLP endpoint (e.g., `http://jaeger:4317`). Setting it turns on OpenTelemetry export; when unset, or set to an empty value, nothing is exported and logging is stdout-only. With `http/protobuf`, give the full traces URL ending in `/v1/traces`. Only traces are exported by default; see `OTEL_LOGS_EXPORTER` and `OTEL_METRICS_EXPORTER`. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | No | `grpc` | Type of exporter for [OpenTelemetry](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/) (either `grpc` or `http/protobuf`). Logs and metrics use the same protocol as traces. |
+| `OTEL_SERVICE_NAME` | No | `artifact-keeper` | Service name reported on every exported signal |
+| `OTEL_TRACES_EXPORTER` | No | `otlp` | `none` stops span export while the endpoint is set. Only `otlp` and `none` are recognised; any other value keeps the default and logs a startup warning. |
+| `OTEL_LOGS_EXPORTER` | No | `none` | **Off by default.** `otlp` also exports the diagnostics log as OpenTelemetry log records (with `trace_id`/`span_id`) to the collector; stdout is unchanged. Leave it off when the endpoint is a traces-only backend such as Tempo or Jaeger. Since 1.12.0. |
+| `OTEL_METRICS_EXPORTER` | No | `none` | **Off by default.** `otlp` pushes the `/metrics` instruments as OTLP metrics every `OTEL_METRIC_EXPORT_INTERVAL` ms (default `60000`); `/metrics` is unchanged. Leave it off when the endpoint is a traces-only backend. Since 1.12.0. |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | No | derived | Full URL for log records, used verbatim. Default: the shared endpoint with gRPC; with `http/protobuf`, the traces URL with `/v1/traces` replaced by `/v1/logs`. Since 1.12.0. |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | No | derived | Full URL for metrics, used verbatim. Default: as above, with `/v1/metrics`. Since 1.12.0. |
+| `OTEL_RESOURCE_ATTRIBUTES` | No | - | Extra resource attributes (`k=v,...`). Every signal carries `service.instance.id`, taken from here when set, else `HOSTNAME`, else a random id per process. |
 | `AUDIT_LOG_ENABLED` | No | `true` | Enable audit logging |
 | `AUDIT_LOG_PATH` | No | `/var/log/artifact-keeper/audit.log` | Audit log file path |
+| `AUDIT_STREAM` | No | `off` | Emit every recorded audit action as a self-contained NDJSON record on stdout, so it can be shipped to a SIEM by collecting stdout without polling the admin API or reading Postgres. `off` emits nothing; `stdout` emits one NDJSON audit record per line, matching the published schema at `backend/schemas/audit-event.v1.schema.json`. Independent of `LOG_FORMAT`, though pairing with `LOG_FORMAT=json` gives fully structured stdout. See the [audit log export reference](/docs/security/audit-log/#exporting-audit-events) for the schema. |
 
 ## Rate Limiting
 
@@ -444,10 +463,18 @@ Email delivery is disabled when `SMTP_HOST` is not set. Used for password expira
 |----------|----------|---------|-------------|
 | `SMTP_HOST` | No | - | SMTP server hostname. Email delivery is disabled when unset. |
 | `SMTP_PORT` | No | `587` | SMTP server port |
-| `SMTP_USERNAME` | No | - | SMTP username for authentication |
+| `SMTP_USERNAME` | No | - | SMTP username. With `SMTP_PASSWORD`, authenticates with AUTH PLAIN or LOGIN (NTLM and GSSAPI are not supported). Leave both unset to send without authenticating. |
 | `SMTP_PASSWORD` | No | - | SMTP password for authentication |
 | `SMTP_FROM_ADDRESS` | No | `noreply@artifact-keeper.local` | Default sender address |
-| `SMTP_TLS_MODE` | No | `starttls` | TLS mode: `starttls` (default), `tls`, or `none` |
+| `SMTP_TLS_MODE` | No | `starttls` | `starttls`: plaintext, then STARTTLS; fails if the server does not offer it. `starttls-opportunistic`: STARTTLS when the server offers it, otherwise unencrypted (like Forgejo's `smtp+starttls` and Nexus's "enable STARTTLS"); a STARTTLS that is offered but fails is still an error. `tls`: TLS from the first byte (SMTPS, usually port 465). `none`: plaintext only. |
+| `SMTP_TLS_CA_CERT` | No | - | Extra CA certificate(s) trusted for the SMTP server, as a PEM file path or the PEM text itself. Added to the system trust store. When unset, `CUSTOM_CA_CERT_PATH` applies to SMTP as well. |
+| `SMTP_TLS_SKIP_VERIFY` | No | `false` | `true` accepts any certificate and hostname from the SMTP server and logs a warning at startup. For testing only: it exposes the SMTP password to anyone on the network path. |
+
+Without any SMTP-specific setting, a private CA can also be trusted through OpenSSL's `SSL_CERT_FILE` (a PEM bundle that includes the CA; it replaces the system bundle, so include the public CAs you still need) or by mounting a bundle over `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` in the UBI image.
+
+When the admin SMTP test (`POST /api/v1/admin/smtp/test`) fails, the response (HTTP 502) carries the server's reply, what the server advertised before and after STARTTLS, and a one-line hint. A delivery that gets no SMTP reply within 60 seconds fails instead of waiting indefinitely.
+
+For on-prem Microsoft Exchange: the default client connector offers `AUTH LOGIN` only after STARTTLS, so use `SMTP_TLS_MODE=starttls` with credentials. `535 5.7.3 Authentication unsuccessful` means the credentials were refused; check that SMTP AUTH is allowed for the mailbox and connector, and try the username as `DOMAIN\user` and as `user@domain`. For an anonymous relay connector without TLS, use `SMTP_TLS_MODE=starttls-opportunistic` (or `none`) and leave `SMTP_USERNAME` and `SMTP_PASSWORD` unset.
 
 ## gRPC
 
@@ -464,11 +491,11 @@ Email delivery is disabled when `SMTP_HOST` is not set. Used for password expira
 
 ## Search (OpenSearch)
 
-Search is powered by [OpenSearch](https://opensearch.org/). When `OPENSEARCH_URL` is set, the backend indexes artifacts for full-text search. On first boot the backend auto-reindexes from PostgreSQL, so no data migration step is required. Read by the **backend** process.
+The enhanced search layer is powered by [OpenSearch](https://opensearch.org/). OpenSearch is optional: full-text search always works on PostgreSQL, and setting `OPENSEARCH_URL` adds typeahead, fuzzy matching, and global search across repositories. When `OPENSEARCH_URL` is set, the backend indexes artifacts into OpenSearch; on first boot it auto-reindexes from PostgreSQL, so no data migration step is required. Read by the **backend** process.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENSEARCH_URL` | No | - | OpenSearch server URL (e.g., `https://opensearch:9200`). Search is disabled when unset. |
+| `OPENSEARCH_URL` | No | - | OpenSearch server URL (e.g., `https://opensearch:9200`). When unset, the enhanced search layer is disabled and search falls back to PostgreSQL full-text. |
 | `OPENSEARCH_USERNAME` | No | - | OpenSearch username (required when the security plugin is enabled, which is the default) |
 | `OPENSEARCH_PASSWORD` | No | - | OpenSearch password |
 | `OPENSEARCH_ALLOW_INVALID_CERTS` | No | `false` | Skip TLS certificate verification. Only set to `true` for self-signed dev clusters. |
@@ -496,7 +523,7 @@ Search is powered by [OpenSearch](https://opensearch.org/). When `OPENSEARCH_URL
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `ALLOW_HTTP_INTEGRATIONS` | No | `false` | Allow HTTP (non-TLS) connections for remote repository proxying, Artifactory migration, and Dependency-Track integration. Required when upstream services use plain HTTP, which is common in air-gapped or development environments. When `false`, all outbound connections to external services enforce HTTPS. |
-| `CUSTOM_CA_CERT_PATH` | No | - | Path to a PEM file containing one or more custom CA certificates. Used for HTTPS connections to internal services (Artifactory, Nexus, remote repositories) that use certificates signed by a private CA. Mount the cert file into the container and set this path (e.g., `/etc/ssl/certs/custom-ca.pem`). The file can contain multiple certificates for CA bundles. |
+| `CUSTOM_CA_CERT_PATH` | No | - | Path to a PEM file containing one or more custom CA certificates. Used for HTTPS connections to internal services (Artifactory, Nexus, remote repositories) and for the SMTP server (unless `SMTP_TLS_CA_CERT` is set) when they use certificates signed by a private CA. Mount the cert file into the container and set this path (e.g., `/etc/ssl/certs/custom-ca.pem`). The file can contain multiple certificates for CA bundles. |
 | `AK_ENFORCE_HTTPS` | No | `false` | Force the `Secure` flag on auth cookies (and treat requests as HTTPS) even when the direct connection is plain HTTP. Set to `true` when terminating TLS at a proxy. Ignored when `ENVIRONMENT=development`. |
 | `AK_EXTERNAL_URL` | No | - | The trusted public base URL of the deployment (e.g., `https://registry.example.com`). Used to build absolute callback/ACS URLs (SAML, OIDC) instead of trusting request headers, which closes a host-header spoofing vector. |
 | `AK_GUEST_ACCESS_ENABLED` | No | `true` | Allow unauthenticated read of public repositories. Set to `false` (or `0`) to require authentication for all access. |
