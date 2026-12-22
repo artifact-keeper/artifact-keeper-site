@@ -3,7 +3,7 @@ title: "Docker/OCI Registry Guide"
 description: "Using Artifact Keeper as a Docker and OCI-compliant container registry"
 ---
 
-Artifact Keeper provides a fully compliant OCI Distribution Specification registry for Docker and other container images.
+Artifact Keeper provides an OCI Distribution Specification registry for Docker and other container images.
 
 ## Endpoint
 
@@ -94,7 +94,8 @@ docker manifest inspect localhost:30080/docker-local/myapp:1.0.0
 Use the OCI API to list all tags for an image:
 
 ```bash
-curl http://localhost:30080/v2/docker-local/myapp/tags/list
+curl -u username:$ARTIFACT_KEEPER_TOKEN \
+  http://localhost:30080/v2/docker-local/myapp/tags/list
 ```
 
 Response:
@@ -107,15 +108,16 @@ Response:
 
 ### Delete Tags
 
-Delete a specific tag:
+Delete a specific tag. An API token needs the `delete:artifacts` scope:
 
 ```bash
-# Get the digest
-DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' localhost:30080/docker-local/myapp:1.0.0 | cut -d@ -f2)
-
-# Delete by digest
-curl -X DELETE http://localhost:30080/v2/docker-local/myapp/manifests/$DIGEST
+curl -X DELETE -u username:$ARTIFACT_KEEPER_TOKEN \
+  http://localhost:30080/v2/docker-local/myapp/manifests/1.0.0
 ```
+
+:::caution
+You can also pass a digest (`sha256:...`) instead of a tag. That removes every tag of the image that points at the digest, not just one.
+:::
 
 ## Repository Namespacing
 
@@ -155,7 +157,7 @@ docker push localhost:30080/docker-local/myapp:latest  # overwrites previous lat
 
 ### Layer Caching
 
-Artifact Keeper deduplicates image layers across repositories, saving storage space automatically.
+Layers are stored by digest, so images in a repository that share a layer store it once.
 
 ## Integration with CI/CD
 
@@ -252,15 +254,16 @@ docker pull localhost:30080/docker-local/myapp@sha256:abc123...
 
 ### Garbage Collection
 
-Artifact Keeper automatically removes unreferenced layers. Configure cleanup policies in the admin UI.
+Deleting a tag does not free the space its layers use. Removing unreferenced layers is off by default; set `BLOB_GC_ENABLED=true` on the backend to turn it on. A layer can be removed once it is unreferenced and was uploaded at least 24 hours ago (`BLOB_GC_MIN_AGE_SECS`). It is first marked, and removed by a later run at least one hour after that (`BLOB_GC_SWEEP_GRACE_SECS`).
 
 ### Rate Limiting
 
-Configure rate limits per user or repository to prevent abuse:
+From 1.13.0, registry requests have their own limits: 100000 per minute for each signed-in user (`RATE_LIMIT_REGISTRY_PER_MIN`) and 50000 per minute for each IP address (`RATE_LIMIT_REGISTRY_PER_IP_PER_MIN`). The IP limit covers anonymous requests; it also covers signed-in users when `RATE_LIMIT_TRUSTED_PROXY_CIDRS` is set. Behind a reverse proxy, set that variable to the proxy's address range, or all anonymous clients share one limit. Each backend instance counts separately, and there is no per-repository limit. Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers:
 
 ```bash
 # Check rate limit headers
-curl -I http://localhost:30080/v2/docker-local/myapp/manifests/latest
+curl -I -u username:$ARTIFACT_KEEPER_TOKEN \
+  http://localhost:30080/v2/docker-local/myapp/manifests/latest
 ```
 
 ## Remote & Virtual Repositories
