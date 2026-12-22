@@ -7,6 +7,10 @@ Lifecycle policies let you automate artifact cleanup across your registry. Inste
 
 Each policy applies to the repositories you assign it to, or to all repositories. You can preview a policy before it deletes anything. Enabled policies run every 6 hours by default, or on their own cron schedule. You manage them through the Admin API or the web UI.
 
+:::caution[Not yet tested on a live server]
+This page was checked against the backend source code up to 1.13.3, but its policies have not been run on a live server. Deleted Docker and OCI images cannot be restored. Try each policy on a test repository first, and [preview it](#dry-run-preview) before you enable it.
+:::
+
 ## How It Works
 
 ```mermaid
