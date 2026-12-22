@@ -21,7 +21,7 @@ Repository type controls how packages are served. A **storage backend** controls
 
 The terms **proxy cache** and **proxy-cache backend** refer to the cached upstream content and the storage implementation used to persist it. `proxy-cache/` is an internal storage namespace. It is not another repository type or a value to set for `STORAGE_BACKEND`. Configure proxying with `repo_type: "remote"` and `upstream_url`; configure storage separately.
 
-The proxy cache uses the instance's `STORAGE_BACKEND` configuration. The current proxy storage implementation supports `filesystem`, `s3`, and `gcs`. Azure Blob support for hosted artifacts does not currently extend to the proxy cache. See [Storage Backends](/docs/advanced/storage) for storage configuration.
+The proxy cache uses the instance's `STORAGE_BACKEND` when that is `filesystem`, `s3` or `gcs`. On an Azure Blob instance it uses Azure only when `AZURE_PROXY_CACHE_ENABLED=true` is set (1.12.0 and later). Otherwise the cache is kept on the local filesystem under `STORAGE_PATH`, and a remote repository must be created with `"storage_backend": "filesystem"`. See [Storage Backends](/docs/advanced/storage) for storage configuration.
 
 A package proxy is also distinct from a [reverse proxy](/docs/deployment/reverse-proxy), such as Nginx or Caddy, placed in front of Artifact Keeper for HTTPS and routing.
 
@@ -104,7 +104,7 @@ curl -X PUT "http://localhost:8080/api/v1/repositories/pypi-remote/cache-ttl" \
   -d '{"cache_ttl_seconds": 3600}'
 ```
 
-`cache_ttl_seconds` must be between `1` and `2592000` (30 days). Writes are
+`cache_ttl_seconds` must be between `1` and `315360000` (about 10 years). Writes are
 only accepted on remote (proxy) repositories.
 
 Read the current TTL for any repository:
@@ -226,7 +226,7 @@ npm install my-package
 ```toml
 # .cargo/config.toml
 [registries.myregistry]
-index = "sparse+http://localhost:8080/cargo/cargo-remote/index/"
+index = "sparse+http://localhost:8080/cargo/cargo-remote/"
 ```
 
 ### Maven
