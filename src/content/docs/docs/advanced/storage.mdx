@@ -621,26 +621,37 @@ Blob GC is a two-phase **mark-and-sweep**: an orphaned blob is first marked `pen
 
 ### Scheduled GC
 
-Both mechanisms run on one cron schedule, under a single cluster-wide lease so that only one replica does the work per occurrence. Four environment variables control them:
+Both mechanisms run on one cron schedule, under a single cluster-wide lease so that only one replica does the work per occurrence. These environment variables control the schedule and blob GC:
 
 ```bash
 GC_SCHEDULE="0 0 * * * *"      # 6-field cron (sec min hour day month weekday); default hourly
 BLOB_GC_ENABLED=true           # Opt in to deleting OCI layer blobs. Default: false (dry-run, logs only)
 BLOB_GC_MIN_AGE_SECS=86400     # Blobs younger than this are never touched. Default 24 hours, clamped to [60, 604800]
-BLOB_GC_SWEEP_GRACE_SECS=3600  # Time a marked blob waits before the sweep deletes it. Default 1 hour, 0 = next pass
+BLOB_GC_SWEEP_GRACE_SECS=3600  # Time a marked blob waits before the sweep deletes it. Default 1 hour, 0 = no wait
 ```
+
+These control storage GC:
+
+| Variable | Default | Effect |
+|---|---|---|
+| `GC_TRASH_RETENTION_DAYS` | `0` | Days a soft-deleted artifact stays restorable before storage GC may reclaim it. |
+| `MAVEN_FLAT_GC_ENABLED` | `false` | Lets storage GC delete orphaned Maven flat objects. |
+| `STORAGE_GC_MAX_KEYS_PER_RUN`, `STORAGE_GC_MAX_BYTES_PER_RUN`, `STORAGE_GC_MAX_RUN_SECS` | unset | Limits on the objects, bytes and seconds of one pass. `0` or unset means no limit. 1.12.0 and later. |
+| `STORAGE_GC_DELETE_CONCURRENCY` | `4` | Parallel deletes, 1 to 64. 1.12.0 and later. |
 
 What the defaults mean in practice for an image you push and then delete:
 
 1. The layer blobs are ignored until they are 24 hours old (`BLOB_GC_MIN_AGE_SECS`). This shields a push whose layers land before the manifest that references them.
-2. The next scheduled pass after that marks them `pending_delete`. If `BLOB_GC_ENABLED` is unset, the pass logs `Blob GC (dry-run): would mark N orphan blobs pending deletion` and stops here, every hour, forever.
+2. The next scheduled pass after that marks them `pending_delete`. If `BLOB_GC_ENABLED` is unset, the pass logs `Blob GC (dry-run): would mark N orphan blobs pending deletion` and stops here, every hour, forever. This dry run does not first drop references left by overwritten tags or lifecycle expiry, so it can report fewer blobs than a live pass marks.
 3. A later pass, at least `BLOB_GC_SWEEP_GRACE_SECS` after the mark, deletes the objects from storage if nothing has re-referenced them in between. A re-push of the same layer during the grace window clears the marker.
 
-So with defaults and `BLOB_GC_ENABLED=true`, a layer deleted at 10:00 on Monday is marked around 10:00 on Tuesday and swept around 11:00 on Tuesday. The same minimum age applies to the objects a repository delete hands to storage GC.
+The minimum age counts from when the blob was uploaded, not from when the image was deleted. With `BLOB_GC_ENABLED=true` and the other defaults, the layers of an image pushed more than 24 hours ago are marked at the next hourly pass after the delete and swept an hour or two later. A layer pushed less than 24 hours ago first waits until it reaches that age. Objects that a repository delete hands to storage GC wait for the same minimum age, counted from the delete.
+
+With `BLOB_GC_SWEEP_GRACE_SECS=0`, a blob can be marked and swept in the same pass.
 
 Blob GC also refuses to run live while the `manifest_blob_refs` backfill that starts on upgrade is incomplete for any live manifest; it logs the blocking manifests and dry-runs that tick. On a large instance the first live pass after upgrading can therefore be a few ticks behind.
 
-There is no `GC_ENABLED` or `GC_RETENTION_DAYS` variable. **Retention is not configured here.** Artifact retention is governed by [lifecycle policies](/docs/advanced/lifecycle), created and managed via the Admin API or the web UI. `GC_TRASH_RETENTION_DAYS` (default 0) controls how long a soft-deleted artifact stays restorable in the trash before storage GC reclaims it.
+There is no `GC_ENABLED` or `GC_RETENTION_DAYS` variable. **Retention is not configured here.** Artifact retention is governed by [lifecycle policies](/docs/advanced/lifecycle), created and managed via the Admin API or the web UI. `GC_TRASH_RETENTION_DAYS` only sets how long a deleted artifact stays in the trash.
 
 ### Verifying GC on a Test Instance
 
@@ -682,11 +693,12 @@ curl -X POST https://registry.example.com/api/v1/repositories/my-repo/storage-gc
   "artifacts_removed": 58,
   "bytes_freed": 1073741824,
   "errors": [],
-  "maven_flat_objects_gated": 0
+  "maven_flat_objects_gated": 0,
+  "budget_exhausted": null
 }
 ```
 
-The repository-scoped call restricts its candidate sweep (soft-deleted artifacts, abandoned OCI upload sessions, orphaned upload cleanup keys, orphaned Maven flat-object attribution rows) to that repository, but a storage key is only reclaimed when no live reference to it exists anywhere on the instance. The dry-run estimate is dedup-aware: bytes still shared with another repository are never reported as reclaimable. `maven_flat_objects_gated` counts orphaned Maven flat objects the pass found but left in place because `MAVEN_FLAT_GC_ENABLED` is unset.
+The repository-scoped call restricts its candidate sweep (soft-deleted artifacts, abandoned OCI upload sessions, orphaned upload cleanup keys, orphaned Maven flat-object attribution rows) to that repository, but a storage key is only reclaimed when no live reference to it exists anywhere on the instance. The dry-run estimate is dedup-aware: bytes still shared with another repository are never reported as reclaimable. `maven_flat_objects_gated` counts orphaned Maven flat objects the pass found but left in place because `MAVEN_FLAT_GC_ENABLED` is unset. It is always `0` in a dry run. `budget_exhausted` (1.12.0 and later) is `null` unless a per-pass limit stopped the run, and then names it: `keys`, `bytes` or `time`.
 
 This endpoint does not run blob GC. The layers of a deleted image are reclaimed by the scheduled pass only. Objects a repository delete left behind are reclaimed here once they are older than `BLOB_GC_MIN_AGE_SECS`.
 
@@ -744,7 +756,7 @@ curl -X POST https://registry.example.com/api/v1/admin/cleanup \
 - `cleanup_audit_logs` prunes audit rows older than the configured audit retention; it is a no-op when retention is 0 (disabled).
 - `cleanup_old_backups` applies the backup retention count and age.
 - `cleanup_stale_peers` marks edge peers that have not reported in as offline.
-- `cleanup_stale_uploads` removes staged upload sessions and their orphaned staging files older than 24 hours.
+- `cleanup_stale_uploads` removes Incus upload sessions and their staging files older than 24 hours.
 
 If you are trying to free storage, this is not the endpoint you want. Use [On-Demand Storage GC](#on-demand-storage-gc) or wait for the [scheduled pass](#scheduled-gc).
 
