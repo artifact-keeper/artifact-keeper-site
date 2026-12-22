@@ -13,6 +13,19 @@ The 1.11 line is a large release: about 340 changelog entries in 1.11.0 alone. I
 
 ## Upgrading
 
+:::danger[From 1.11.16, 1.11.17, 1.12.8 or 1.12.9: check the target version]
+These four patches carry database migrations that some releases with a higher version number do not have. Once one of them has run on your database, those releases **refuse to start** (`VersionMissing`).
+
+| Your database last ran | Lowest 1.12 release that starts | Lowest 1.13 release that starts |
+|------------------------|---------------------------------|---------------------------------|
+| 1.11.16 | 1.12.8 | 1.13.2 |
+| 1.11.17 | 1.12.9 | 1.13.3 |
+| 1.12.8 | 1.12.8 | 1.13.2 |
+| 1.12.9 | 1.12.9 | 1.13.3 |
+
+With Helm, check the backend version that your chart deploys by default: chart 1.9.55 deploys 1.13.0, which none of these four can move to. Set `backend.image.tag` as described in [Helm upgrading](/docs/deployment/helm/#upgrading).
+:::
+
 ### Stop all replicas before migration 233 (1.11.0)
 
 - **Lifecycle policies are now scoped by explicit repository assignments, and an older binary misreads the new scope as "every repository"** ([#3794](https://github.com/artifact-keeper/artifact-keeper/issues/3794), migration 233). A policy now carries `applies_to_all` plus a list of assigned repositories. The migration preserves behaviour (a null `repository_id` becomes `applies_to_all = true`; a single-repository policy gets one assignment), but as soon as a 1.11 replica creates a dormant or multi-repository policy, or a repository is deleted, an old replica or lifecycle scheduler still running reads that policy as global and can delete artifacts across the whole instance.
@@ -108,10 +121,10 @@ Upgrading from 1.10.2 runs 58 migrations (222 to 289, less unused numbers and 23
   - A license expression that contains a denied license is denied, also when it is one side of an `OR`, unless the allow list names the whole expression ([#7187](https://github.com/artifact-keeper/artifact-keeper/issues/7187)). Version-bounded PyPI and npm curation rules can match different versions ([#7186](https://github.com/artifact-keeper/artifact-keeper/issues/7186)).
   - Pushes of held or rejected artifacts to peers wait for the release; copies already on peers stay ([#7184](https://github.com/artifact-keeper/artifact-keeper/issues/7184)).
   - apk-tools before 2.7.0 (Alpine 3.5 and older) no longer trusts Alpine indexes ([#6813](https://github.com/artifact-keeper/artifact-keeper/issues/6813)).
-  - **After upgrading:** push again any OCI tag that an earlier restart moved back ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)). To correct SBOMs of artifacts whose scan was reused, call `POST /api/v1/admin/rescan-for-inventory` until `artifacts_enqueued` is 0 ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)); one call takes 100 artifacts unless you set `limit`.
+  - **After upgrading:** push again any OCI tag that an earlier restart moved back ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)). To correct SBOMs of artifacts whose scan was reused, call `POST /api/v1/admin/rescan-for-inventory` with `{"limit": 1000}` (the maximum; the default is 100), wait for those scans to finish, and repeat while `artifacts_enqueued` is 1000 or still falling ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)). It does not have to reach 0: artifacts in which the scanner finds no packages are queued again on every call, and 1,000 or more of those keep it at 1000.
 - **1.11.17:** check API tokens, promotion grants and hosted OS-package repositories.
   - **Tokens need the matching scope** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)): `write:artifacts` to generate or convert an SBOM, `delete:artifacts` to delete one, and `write:artifacts` or `promote:artifacts` to request an approval. A repository-restricted token cannot check licenses against the global policy; give its repository a policy of its own.
-  - **Promoting needs a grant on the target, public or private, for administrators too** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)). The repository's creator has one. Anyone else needs a role or a permission rule on the repository or its project. Reviewing approvals and rejecting artifacts take the same check.
+  - **Promoting needs a grant on the target, public or private, for administrators too** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)). The repository's creator has one. Anyone else needs a role or a permission rule on the repository or its project. Reviewing an approval takes the same check. Rejecting an artifact needs a grant on its staging repository.
   - **Repository-restricted tokens and CI OIDC sessions cannot create, rename or delete groups or change their members** ([#7365](https://github.com/artifact-keeper/artifact-keeper/issues/7365)).
   - **Scans of hosted Debian, RPM and Alpine packages are recorded as partial** ([#7363](https://github.com/artifact-keeper/artifact-keeper/issues/7363)), because 1.11 cannot grade them against a distribution release. `block_unscanned` refuses such a package once it is scanned, and a quality gate with `min_security_score` refuses its promotion. Review those settings on these repositories; 1.12.9 and 1.13.3 add the grading.
   - A proxy download whose curation policy cannot be read answers a retryable `503` ([#7367](https://github.com/artifact-keeper/artifact-keeper/issues/7367)), and so does an upload whose stored object a repository delete has just removed ([#7366](https://github.com/artifact-keeper/artifact-keeper/issues/7366)).
@@ -173,6 +186,7 @@ These were reproduced on 1.10.2 and tracked in [#4593](https://github.com/artifa
 - **Curation** fails closed when its policy cannot be read ([#7367](https://github.com/artifact-keeper/artifact-keeper/issues/7367)), and a repository delete re-checks references before it removes stored objects ([#7366](https://github.com/artifact-keeper/artifact-keeper/issues/7366)).
 - **Dependencies:** wasmtime 36.0.25 for RUSTSEC-2026-0691 and 0693 ([#7356](https://github.com/artifact-keeper/artifact-keeper/issues/7356)), and golang.org/x/net 0.64.0 in the bundled `buildctl`, `grype` and trivy for CVE-2026-97044 ([#7381](https://github.com/artifact-keeper/artifact-keeper/issues/7381)). The scanner adapter moves to 1.5.6.
 - **Migrations 483 to 485:** 483 marks existing zero-finding scans of hosted Debian, RPM and Alpine packages as partial, in batches of 5,000; 484 and 485 build indexes `CONCURRENTLY`.
+- **Moving to a newer line:** go to 1.12.9, 1.13.3 or later. Older 1.12 and 1.13 releases lack migrations 483 to 485 and refuse to start.
 
 ### 1.11.16 (2026-12-15)
 
@@ -188,6 +202,7 @@ A security patch release. **Several fixes refuse downloads, versions or packages
 - **Fixes:** NuGet V3 registrations list dependencies ([#6647](https://github.com/artifact-keeper/artifact-keeper/issues/6647)), Cargo's resolver sees the minimum Rust version of hosted crates ([#6790](https://github.com/artifact-keeper/artifact-keeper/issues/6790)), a reused scan keeps the full SBOM ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)), and a restart no longer moves an OCI tag back to an imported manifest ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)).
 - **Dependencies:** lettre 0.11.26 for RUSTSEC-2026-0665, 0668 and 0669 ([#7006](https://github.com/artifact-keeper/artifact-keeper/issues/7006)), and klauspost/compress 1.20.2 in the bundled `buildctl` and trivy for CVE-2026-116591 ([#7053](https://github.com/artifact-keeper/artifact-keeper/issues/7053)). The scanner adapter moves to 1.5.5.
 - **Migrations 479 and 480**, both light: a nullable column on `proxy_scan_results` and a trigger on `users`.
+- **Moving to a newer line:** go to 1.12.8, 1.13.2 or later. Older 1.12 and 1.13 releases lack migrations 479 and 480 and refuse to start.
 
 ### 1.11.15 (2026-12-10)
 

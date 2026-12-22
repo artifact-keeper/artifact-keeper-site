@@ -15,6 +15,19 @@ The 1.12 line is a large release: about 470 changelog entries across about 450 m
 
 ## Upgrading
 
+:::danger[From 1.11.16, 1.11.17, 1.12.8 or 1.12.9: check the target version]
+These four patches carry database migrations that some releases with a higher version number do not have. Once one of them has run on your database, those releases **refuse to start** (`VersionMissing`).
+
+| Your database last ran | Lowest 1.12 release that starts | Lowest 1.13 release that starts |
+|------------------------|---------------------------------|---------------------------------|
+| 1.11.16 | 1.12.8 | 1.13.2 |
+| 1.11.17 | 1.12.9 | 1.13.3 |
+| 1.12.8 | 1.12.8 | 1.13.2 |
+| 1.12.9 | 1.12.9 | 1.13.3 |
+
+With Helm, check the backend version that your chart deploys by default: chart 1.9.55 deploys 1.13.0, which none of these four can move to. Set `backend.image.tag` as described in [Helm upgrading](/docs/deployment/helm/#upgrading).
+:::
+
 ### Before you upgrade (1.12.0)
 
 - **Upgrade the web UI to 1.12.0 or later together with the backend** ([#5663](https://github.com/artifact-keeper/artifact-keeper/issues/5663)). From backend 1.12.7, use web 1.12.2 or later.
@@ -69,12 +82,12 @@ The 1.12 line is a large release: about 470 changelog entries across about 450 m
   - A license expression that contains a denied license is denied, also when it is one side of an `OR`, unless the allow list names the whole expression ([#7187](https://github.com/artifact-keeper/artifact-keeper/issues/7187)). Version-bounded PyPI and npm curation rules can match different versions ([#7186](https://github.com/artifact-keeper/artifact-keeper/issues/7186)).
   - Pushes of held or rejected artifacts to peers wait for the release; copies already on peers stay ([#7184](https://github.com/artifact-keeper/artifact-keeper/issues/7184)).
   - apk-tools before 2.7.0 (Alpine 3.5 and older) no longer trusts Alpine indexes ([#6813](https://github.com/artifact-keeper/artifact-keeper/issues/6813)).
-  - **After upgrading:** push again any OCI tag that an earlier restart moved back ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)). To correct SBOMs of artifacts whose scan was reused, call `POST /api/v1/admin/rescan-for-inventory` until `artifacts_enqueued` is 0 ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)); one call takes 100 artifacts unless you set `limit`.
+  - **After upgrading:** push again any OCI tag that an earlier restart moved back ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)). To correct SBOMs of artifacts whose scan was reused, call `POST /api/v1/admin/rescan-for-inventory` with `{"limit": 1000}` (the maximum; the default is 100), wait for those scans to finish, and repeat while `artifacts_enqueued` is 1000 or still falling ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)). It does not have to reach 0: artifacts in which the scanner finds no packages are queued again on every call, and 1,000 or more of those keep it at 1000.
 - **1.12.9:** check API tokens, promotion grants and hosted OS-package repositories.
   - **Tokens need the matching scope** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)): `write:artifacts` to generate or convert an SBOM, `delete:artifacts` to delete one, and `write:artifacts` or `promote:artifacts` to request an approval. A repository-restricted token cannot check licenses against the global policy; give its repository a policy of its own.
-  - **Promoting needs a grant on the target, public or private, for administrators too** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)). The repository's creator has one. Anyone else needs a role or a permission rule on the repository or its project. Reviewing approvals and rejecting artifacts take the same check.
+  - **Promoting needs a grant on the target, public or private, for administrators too** ([#7364](https://github.com/artifact-keeper/artifact-keeper/issues/7364)). The repository's creator has one. Anyone else needs a role or a permission rule on the repository or its project. Reviewing an approval takes the same check. Rejecting an artifact needs a grant on its staging repository.
   - **Repository-restricted tokens and CI OIDC sessions cannot create, rename or delete groups or change their members** ([#7365](https://github.com/artifact-keeper/artifact-keeper/issues/7365)).
-  - **Hosted Debian, RPM and Alpine packages are graded against a distribution release** ([#7363](https://github.com/artifact-keeper/artifact-keeper/issues/7363)). Without a usable release the scan is recorded as partial: `block_unscanned` refuses the package once it is scanned, and a quality gate with `min_security_score` refuses its promotion. **After upgrading**, set the release with `PUT /api/v1/repositories/{key}/security/os-release` and a body such as `{"os_release": "debian:12"}`. Then rescan with `POST /api/v1/security/scan` and `bypass_dedup: true` (administrators only), and read the same `os-release` route until `rescan_pending` and `scans_running` are 0.
+  - **Hosted Debian, RPM and Alpine packages are graded against a distribution release** ([#7363](https://github.com/artifact-keeper/artifact-keeper/issues/7363)). Without a usable release the scan is recorded as partial: `block_unscanned` refuses the package once it is scanned, and a quality gate with `min_security_score` refuses its promotion. **After upgrading**, set the release with `PUT /api/v1/repositories/{key}/security/os-release` and a body such as `{"os_release": "debian:12"}`. Then rescan with `POST /api/v1/security/scan` and `{"repository_id": "<id>", "bypass_dedup": true}` (administrators only, with a token that is not restricted to repositories), and read the same `os-release` route until `rescan_pending` and `scans_running` are 0.
 
 ## Highlights
 
@@ -122,6 +135,7 @@ The 1.12 line is a large release: about 470 changelog entries across about 450 m
 - **Storage:** deletes run only within their lease ([#7290](https://github.com/artifact-keeper/artifact-keeper/issues/7290)), trash is kept for its full retention window ([#7291](https://github.com/artifact-keeper/artifact-keeper/issues/7291)), and a repository delete no longer leaks the object of a late upload ([#7292](https://github.com/artifact-keeper/artifact-keeper/issues/7292)).
 - **Dependencies:** wasmtime 36.0.25 for RUSTSEC-2026-0691 and 0693 ([#7356](https://github.com/artifact-keeper/artifact-keeper/issues/7356)), and golang.org/x/net 0.64.0 in the bundled `buildctl`, `grype` and trivy for CVE-2026-97044 ([#7381](https://github.com/artifact-keeper/artifact-keeper/issues/7381)). The scanner adapter moves to 1.7.7.
 - **Migrations 483 to 485:** 483 marks existing zero-finding scans of hosted Debian, RPM and Alpine packages as partial, in batches of 5,000; 484 and 485 build indexes `CONCURRENTLY`.
+- **Moving to a newer line:** go to 1.13.3 or later. Older 1.13 releases lack migrations 483 to 485 and refuse to start.
 
 ### 1.12.8 (2026-12-15)
 
@@ -137,6 +151,7 @@ A security patch release. **Several fixes refuse downloads, versions or packages
 - **Fixes:** NuGet V3 registrations list dependencies ([#6647](https://github.com/artifact-keeper/artifact-keeper/issues/6647)), Cargo's resolver sees the minimum Rust version of hosted crates ([#6790](https://github.com/artifact-keeper/artifact-keeper/issues/6790)), a reused scan keeps the full SBOM ([#6792](https://github.com/artifact-keeper/artifact-keeper/issues/6792)), and a restart no longer moves an OCI tag back to an imported manifest ([#6805](https://github.com/artifact-keeper/artifact-keeper/issues/6805)).
 - **Dependencies:** lettre 0.11.26 for RUSTSEC-2026-0665, 0668 and 0669 ([#7006](https://github.com/artifact-keeper/artifact-keeper/issues/7006)), and klauspost/compress 1.20.2 in the bundled `buildctl` and trivy for CVE-2026-116591 ([#7053](https://github.com/artifact-keeper/artifact-keeper/issues/7053)). The scanner adapter moves to 1.7.5.
 - **Migrations 479 and 480**, both light: a nullable column on `proxy_scan_results` and a trigger on `users`.
+- **Moving to a newer line:** go to 1.13.2 or later. 1.13.0 and 1.13.1 lack migrations 479 and 480 and refuse to start.
 
 ### 1.12.7 (2026-12-10)
 

@@ -5,10 +5,11 @@
 // so new releases do not change the expected answers. Pass --print to see each answer.
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { advise, isAffected, inRange, latestPatch, supportRows } from '../src/lib/upgrade-advice.ts';
+import { advise, canStartOn, cmpV, isAffected, inRange, latestPatch, supportRows } from '../src/lib/upgrade-advice.ts';
 import { supportedLines, webUi, helmChart } from '../src/data/support.ts';
 
 const snap = JSON.parse(await readFile(new URL('./fixtures/upgrade-snapshot-2026-12-09.json', import.meta.url), 'utf8'));
+const committed = JSON.parse(await readFile(new URL('../src/data/upgrade-snapshot.json', import.meta.url), 'utf8'));
 const policy = { supportedLines, webUi, helmChart };
 const now = new Date('2026-12-09T12:00:00Z');
 const base = { install: '', replicas: '', formats: [], features: [] };
@@ -121,6 +122,47 @@ test('Helm, chart has the target backend but an older web UI: only the web tag',
   const s = helmStep('1.13.0', '1.12.1');
   assert.match(s, /set `web\.image\.tag` to `1\.12\.2`/);
   assert.doesNotMatch(s, /(backend|scannerAdapter)\.image\.tag/);
+});
+
+// ---------- releases that refuse to start on a newer patch's database ----------
+
+test('canStartOn: 1.11.16, 1.11.17, 1.12.8 and 1.12.9 need a newer release on the next line', () => {
+  const lowest = { '1.11.16': ['1.12.8', '1.13.2'], '1.11.17': ['1.12.9', '1.13.3'], '1.12.8': ['1.13.2'], '1.12.9': ['1.13.3'] };
+  for (const [from, targets] of Object.entries(lowest)) {
+    for (const to of targets) {
+      const [maj, min, patch] = to.split('.').map(Number);
+      assert.ok(canStartOn(from, to), `${from} to ${to}`);
+      assert.ok(!canStartOn(from, `${maj}.${min}.${patch - 1}`), `${from} to the patch before ${to}`);
+    }
+    assert.ok(canStartOn(from, '1.14.0'));
+  }
+  assert.ok(canStartOn('1.12.7', '1.13.0'));
+  assert.ok(canStartOn('1.11.15', '1.12.0'));
+});
+
+test('no version is ever sent to a release that refuses to start', () => {
+  for (const { v } of committed.versions) {
+    for (const replicas of ['one', 'many']) {
+      const a = advise(committed, policy, { ...base, version: v, install: 'helm', replicas }, now);
+      const stops = [a.target.version, a.target.minimum].filter(Boolean);
+      const hop = a.path.map((p) => /roll in two hops, first to ([\d.]+), then to/.exec(p.text)?.[1]).find(Boolean);
+      if (hop) stops.push(hop);
+      for (const to of stops) if (cmpV(to, v) > 0) assert.ok(canStartOn(v, to), `${v} to ${to}`);
+      if (hop) assert.ok(canStartOn(hop, a.target.version), `${hop} to ${a.target.version}`);
+    }
+  }
+});
+
+test('1.12.9 with Helm: do not deploy the default 1.13.0, set the tag', () => {
+  const p = { ...policy, helmChart: { version: '1.9.55', backend: '1.13.0', web: '1.12.1' } };
+  const ask = (version) => advise(committed, p, { ...base, version, install: 'helm', replicas: 'one' }, now);
+  const a = ask('1.12.9');
+  const step = a.steps.find((s) => s.startsWith('Deploy with Helm'));
+  assert.ok(step.includes(`set \`backend.image.tag\` to \`${a.target.version}\``));
+  assert.match(step, /backend 1\.13\.0 refuses to start on a database that 1\.12\.9 has migrated/);
+  assert.match(a.path[0].text, /1\.13\.0, 1\.13\.1, 1\.13\.2 refuse to start/);
+  const b = ask('1.12.7');
+  assert.doesNotMatch([...b.steps, ...b.path.map((x) => x.text)].join(' '), /refuse/);
 });
 
 test('1.11.14: latest 1.11 patch but a high advisory, upgrade now', () => {
