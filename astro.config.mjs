@@ -30,6 +30,7 @@ export default defineConfig({
       ],
       social: {
         github: 'https://github.com/artifact-keeper',
+        discord: 'https://discord.gg/8T7NW2PeS2',
       },
       customCss: ['./src/styles/custom.css'],
       disable404Route: false,
@@ -45,6 +46,12 @@ export default defineConfig({
             { label: 'Configuration', slug: 'docs/getting-started/configuration' },
             { label: 'Support Policy', slug: 'docs/getting-started/support-policy' },
             { label: 'Should I Upgrade?', link: '/should-i-upgrade/' },
+          ],
+        },
+        {
+          label: 'Use Cases',
+          items: [
+            { label: 'Off-Grid AI Stack', slug: 'docs/use-cases/off-grid-ai-stack' },
           ],
         },
         {
@@ -116,7 +123,7 @@ export default defineConfig({
         {
           label: 'Advanced',
           items: [
-            { label: 'Remote & Virtual Repos', slug: 'docs/advanced/remote-virtual' },
+            { label: 'Proxy, Remote & Virtual Repos', slug: 'docs/advanced/remote-virtual' },
             { label: 'Authentication & RBAC', slug: 'docs/advanced/auth' },
             { label: 'Service Account Access', slug: 'docs/advanced/service-account-access' },
             { label: 'Projects', slug: 'docs/advanced/projects' },

@@ -7,6 +7,33 @@ description: "Event-driven notifications for artifact lifecycle events, with HMA
 
 Webhooks deliver event-driven HTTP callbacks from Artifact Keeper to a receiver you operate, so you can integrate the registry with CI/CD pipelines, alerting systems, audit logs, and custom workflows. Every delivery carries an HMAC-SHA256 signature, a timestamp for replay protection, and a unique delivery UUID for idempotent processing. The wire contract documented on this page is pinned to event schema version `2026-04-01` and is stable across the v1.2.x line.
 
+## Turn on event delivery
+
+:::caution[Off by default]
+Artifact Keeper sends no event to any webhook until you set `WEBHOOKS_V2_PRODUCER_ENABLED=true` on the backend. You can create webhooks without it, but they never fire. Events that happen while it is off are not sent later.
+:::
+
+Set both variables on the backend and restart it:
+
+```bash
+WEBHOOKS_V2_PRODUCER_ENABLED=true
+AK_WEBHOOK_SECRET_KEY=<output of: openssl rand -base64 32>
+```
+
+- `WEBHOOKS_V2_PRODUCER_ENABLED` turns event delivery on. Only `true` and `1` work; any other value, such as `TRUE` or `yes`, leaves it off.
+- `AK_WEBHOOK_SECRET_KEY` encrypts the signing secrets and must be 32 bytes, base64-encoded. Without it, webhooks can only be created without a secret, their deliveries are **unsigned**, and secret rotation fails. The backend refuses to start if the value is set but invalid, including empty.
+
+The project's Docker Compose file sets `WEBHOOKS_V2_PRODUCER_ENABLED` to `false` unless you define it in `.env`. The Helm chart does not set it: add it under `backend.env`, and supply the key through `secrets.webhookSecretKey`.
+
+To check, look for one of these lines in the backend's startup log (level `info`):
+
+```text
+Webhook producer started (WEBHOOKS_V2_PRODUCER_ENABLED=true)
+Webhook producer disabled (set WEBHOOKS_V2_PRODUCER_ENABLED=true to enable)
+```
+
+The test endpoint, `POST /api/v1/webhooks/{id}/test`, works even when event delivery is off. A successful test proves that the receiver is reachable, not that events will be sent.
+
 ## Wire contract
 
 Every delivery is an HTTP POST with `Content-Type: application/json` and a JSON-encoded event payload as the raw body. Artifact Keeper sets the headers below on every delivery, including the test endpoint, retry attempts, and manual redeliveries.
@@ -69,18 +96,15 @@ If a delivery returns a non-2xx response or times out (30 second per-attempt tim
 | 9 | 2h |
 | 10 | 4h |
 | 11 | 8h |
-| 12 | 16h |
-| 13 (final) | 24h |
+| 12 (final) | 16h |
 
-After the 12th failed retry (13 total attempts including the initial delivery), the webhook is automatically disabled. Artifact Keeper writes the failure reason to the `disabled_reason` field on the webhook record and increments the `ak_webhook_dead_letter_total{event}` Prometheus counter. No further deliveries are attempted until the webhook is re-enabled.
+After the 12th failed attempt (the initial delivery and 11 retries), the webhook is automatically disabled. Artifact Keeper logs `Webhook auto-disabled after retry budget exhausted` and increments the `ak_webhook_dead_letter_total{event}` Prometheus counter. No further deliveries are attempted until the webhook is re-enabled.
 
-To re-enable a disabled webhook, set `is_enabled` to `true` via the API or toggle the switch in Settings > Webhooks:
+To re-enable a disabled webhook, call the enable endpoint or toggle the switch in Settings > Webhooks:
 
 ```bash
-curl -X PUT https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"is_enabled": true}'
+curl -X POST https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID/enable \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 A failed delivery can also be manually re-driven through the deliveries endpoint, which re-emits the original payload with a fresh `X-ArtifactKeeper-Retry-Attempt` header and the same `X-ArtifactKeeper-Delivery` UUID:
@@ -238,6 +262,10 @@ The following events are emitted with a `data` object specific to each type. See
 
 ## Troubleshooting
 
+### Test delivery works but events never arrive
+
+Event delivery is off by default, and the test endpoint works without it. See [Turn on event delivery](#turn-on-event-delivery).
+
 ### Signature mismatch
 
 By far the most common cause is the receiver framework parsing the request body before signature verification, so the bytes signed by Artifact Keeper and the bytes the verifier hashes do not match. Capture the raw bytes before any JSON parsing:
@@ -250,14 +278,17 @@ The receiver samples linked above all do this correctly. Other common causes are
 
 ### Webhook silently stops firing
 
-Artifact Keeper auto-disables a webhook after 12 consecutive failed retries. Inspect the webhook record:
+Artifact Keeper auto-disables a webhook when a delivery has failed 12 times. Inspect the webhook record and its deliveries:
 
 ```bash
 curl https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID \
   -H "Authorization: Bearer $TOKEN"
+
+curl https://registry.example.com/api/v1/webhooks/$WEBHOOK_ID/deliveries \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-If `is_enabled` is `false` and `disabled_reason` is set, the receiver was unreachable or returning non-2xx for too long. Fix the receiver, then PUT `is_enabled: true` to re-enable. The `ak_webhook_dead_letter_total{event="..."}` Prometheus counter increments on every auto-disable and is a good alerting target.
+If `is_enabled` is `false` and a delivery shows 12 `attempts` without `success`, the receiver was unreachable or returning non-2xx for too long. Its `response_status` and `response_body` show the last result. Fix the receiver, then [re-enable the webhook](#retry-policy). The `ak_webhook_dead_letter_total{event="..."}` Prometheus counter increments on every auto-disable and is a good alerting target.
 
 ### Receiver returns 200 but the request hits twice
 
