@@ -47,7 +47,7 @@ The response also reports, without failing on them:
 - **`setup_complete`** -- `incomplete` until the generated admin password is changed
 - **`dependencies`** -- the state of OpenSearch, storage, the scanner and LDAP. From 1.12, unhealthy ones are listed in `degraded`
 
-Set `READYZ_REQUIRE_SEARCH=true` to make `/readyz` return `503` while OpenSearch is unhealthy or not configured.
+Set `READYZ_REQUIRE_SEARCH=true` in the backend environment to make `/readyz` return `503` while OpenSearch is unhealthy or not configured. The project's Docker Compose file does not pass it on from `.env`, so set it in an override file.
 
 Since 1.13.0, from the moment the backend receives a stop signal (SIGTERM, Ctrl+C or a Windows service stop), `/readyz` answers `503` at once without probing anything: `status` is `not_ready`, `failing` is `["shutting_down"]`, and the database and migration checks read `not_checked`. `/livez` and `/health` are not affected, so nothing restarts the process while it drains. Set `SHUTDOWN_DRAIN_SECS` (see [Environment Variables](/docs/reference/environment/#core-settings)) to keep serving for a few seconds after the signal, so the load balancer stops sending traffic before the listeners close.
 

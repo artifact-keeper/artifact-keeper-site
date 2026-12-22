@@ -74,7 +74,7 @@ If both variables are set, the one without `_FILE` is used. Spaces and line brea
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `JWT_SECRET` | Yes | - | Secret key for signing JWT tokens (generate with `openssl rand -base64 64`) |
+| `JWT_SECRET` | Yes | - | Secret key for signing JWT tokens (generate with `openssl rand -hex 32`) |
 | `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` | No | `30` | Access token expiration in minutes |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | No | `7` | Refresh token expiration in days |
 | `SESSION_REVOCATION_CACHE_TTL_SECS` | No | `5` | Since 1.12.0. How long, in seconds, each replica caches a "session still signed in" verdict. A signed-out access token is refused on every replica within this bound (at once on the replica that handled the logout). Each cache miss costs one indexed lookup; `0` looks up on every request. Values above `300` are clamped. |
@@ -674,6 +674,7 @@ The enhanced search layer is powered by [OpenSearch](https://opensearch.org/). O
 | `OPENSEARCH_USERNAME` | No | - | OpenSearch username (required when the security plugin is enabled, which is the default) |
 | `OPENSEARCH_PASSWORD` | No | - | OpenSearch password |
 | `OPENSEARCH_ALLOW_INVALID_CERTS` | No | `false` | Skip TLS certificate verification. Only set to `true` for self-signed dev clusters. |
+| `READYZ_REQUIRE_SEARCH` | No | `false` | `true` makes [`/readyz`](/docs/monitoring/health-checks/) return `503` while OpenSearch is unhealthy or not configured. By default its state is reported but does not affect readiness. |
 
 ## CORS
 
@@ -722,7 +723,7 @@ Every server-initiated outbound request (remote/proxy upstreams, peer replicatio
 ```bash
 # Required
 DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
-JWT_SECRET=generate-secure-secret-here
+JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 
 # Storage
 STORAGE_BACKEND=filesystem
@@ -737,7 +738,7 @@ RUST_LOG=info
 ```bash
 # Database
 DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
-JWT_SECRET=generate-secure-secret-here
+JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 
 # S3 Storage
 STORAGE_BACKEND=s3
@@ -749,7 +750,8 @@ S3_SECRET_ACCESS_KEY=your-secret-key
 # Peer Replication
 PEER_INSTANCE_NAME=us-east
 PEER_PUBLIC_ENDPOINT=https://registry.example.com
-PEER_API_KEY=generate-secure-key-here
+# Generate with: openssl rand -hex 32
+# PEER_API_KEY=
 
 # Backups
 BACKUP_S3_BUCKET=artifact-keeper-backups
@@ -760,7 +762,7 @@ BACKUP_S3_BUCKET=artifact-keeper-backups
 ```bash
 # Database & JWT
 DATABASE_URL=postgres://registry:password@localhost:5432/artifact_registry
-JWT_SECRET=generate-secure-secret-here
+JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 
 # LDAP
 LDAP_URL=ldap://ldap.example.com:389
@@ -780,7 +782,7 @@ OIDC_REDIRECT_URI=https://registry.example.com/api/v1/auth/sso/oidc/callback
 ```bash
 # Database & JWT
 DATABASE_URL=postgres://registry:password@db.example.com:5432/artifact_registry?sslmode=verify-full&sslrootcert=/path/to/ca.pem
-JWT_SECRET=generate-secure-secret-here
+JWT_SECRET=change-me  # Replace: openssl rand -hex 32
 JWT_ACCESS_TOKEN_EXPIRY_MINUTES=15
 
 # Network and access

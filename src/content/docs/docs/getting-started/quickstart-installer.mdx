@@ -97,10 +97,11 @@ cd artifact-keeper
 docker compose up -d
 ```
 
-Set a specific admin password:
+Set a specific admin password (type it when the first command waits):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/scripts/install.sh | AK_ADMIN_PASSWORD='my-secure-password' bash
+read -rs AK_ADMIN_PASSWORD && export AK_ADMIN_PASSWORD
+curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/scripts/install.sh | bash
 ```
 
 ## Requirements

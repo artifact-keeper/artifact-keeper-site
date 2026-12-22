@@ -119,6 +119,16 @@ $Bytes = New-Object byte[] 48
 [Convert]::ToBase64String($Bytes)
 ```
 
+:::caution[Did you copy an example secret?]
+Earlier versions of this page showed an example `JWT_SECRET` that the backend accepts. If yours is readable text copied from here, generate a new one with the commands above and restart the backend: anyone who knows the secret can sign in as any user. Then check for users and API tokens you do not recognize.
+
+Changing `JWT_SECRET` has these effects:
+
+- Everyone has to sign in again. Passwords and API tokens keep working.
+- Repository signing keys can no longer be read. [Rotate each key](/docs/security/signing/), and have clients import the new public key.
+- If `SSO_ENCRYPTION_KEY` is not set, enter these again: OIDC client secrets, LDAP bind passwords, upstream repository credentials, egress proxy URLs and the API keys of saved remote instances.
+:::
+
 ### 4. Register the Windows Service
 
 ```powershell
@@ -163,12 +173,13 @@ The API is locked until you change the admin password. Log in as `admin` and set
 
 ```powershell
 $Api = "http://localhost:8080/api/v1"
+$NewPassword = Read-Host "New admin password"
 $Login = Invoke-RestMethod -Method Post "$Api/auth/login" -ContentType "application/json" `
   -Body (@{ username = "admin"; password = $Password } | ConvertTo-Json)
 
 Invoke-RestMethod -Method Post "$Api/users/me/password" -ContentType "application/json" `
   -Headers @{ Authorization = "Bearer $($Login.access_token)" } `
-  -Body (@{ current_password = $Password; new_password = "your-new-password" } | ConvertTo-Json)
+  -Body (@{ current_password = $Password; new_password = $NewPassword } | ConvertTo-Json)
 ```
 
 Verify the service is healthy:

@@ -127,7 +127,7 @@ USER_ID=$(curl -s http://localhost:30080/api/v1/auth/me \
 curl -X POST "http://localhost:30080/api/v1/users/$USER_ID/password" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"new_password":"your-secure-password"}'
+  -d '{"new_password":"<new-password>"}'
 ```
 
 </details>

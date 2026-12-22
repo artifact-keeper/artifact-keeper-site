@@ -95,8 +95,8 @@ STORAGE_BACKEND=s3
 S3_BUCKET=artifacts
 S3_REGION=us-east-1
 S3_ENDPOINT=https://minio.example.com
-S3_ACCESS_KEY_ID=minioadmin
-S3_SECRET_ACCESS_KEY=minioadmin
+S3_ACCESS_KEY_ID=your-access-key
+S3_SECRET_ACCESS_KEY=your-secret-key
 ```
 
 MinIO needs path-style addressing, which is the default.
@@ -521,6 +521,15 @@ MinIO provides S3-compatible object storage that you can self-host.
 
 ### Docker Compose Setup
 
+Generate the MinIO credentials first. Compose reads them from `.env`:
+
+```bash
+cat >> .env <<EOF
+MINIO_ROOT_USER=minio-$(openssl rand -hex 4)
+MINIO_ROOT_PASSWORD=$(openssl rand -hex 24)
+EOF
+```
+
 ```yaml
 version: '3.8'
 services:
@@ -528,8 +537,8 @@ services:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -548,8 +557,8 @@ services:
       S3_BUCKET: artifacts
       S3_REGION: us-east-1
       S3_ENDPOINT: http://minio:9000
-      S3_ACCESS_KEY_ID: minioadmin
-      S3_SECRET_ACCESS_KEY: minioadmin
+      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?}
+      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?}
     depends_on:
       - minio
 
@@ -562,7 +571,8 @@ volumes:
 Access MinIO console at http://localhost:9001 and create the `artifacts` bucket, or use the CLI:
 
 ```bash
-mc alias set local http://localhost:9000 minioadmin minioadmin
+. ./.env
+mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
 mc mb local/artifacts
 mc policy set download local/artifacts  # Optional: public read
 ```

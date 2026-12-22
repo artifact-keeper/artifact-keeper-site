@@ -21,7 +21,7 @@ Artifact Keeper uses JSON Web Tokens (JWT) for stateless authentication:
 # Login to get tokens
 curl -X POST https://registry.example.com/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "admin"}'
+  -d '{"username": "admin", "password": "<admin-password>"}'
 
 # Response includes access_token and refresh_token
 {
@@ -526,13 +526,13 @@ curl -X POST https://registry.example.com/api/v1/auth/totp/disable \
 Generate a cryptographically secure secret:
 
 ```bash
-openssl rand -base64 64
+openssl rand -hex 32
 ```
 
 Set in environment:
 
 ```bash
-JWT_SECRET=your-generated-secret
+JWT_SECRET=change-me  # Replace: the backend does not start with this value
 ```
 
 ### Token Expiration
