@@ -19,6 +19,6 @@ const STABLE = /^\d+\.\d+\.\d+$/;
 export function currentRelease(snapshot: Pick<Snapshot, 'versions'>): Release {
   const released = snapshot.versions.filter((x) => !x.tagOnly && STABLE.test(x.v));
   if (!released.length) throw new Error('upgrade-snapshot.json lists no stable release');
-  const top = released.reduce((best, x) => (cmpV(x.v, best.v) > 0 ? x : best));
+  const top = released.reduce((best, x) => (cmpV(x.v, best.v) > 0 ? x : best), released[0]);
   return { version: `v${top.v}`, date: top.d };
 }
