@@ -3,7 +3,7 @@ title: "Audit Log"
 description: "Query the functional audit trail of security-relevant events in Artifact Keeper"
 ---
 
-Artifact Keeper records security-relevant events into a functional audit trail and exposes them through an admin-only query API and the admin web UI. The audit log answers "who did what, to which resource, and when" — including the denials that were blocked before they could take effect.
+Artifact Keeper records security-relevant events into a functional audit trail and exposes them through an admin-only query API and the admin web UI. The audit log answers "who did what, to which resource, and when" — including refused attempts to use administrator functions.
 
 ## What Gets Recorded
 
@@ -13,11 +13,11 @@ Every audit event captures the acting user, an action string, the affected resou
 - **User and role management** — `USER_CREATED`, `USER_UPDATED`, `USER_DELETED`, `USER_DISABLED`, `ROLE_ASSIGNED`, `ROLE_REVOKED`
 - **Repository lifecycle** — `REPOSITORY_CREATED`, `REPOSITORY_UPDATED`, `REPOSITORY_DELETED`, `REPOSITORY_PERMISSION_CHANGED`
 - **Authentication** — `LOGIN`, `LOGOUT`, `LOGIN_FAILED`, `PASSWORD_CHANGED`, `API_TOKEN_CREATED`, `API_TOKEN_REVOKED`, `TOTP_ENABLED`, `TOTP_DISABLED`, `SESSIONS_INVALIDATED`
-- **Authorization denials** — `PERMISSION_DENIED`, emitted whenever a caller is rejected for lacking the required permission (see [Security Policies](/docs/security/policies) for the tightened RBAC rules that raise these)
+- **Authorization denials** — `PERMISSION_DENIED`, recorded when a signed-in user who is not an administrator is refused under `/api/v1/admin` and on a few other administrator-only APIs, or when creating a webhook, triggering a scan or changing a CVE status
 - **Platform operations** — backups and restores, peer registration and sync, plugin lifecycle, setting changes, SBOM generation, and more
 
 :::note
-`PERMISSION_DENIED` events give you a record of *attempted* access that was blocked — not just successful actions. This is the signal to watch for probing behavior or misconfigured automation.
+`PERMISSION_DENIED` does not cover every refusal. Not recorded, for example: a user without permission on a repository, a refused change to a policy or quality gate, a refused release of a hold, a request without a login, and an API token that lacks a scope. To find those, look for 401, 403 and 404 responses in your reverse proxy's access log.
 :::
 
 ## Querying the Audit Log
@@ -134,7 +134,7 @@ The audit trail is also browsable from the admin area of the web console. The UI
 
 ## See Also
 
-- [Security Policies](/docs/security/policies) — the RBAC rules whose denials emit `PERMISSION_DENIED` audit events
+- [Security Policies](/docs/security/policies) — what policies block, and which operations need an administrator
 - [Download Telemetry](/docs/monitoring/download-telemetry) — per-download IP and user attribution
 - [CVE Blast Radius](/docs/security/blast-radius) — join CVE findings to the users and IPs that downloaded an affected artifact
 - [Authentication & RBAC](/docs/advanced/auth) — users, roles, and permissions

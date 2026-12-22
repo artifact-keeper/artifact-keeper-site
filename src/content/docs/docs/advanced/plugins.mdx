@@ -130,13 +130,11 @@ description = "Format handler for Unity .unitypackage files (gzipped tarballs)"
 author = "Artifact Keeper Team"
 license = "MIT"
 homepage = "https://github.com/artifact-keeper/artifact-keeper-example-plugin"
-min_keeper_version = "1.0.0"
 
 [format]
 key = "unity"
 display_name = "Unity Package"
 extensions = [".unitypackage"]
-content_types = ["application/gzip", "application/x-gzip"]
 
 [capabilities]
 parse_metadata = true
@@ -159,17 +157,17 @@ timeout_secs = 10    # default 5
 | | `author` | Author name and optional email |
 | | `license` | SPDX license identifier |
 | | `homepage` | URL to the plugin's repository or documentation |
-| | `min_keeper_version` | Minimum Artifact Keeper version required |
 | `[format]` | `key` | Format identifier (must match what `format-key()` returns) |
 | | `display_name` | Human-readable name for the UI |
 | | `extensions` | File extensions this format handles |
-| | `content_types` | MIME types this format handles |
 | `[capabilities]` | `parse_metadata` | Whether the plugin implements `parse-metadata` |
 | | `validate_artifact` | Whether the plugin implements `validate` |
 | | `generate_index` | Whether the plugin implements `generate-index` |
 | | `handle_request` | Whether the plugin implements `handle-request` (v2 only) |
 | `[requirements]` | `max_memory_mb` | Maximum WASM memory in MB (default 64, at least 32 unless you also lower `min_memory_mb`) |
 | | `timeout_secs` | Time limit per call in seconds, 1 to 300 (default 5). The CPU fuel limit is derived from it. |
+
+The backend ignores fields it does not know. In particular, `min_keeper_version` and `content_types`, which earlier versions of this page listed, have no effect: a plugin is not refused on an older Artifact Keeper version, and it is not limited to certain MIME types.
 
 ## Developing a plugin
 
