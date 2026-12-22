@@ -60,7 +60,7 @@ async function get(url, { json = true, auth = true } = {}) {
   return json ? res.json() : res.text();
 }
 
-async function getAll(path) {
+export async function getAll(path) {
   const out = [];
   for (let page = 1; page <= 10; page++) {
     const sep = path.includes('?') ? '&' : '?';

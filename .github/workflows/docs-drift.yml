@@ -1,0 +1,90 @@
+name: Docs Drift
+
+# Compares the docs with the latest stable backend release and keeps one issue up to date.
+# Never runs on pull requests: a contributor can't help what the backend changed.
+on:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # One run at a time, so two runs can't both open an issue.
+  group: docs-drift
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'artifact-keeper/artifact-keeper-site'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.check.outputs.result }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      - name: Find the latest stable release
+        id: release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node --experimental-strip-types scripts/check-docs-drift.mjs --latest)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Only read as text. Nothing from the backend is built or run.
+      - name: Get the backend source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: artifact-keeper/artifact-keeper
+          ref: refs/tags/${{ steps.release.outputs.version }}
+          path: backend-release
+          persist-credentials: false
+          sparse-checkout: |
+            backend/src
+            backend/crates
+            docker
+            scripts
+
+      - name: Compare
+        id: check
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          node --experimental-strip-types scripts/check-docs-drift.mjs \
+            --backend backend-release --version "$VERSION" --json "$RUNNER_TEMP/drift.json" >> "$GITHUB_STEP_SUMMARY"
+          # JSON.stringify writes one line, so the value can't start another output.
+          echo "result=$(cat "$RUNNER_TEMP/drift.json")" >> "$GITHUB_OUTPUT"
+
+  issue:
+    needs: check
+    # A run by hand on a branch shows its result in the summary only.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Update the tracking issue
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          RESULT: ${{ needs.check.outputs.result }}
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const file = pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/docs-drift/issue.mjs`);
+            const { syncIssue } = await import(file.href);
+            core.info(await syncIssue({ github, ...context.repo, result: JSON.parse(process.env.RESULT) }));

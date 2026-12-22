@@ -87,16 +87,19 @@ function cleanSpec(node, key, insideProperties = false) {
   return out;
 }
 
-function importSpec(file) {
-  const { openapi, info, paths, components, tags } = JSON.parse(readFileSync(file, 'utf8'));
-  const spec = {
+/** The part of the backend's spec that src/data/openapi.json keeps. Also used by check-docs-drift.mjs. */
+export function cleanDocument({ openapi, info, paths, components, tags }) {
+  return {
     openapi,
     info: { title: info.title, version: info.version },
     tags: cleanSpec(tags),
     paths: cleanSpec(paths),
     components: { schemas: cleanSpec(components.schemas, 'schemas', true) },
   };
-  writeFileSync(SPEC, `${JSON.stringify(spec, null, 1)}\n`);
+}
+
+function importSpec(file) {
+  writeFileSync(SPEC, `${JSON.stringify(cleanDocument(JSON.parse(readFileSync(file, 'utf8'))), null, 1)}\n`);
 }
 
 // ------------------------------------------------------------------ rendering
@@ -347,24 +350,28 @@ function build() {
   return pages;
 }
 
-const args = process.argv.slice(2);
-if (args[0] === '--import') {
-  if (!args[1]) throw new Error('--import needs the path of a spec file');
-  importSpec(args[1]);
-}
-const pages = build();
-mkdirSync(OUT, { recursive: true });
-const current = readdirSync(OUT);
-if (args[0] === '--check') {
-  const stale = [...pages].filter(([file, text]) => !current.includes(file) || readFileSync(join(OUT, file), 'utf8') !== text).map(([file]) => file);
-  stale.push(...current.filter((file) => !pages.has(file)));
-  if (stale.length) {
-    console.error(`Out of date: ${stale.join(', ')}. Run: npm run api-reference`);
-    process.exit(1);
+function main() {
+  const args = process.argv.slice(2);
+  if (args[0] === '--import') {
+    if (!args[1]) throw new Error('--import needs the path of a spec file');
+    importSpec(args[1]);
   }
-  console.log(`${pages.size} API reference pages are up to date.`);
-} else {
-  for (const file of current) if (!pages.has(file)) rmSync(join(OUT, file));
-  for (const [file, text] of pages) writeFileSync(join(OUT, file), text);
-  console.log(`Wrote ${pages.size} API reference pages.`);
+  const pages = build();
+  mkdirSync(OUT, { recursive: true });
+  const current = readdirSync(OUT);
+  if (args[0] === '--check') {
+    const stale = [...pages].filter(([file, text]) => !current.includes(file) || readFileSync(join(OUT, file), 'utf8') !== text).map(([file]) => file);
+    stale.push(...current.filter((file) => !pages.has(file)));
+    if (stale.length) {
+      console.error(`Out of date: ${stale.join(', ')}. Run: npm run api-reference`);
+      process.exit(1);
+    }
+    console.log(`${pages.size} API reference pages are up to date.`);
+  } else {
+    for (const file of current) if (!pages.has(file)) rmSync(join(OUT, file));
+    for (const [file, text] of pages) writeFileSync(join(OUT, file), text);
+    console.log(`Wrote ${pages.size} API reference pages.`);
+  }
 }
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();
