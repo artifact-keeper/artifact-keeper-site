@@ -448,7 +448,7 @@ function helmStep(p: Policy, from: string, to: string): string {
   const deploy = `Deploy with Helm: run \`helm repo update\`, then \`helm upgrade\` your release to chart ${version} or later.`;
   const defaults = `Chart ${version} deploys backend ${backend} and web ${web} by default`;
   const set = tags.length
-    ? `${defaults}, so set ${tags.join(' and ')} in your values.`
+    ? `${defaults}, so set ${tags.join(' and ')} in your values file, and keep them there. Tags passed with \`--set\` are lost at the next upgrade that passes values, and Helm then deploys the chart's default images.`
     : `${defaults}. If your values pin image tags, update both the backend and web tags.`;
   const adapter = backend !== to ? ' The scanner adapter has its own tag, `scannerAdapter.image.tag`; set the version that belongs to the backend release.' : '';
   const refuses = canStartOn(from, backend) ? '' : ` Do not deploy the chart's default: backend ${backend} refuses to start on a database that ${from} has migrated.`;

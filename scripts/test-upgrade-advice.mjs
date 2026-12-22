@@ -110,6 +110,8 @@ test('Helm, chart behind the target: says which image tags to set', () => {
   assert.match(s, /Chart 1\.9\.99 deploys backend 1\.12\.6 and web 1\.12\.1 by default/);
   assert.match(s, /set `backend\.image\.tag` to `1\.13\.0` and `web\.image\.tag` to `1\.12\.2`/);
   assert.match(s, /`scannerAdapter\.image\.tag`/);
+  assert.match(s, /in your values file, and keep them there/);
+  assert.match(s, /`--set` are lost at the next upgrade/);
 });
 
 test('Helm, chart current: no image tags to set', () => {
