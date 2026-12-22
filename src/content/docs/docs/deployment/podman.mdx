@@ -16,15 +16,15 @@ This page was checked against the Compose file, the installer, and the source co
 | Provider | Works with the standard file |
 |----------|------------------------------|
 | **Docker Compose** over the Podman socket | Yes. Recommended. Needs Podman 4.7 or later for `podman compose` |
-| **podman-compose** 1.6.0 and earlier | No. The stack hangs, or stops with `the following dependencies of container ... are not running` or `KeyError: 'dtrack-init'` |
+| **podman-compose** 1.6.0 and earlier | No. The backend and the web UI do not start. Version 1.6.0 stops with `KeyError: 'dtrack-init'` |
 | **podman-compose**, development version | Should work: the problem [is fixed](https://github.com/containers/podman-compose/pull/1476), but not in a release as of December 2026 |
 
-The Compose file uses containers that do one job and exit, such as `pg-certs`, which creates the database certificates. podman-compose up to 1.6.0 tells Podman that these must still be running, so the services that depend on them do not start. Versions 1.3.0 to 1.6.0 also fail on `dtrack-init`, an optional dependency that is off by default.
+podman-compose up to 1.6.0 has two problems with this file. It does not support optional dependencies (`required: false`), so it fails on `dtrack-init`, which is off by default. It also tells Podman that containers which do one job and exit, such as `pg-certs`, must still be running. This can cause the error `the following dependencies of container ... are not running`.
 
 Red Hat does not ship or support a Compose provider for RHEL.
 
 :::danger[Do not remove depends_on from the Compose file]
-It gets past the error, but the containers then start in any order. If PostgreSQL starts for the first time before its certificates exist, it is set up without TLS. The backend requires TLS, so it cannot connect, and a restart does not fix it.
+It gets past the error, but the containers then start without waiting for each other. If PostgreSQL starts for the first time before its certificates exist, it is set up without TLS. The backend requires TLS, so it cannot connect, and a restart does not fix it.
 :::
 
 ## Install on RHEL or Fedora
@@ -56,7 +56,7 @@ podman compose version
 
 If that line is missing, add `export PODMAN_COMPOSE_PROVIDER="$HOME/.docker/cli-plugins/docker-compose"` to `~/.bashrc`, log in again, and check again.
 
-4. **Download the files and generate the secrets, without starting the stack.** The installer prefers podman-compose when it is installed, so start the stack yourself:
+4. **Download the files and generate the secrets, without starting the stack.** If podman-compose is installed, the installer may use it, so start the stack yourself:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/scripts/install.sh | AK_SKIP_START=1 bash
@@ -139,17 +139,23 @@ To sign images and verify signatures with Podman, see [Verifying with Podman, Sk
 
 ## Troubleshooting
 
-### The stack hangs, or dependencies "are not running"
+### KeyError dtrack-init, a hang, or dependencies "are not running"
 
-podman-compose is probably reading the file. Check the provider as in step 3 of [the installation](#install-on-rhel-or-fedora), and switch to Docker Compose. The error `KeyError: 'dtrack-init'` has the same cause.
-
-If you already started the stack with `depends_on` removed, download the Compose file again:
+podman-compose is reading the file. If you removed `depends_on`, first download the Compose file again:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/artifact-keeper/artifact-keeper/main/docker-compose.yml -o docker-compose.yml
 ```
 
-If the backend logs show that PostgreSQL does not support TLS, the database was set up without certificates. On a new installation with no data in it, start over. **This deletes all data of this installation:**
+Remove the containers that podman-compose created. This keeps your data:
+
+```bash
+podman-compose down
+```
+
+Then switch to Docker Compose as in steps 1 to 3 of [the installation](#install-on-rhel-or-fedora), and run `podman compose up -d`.
+
+If the backend log then says `server does not support TLS`, the database was set up without certificates. On a new installation with no data in it, start over. **This deletes all data of this installation:**
 
 ```bash
 podman compose down -v
