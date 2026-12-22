@@ -722,6 +722,8 @@ curl -fsS -X PUT \
 
 ## CI/CD Integration
 
+A repository has one format, so these examples use a `generic` repository (`main`) and a `huggingface` repository (`models`).
+
 ### GitHub Actions Example
 
 ```yaml
@@ -757,9 +759,42 @@ jobs:
               -H "Authorization: Bearer ${{ secrets.ARTIFACT_KEEPER_TOKEN }}" \
               -H "X-Filename: $f" \
               --data-binary "@$f" \
-              https://artifacts.example.com/huggingface/main/api/models/myorg/model/upload/${{ github.ref_name }}
+              https://artifacts.example.com/huggingface/models/api/models/myorg/model/upload/${{ github.ref_name }} || exit 1
           done
 ```
+
+### GitLab CI Example
+
+Store the token as a masked CI/CD variable named `ARTIFACT_KEEPER_TOKEN`. If you also mark it protected, protect your `v*` tags, or tag pipelines cannot read it.
+
+```yaml
+upload:
+  stage: deploy
+  image: alpine:3.20
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  before_script:
+    - apk add --no-cache curl make
+  script:
+    - make build
+    - |
+      curl -fsS -X PUT \
+        -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+        -H "Content-Type: application/gzip" \
+        --data-binary @dist/output.tar.gz \
+        "https://artifacts.example.com/api/v1/repositories/main/artifacts/releases/${CI_COMMIT_TAG}/output.tar.gz"
+    - |
+      cd models
+      find . -type f | sed 's|^\./||' | while read -r f; do
+        curl -fsS -X POST \
+          -H "Authorization: Bearer ${ARTIFACT_KEEPER_TOKEN}" \
+          -H "X-Filename: $f" \
+          --data-binary "@$f" \
+          "https://artifacts.example.com/huggingface/models/api/models/myorg/model/upload/${CI_COMMIT_TAG}" || exit 1
+      done
+```
+
+Both uploads are write-once by default: re-running the job for the same tag fails with HTTP 409.
 
 ## Best Practices
 

@@ -12,7 +12,6 @@ Artifact Keeper includes a built-in migration API that handles:
 - Repository structure and configuration
 - All artifacts with metadata
 - Version history and checksums
-- User permissions and access control
 - Repository-level settings
 
 The migration process is designed for zero-downtime transitions using a parallel-run approach.
@@ -234,18 +233,17 @@ For large repositories with many artifacts:
 
 ### Performance Tuning
 
-Increase parallel transfers in migration config:
+A job migrates one artifact at a time. The `concurrent_transfers` setting is accepted but has no effect. To go faster, lower `throttle_delay_ms`, the pause between artifacts (default 100):
 
 ```json
 {
-  "options": {
-    "parallel_transfers": 8,
-    "batch_size": 100,
-    "retry_attempts": 3,
-    "timeout_seconds": 300
+  "config": {
+    "throttle_delay_ms": 0
   }
 }
 ```
+
+Watch the load on Artifactory when you lower it.
 
 ### Incremental Migration
 
@@ -256,16 +254,52 @@ Migrate in stages by repository priority:
 3. **Archive repositories** (older versions)
 4. **Deprecated repositories** (consider not migrating)
 
-### Resume Failed Migrations
+### Migrate a Date Window
 
-If migration is interrupted, resume from where it left off:
+To migrate only what changed in a period, set `date_from`, `date_to` or both in the job's `config`. Both are RFC 3339 timestamps. Leave one out to keep that side of the window open.
 
 ```bash
-curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/start \
+curl -X POST https://registry.example.com/api/v1/migrations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source_connection_id": "'$CONNECTION_ID'",
+    "job_type": "incremental",
+    "config": {
+      "include_repos": ["libs-release-local"],
+      "conflict_resolution": "skip",
+      "date_from": "2026-11-01T00:00:00Z",
+      "date_to": "2026-11-08T00:00:00Z"
+    }
+  }'
+```
+
+The dates set the window. `"job_type": "incremental"` without them migrates everything.
+
+**Both bounds are exclusive.** An artifact is migrated when its last-modified time in Artifactory is after `date_from` and before `date_to`. An artifact modified exactly at a bound is left out, so if one run's `date_to` is the next run's `date_from`, both runs miss it. Overlap consecutive runs instead:
+
+| Run | `date_from` | `date_to` |
+|-----|-------------|-----------|
+| 1 | `2026-11-01T00:00:00Z` | `2026-11-08T00:00:00Z` |
+| 2 | `2026-11-07T23:00:00Z` | `2026-11-15T00:00:00Z` |
+
+Start each run after its `date_to` has passed. Before you move on to the next window, check the backend log for `Failed to process repository`: the job can still end as `completed` when a repository could not be listed.
+
+With `conflict_resolution` set to `skip` (the default), an artifact in the overlap that already exists with a matching checksum is counted as skipped and not downloaded again. If the checksum differs, the existing artifact is replaced with the source copy.
+
+### Resume Failed Migrations
+
+`/start` accepts only a job that has not run yet (`pending` or `ready`). To continue an interrupted job, use `/resume`, which accepts only a `paused` job:
+
+```bash
+curl -X POST https://registry.example.com/api/v1/migrations/$JOB_ID/resume \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-The migration API tracks progress and skips already-migrated artifacts.
+A resumed job lists the source again and skips the artifacts it already migrated.
+
+- **After a backend restart or crash:** from 1.12.3, a clean shutdown pauses the job. After a crash, the job is paused with the error `worker lost` once the lost worker's claim expires, which takes about five minutes. On earlier versions the job can stay `running` with nothing working on it: call `/pause`, then `/resume`.
+- **After a job ends as `failed`, `completed_with_errors` or `cancelled`:** it cannot be resumed. Create a new job with the same config and `conflict_resolution` set to `skip`. Artifacts that already exist with a matching checksum are skipped.
 
 ## Permission Migration
 
@@ -279,7 +313,7 @@ Artifactory permissions can be mapped to Artifact Keeper RBAC:
 | Annotate | Write (modify metadata) |
 | Delete | Write (delete artifacts) |
 
-The Migration API automatically creates corresponding roles and assignments.
+The migration API does not migrate users, groups or permissions. Use this table to recreate them.
 
 ## Troubleshooting
 
@@ -289,9 +323,9 @@ The Migration API automatically creates corresponding roles and assignments.
 ```
 Error: Checksum verification failed for artifact xyz
 ```
-Solution: Re-download and verify Artifactory source, or skip checksum validation:
+Solution: Check the artifact in Artifactory, or create a job with checksum verification disabled:
 ```json
-{"options": {"validate_checksums": false}}
+{"config": {"verify_checksums": false}}
 ```
 
 **Authentication Failure**:
@@ -337,18 +371,17 @@ services:
 The PEM file can contain multiple certificates for CA bundles. See [Environment Variables](/docs/reference/environment#network-security) for details.
 
 **Timeout**:
-```
-Error: Transfer timeout after 300 seconds
-```
-Solution: Increase timeout or reduce batch size:
-```json
-{"options": {"timeout_seconds": 600, "batch_size": 50}}
-```
+If requests to Artifactory time out, raise the source timeouts in the backend environment. They are not part of the job config:
+
+| Variable | Default (seconds) | Applies to |
+|----------|-------------------|------------|
+| `MIGRATION_SOURCE_CONNECT_TIMEOUT_SECS` | 10 | Connecting to Artifactory |
+| `MIGRATION_SOURCE_READ_TIMEOUT_SECS` | 30 | Waiting for the next data, not the whole download |
 
 ### Getting Help
 
-- Check migration logs: `GET /api/v1/migrations/{id}/logs`
-- Review failed artifacts: `GET /api/v1/migrations/{id}/failures`
+- Read the migration report: `GET /api/v1/migrations/{id}/report`
+- Review failed artifacts: `GET /api/v1/migrations/{id}/items?status=failed`
 - Community support: [GitHub Discussions](https://github.com/artifact-keeper/artifact-keeper/discussions)
 - Commercial support: Available for enterprise migrations
 
@@ -358,7 +391,7 @@ After migration completes:
 
 - [ ] Verify artifact counts match between Artifactory and Artifact Keeper
 - [ ] Test downloading artifacts from all migrated repositories
-- [ ] Validate permissions and access control
+- [ ] Recreate users, groups and permissions in Artifact Keeper
 - [ ] Update CI/CD pipeline configurations
 - [ ] Update developer documentation with new URLs
 - [ ] Configure backup and disaster recovery
