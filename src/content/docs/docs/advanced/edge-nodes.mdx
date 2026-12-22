@@ -18,7 +18,7 @@ graph LR
 1. You register peer B on peer A, and subscribe B to one or more of A's repositories.
 2. When an artifact is uploaded to a subscribed repository on A, A queues a sync task for B.
 3. A background worker on A sends the artifact to the repository with the **same key** on B.
-4. Deleting the artifact on A queues a delete for B.
+4. Deleting the artifact on A queues a delete for B. From 1.13.0, this includes artifacts deleted by a [lifecycle policy](/docs/advanced/lifecycle/), so do not use a peer as a backup. On 1.11, a peer that is offline at that moment keeps the artifact.
 
 Things to know before you plan a topology:
 
@@ -164,9 +164,13 @@ curl -X POST https://peer-a.example.com/api/v1/sync-policies \
 |----------|--------|
 | `repo_selector` | `match_repos` (IDs), which is used alone when set, or any of `match_formats`, `match_labels` and `match_pattern` (`*` wildcard on the key). A repository must pass every field you set. An empty selector matches nothing |
 | `peer_selector` | `match_peers` (IDs), `all`, `match_region`, `match_labels`. Set one: the first that is set, in this order, is used |
-| `artifact_filter` | `include_paths` and `exclude_paths` (globs), `max_age_days`, `max_size_bytes`, `match_tags` |
+| `artifact_filter` | `include_paths` and `exclude_paths` (globs), `max_age_days`, `max_size_bytes`, `match_tags`. `match_tags` is not checked when an artifact is uploaded, only for existing artifacts and when an artifact's labels change, so do not rely on it to hold back new uploads |
 
 The policy is evaluated when you create it, and existing artifacts are queued for the subscriptions it creates. To see what a policy would match without saving it, send the same body to `POST /api/v1/sync-policies/preview`.
+
+:::caution[Step 5 ignores artifact_filter]
+The request in [step 5](#5-send-the-existing-artifacts) queues every artifact in the repository, including those the policy's `artifact_filter` leaves out. `replication_filter` still applies.
+:::
 
 ## Docker and OCI Images
 
@@ -198,10 +202,10 @@ Each instance probes its registered peers every 60 seconds by calling `GET /api/
 |--------|---------|
 | `online` | The last successful probe is recent. Tasks are sent |
 | `syncing` | Tasks are sent |
-| `degraded` | Three probes in a row failed (1.12.2 and later). Nothing is sent |
+| `degraded` | Three probes or transfers in a row failed (1.12.2 and later). Nothing is sent |
 | `offline` | No successful probe for 5 minutes. Nothing is sent |
 
-Tasks for a peer that is not reachable stay queued and are sent when it returns.
+Tasks wait while a peer is `degraded` or `offline`, and are sent when it returns. A task that ran out of attempts is marked failed. From 1.13.0, most of these are tried again later. From 1.12.5, you can also retry them yourself by repeating [step 5](#5-send-the-existing-artifacts). On earlier versions, step 5 skips failed tasks.
 
 `GET /api/v1/peers` also reports `last_heartbeat_at`, `consecutive_failures`, `backoff_until` and `transfer_failures_total` for each peer. A caller who is not an administrator gets an empty list.
 
@@ -236,7 +240,7 @@ All of these are optional and read by the sending instance.
 | `PEER_HEARTBEAT_INTERVAL_SECS` | `60` | Time between probes, at least 10 |
 | `PEER_HEARTBEAT_TIMEOUT_SECS` | `10` | Timeout of one probe |
 | `PEER_STALE_THRESHOLD_MINUTES` | `5` | Time without a successful probe before a peer is `offline` |
-| `SYNC_CHUNKED_THRESHOLD_BYTES` | `104857600` | Artifacts above this size are sent in chunks |
+| `SYNC_CHUNKED_THRESHOLD_BYTES` | `104857600` | Artifacts of this size or larger are sent in chunks |
 | `SYNC_CHUNK_SIZE_BYTES` | `52428800` | Chunk size |
 | `SYNC_TASK_MAX_RETRIES` | `3` | Attempts before a task is marked failed |
 
