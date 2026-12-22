@@ -194,12 +194,14 @@ If a migration is interrupted (network failure, server restart), restarting it w
 | Option | Default | Description |
 |--------|---------|-------------|
 | `include_repos` | all hosted | List of repository names to migrate |
-| `conflict_resolution` | `skip` | What to do when an artifact already exists: `skip`, `overwrite`, or `fail` |
+| `conflict_resolution` | `skip` | What to do when an artifact already exists: `skip` or `overwrite`. See below |
 | `concurrent_transfers` | 4 | Number of parallel artifact downloads |
 | `throttle_delay_ms` | 100 | Delay between requests to avoid overloading Nexus |
 | `verify_checksums` | true | Verify SHA256/SHA1/MD5 after transfer |
 | `date_from` | none | Migrate only artifacts modified after this time (exclusive). See [Migrate a Date Window](#migrate-a-date-window) |
 | `date_to` | none | Migrate only artifacts modified before this time (exclusive) |
+
+`skip` leaves an existing artifact alone when its checksum matches the source, and migrates it again when it differs. `overwrite` always migrates it again. The API also accepts `rename`, but it behaves like `overwrite` and does not keep both copies. Any other value, including `fail`, is treated as `skip` without an error.
 
 For large Nexus instances, you may want to increase `concurrent_transfers` and decrease `throttle_delay_ms`, but be mindful of Nexus server load.
 
@@ -362,7 +364,7 @@ If no repositories are returned, the credentials may lack the `nx-repository-vie
 Nexus throttles API responses under heavy load. Reduce `concurrent_transfers` if you see timeouts, or increase `throttle_delay_ms` to be gentler on the Nexus server.
 
 **Checksum mismatch**:
-Re-check the artifact on the Nexus side. If the source artifact is corrupted, skip it with `conflict_resolution: "skip"` or disable checksum verification:
+The artifact is marked as failed and the job continues. Re-check the artifact on the Nexus side. To accept files whose checksum does not match, create a job with checksum verification disabled:
 ```json
 { "config": { "verify_checksums": false } }
 ```
