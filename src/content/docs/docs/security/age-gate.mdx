@@ -65,21 +65,23 @@ curl -X PUT "https://artifacts.example.com/api/v1/repositories/npm-proxy/age-gat
   }'
 ```
 
-`min_age_days` accepts `0` through `3650`. `0` is a valid, deliberate setting: it enables the gate with no delay, so explicit rejections still block and the review queue stays under admin control, which simply setting `enabled: false` does not provide (a disabled gate stops honoring rejections too). Both endpoints require the repository `admin` action or instance admin (see [Who Can Operate the Gate](#who-can-operate-the-gate)), the gate applies only to remote (proxy) repositories, and `mode` may be omitted on an update to keep the repository's current mode unchanged. `instance_locked` reports whether an instance administrator has locked the policy.
+`min_age_days` accepts `0` through `3650`. `0` is a valid, deliberate setting: it enables the gate with no delay, so explicit rejections still block and the review queue stays under admin control, which simply setting `enabled: false` does not provide (a disabled gate stops honoring rejections too). Both endpoints require the repository `admin` action or instance admin (before 1.12.0, instance admin only; see [Who Can Operate the Gate](#who-can-operate-the-gate)), the gate applies only to remote (proxy) repositories, and `mode` may be omitted on an update to keep the repository's current mode unchanged. Since 1.12.0, `instance_locked` reports whether an instance administrator has locked the policy.
 
 Enabling the gate on a format/mode combination this server can't enforce is rejected outright rather than silently accepted: for example, `PUT` with `mode: "upstream_publish_time"` on a Go repository returns `400 Bad Request`, since Go has no trustworthy publish-time resolver. Disabling the gate (`enabled: false`) is always allowed regardless of format or mode.
 
 ## Who Can Operate the Gate
 
-The gate is configured per repository, and a repository's own administrators can operate it: an instance administrator, or any principal holding the `admin` action on that repository. That action can be granted directly to a user or service account, through a group the principal belongs to, or inherited from the repository's project, and all three work the same way. Holding `write` (the ability to publish) is not enough. Admin held only through a role assignment, such as the `repository-owner` role a repository's creator receives, is not currently honoured for repository configuration.
+Since 1.12.0. Before that, only an instance administrator could operate the gate.
+
+The gate is configured per repository, and a repository's own administrators can operate it: an instance administrator, or any principal holding the `admin` action on that repository. That action can be granted directly to a user or service account, through a group the principal belongs to, or inherited from the repository's project, and all three work the same way. Holding `write` (the ability to publish) is not enough. The `admin` action can also come from a role assignment, such as the `repository-owner` role a repository's creator receives.
 
 **A repository administrator can tighten what an instance administrator decided, but only an instance administrator can relax it or hand the policy back.**
 
-- **Policies.** An instance administrator's `PUT` locks the policy. Against a locked policy a repository administrator can still enable the gate or raise `min_age_days`, but cannot disable it, lower `min_age_days`, or change `mode`; those return `403`. To hand a policy to its team, an instance administrator sends `"instance_locked": false` with the policy. A repository administrator cannot set `instance_locked` at all.
+- **Policies.** An instance administrator's `PUT` locks the policy. Against a locked policy that is enabled, a repository administrator can still raise `min_age_days`, but cannot disable the gate, lower `min_age_days` or change `mode`; those return `403`. A locked policy that is disabled can be enabled or changed. To hand a policy to its team, an instance administrator sends `"instance_locked": false` with the policy. A repository administrator cannot set `instance_locked` at all.
 - **Reviews.** An instance administrator's approve or reject locks that review. A repository administrator can still reject it, but cannot approve or reopen it. An instance administrator's **reopen** releases the lock, since a reopened review is undecided.
 - The rule follows who is acting, not which URL they use: an instance administrator using the repository-scoped routes below is still an instance administrator.
 
-After upgrading, every policy and review decided before the upgrade is locked, because only instance administrators could make those decisions. A repository nobody has configured stays unlocked, and its own administrators can set and change its policy freely.
+After upgrading to 1.12.0, every review an administrator had decided is locked, and so is every policy that is enabled or differs from the defaults (7 days, `upstream_publish_time`). Any other repository stays unlocked, and its own administrators can set and change its policy freely.
 
 ```bash
 # Hand an existing policy to the repository's administrators
@@ -93,7 +95,7 @@ Every change is attributable. Review decisions record who made them and at which
 
 ## Admin Review Queue
 
-When a version doesn't meet the age threshold, it's blocked and a review row is created (or an existing one's request count is bumped) so an admin can look at it. Instance administrators work from the instance-wide queue under `/api/v1/admin/age-gate`; a repository's administrators use the same operations scoped to their repository:
+When a version doesn't meet the age threshold, it's blocked and a review row is created (or an existing one's request count is bumped) so an admin can look at it. Instance administrators work from the instance-wide queue under `/api/v1/admin/age-gate`. Since 1.12.0, a repository's administrators use the same operations scoped to their repository:
 
 ```bash
 GET  /api/v1/repositories/{key}/age-gate/reviews
@@ -170,7 +172,7 @@ curl -X POST "https://artifacts.example.com/api/v1/admin/age-gate/reviews/$REVIE
   -d '{"reason": "re-reviewing after upstream retraction"}'
 ```
 
-`reason` is optional on all three actions. A transition to the state a review is already in (e.g. approving an already-approved review) is rejected as a no-op. The instance-wide review endpoints are instance-admin-only. The repository-scoped review endpoints and both repository config endpoints need the repository `admin` action, subject to the locks described in [Who Can Operate the Gate](#who-can-operate-the-gate). Once a review has been decided, `reviewed_by_username` and `reviewed_by_is_service_account` say who decided it, so a CI service account's approval is distinguishable from a person's.
+`reason` is optional on all three actions. A transition to the state a review is already in (e.g. approving an already-approved review) is rejected as a no-op. The instance-wide review endpoints are instance-admin-only. The repository-scoped review endpoints and both repository config endpoints need the repository `admin` action, subject to the locks described in [Who Can Operate the Gate](#who-can-operate-the-gate). Since 1.12.0, once a review has been decided, `reviewed_by_username` and `reviewed_by_is_service_account` say who decided it, so a CI service account's approval is distinguishable from a person's.
 
 ## Auto-Approval and the Review Queue
 
@@ -179,6 +181,8 @@ A version that meets the age threshold is served immediately from its timestamp,
 That distinction matters because an automatic approval is never sticky: it's re-derived on every access. If an admin later raises `min_age_days`, switches modes, or repoints the upstream, a previously auto-approved version that no longer meets the recomputed threshold is voided back to `pending` and blocks again. A **manual** approval, by contrast, holds under the current policy identity even if the threshold is later raised, unless the identity itself changes (a mode switch or repoint), in which case it's also reset. A rejection always blocks regardless of age or policy changes, until explicitly reopened.
 
 ## Audit Events
+
+`actor_tier`, `age_gate_change` and the two lock events are recorded since 1.12.0.
 
 | Action | When |
 |---|---|
