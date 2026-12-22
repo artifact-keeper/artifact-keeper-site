@@ -96,6 +96,33 @@ test('1.10.2: unsupported, upgrade now, stop every replica', () => {
   assert.match(a.steps.join(' '), /chart 1\.9\.55/);
 });
 
+// The Helm step for a chart that deploys `backend` and `web`; the fixture's newest backend is 1.13.0.
+const helmStep = (backend, web) => {
+  const p = { ...policy, webUi: { ...webUi, recommended: '1.12.2' }, helmChart: { version: '1.9.99', backend, web } };
+  const step = advise(snap, p, { ...base, version: '1.12.6', install: 'helm' }, now).steps.find((s) => s.startsWith('Deploy with Helm'));
+  assert.ok(step, 'has a Helm step');
+  return step;
+};
+
+test('Helm, chart behind the target: says which image tags to set', () => {
+  const s = helmStep('1.12.6', '1.12.1');
+  assert.match(s, /Chart 1\.9\.99 deploys backend 1\.12\.6 and web 1\.12\.1 by default/);
+  assert.match(s, /set `backend\.image\.tag` to `1\.13\.0` and `web\.image\.tag` to `1\.12\.2`/);
+  assert.match(s, /`scannerAdapter\.image\.tag`/);
+});
+
+test('Helm, chart current: no image tags to set', () => {
+  const s = helmStep('1.13.0', '1.12.2');
+  assert.match(s, /Chart 1\.9\.99 deploys backend 1\.13\.0 and web 1\.12\.2 by default/);
+  assert.doesNotMatch(s, /image\.tag/);
+});
+
+test('Helm, chart has the target backend but an older web UI: only the web tag', () => {
+  const s = helmStep('1.13.0', '1.12.1');
+  assert.match(s, /set `web\.image\.tag` to `1\.12\.2`/);
+  assert.doesNotMatch(s, /(backend|scannerAdapter)\.image\.tag/);
+});
+
 test('1.11.14: latest 1.11 patch but a high advisory, upgrade now', () => {
   const a = run('1.11.14', { replicas: 'many' });
   assert.equal(a.verdict.label, 'Upgrade now');

@@ -418,6 +418,21 @@ export function upgradePath(s: Snapshot, p: Policy, i: Inputs, from: string, to:
   return out;
 }
 
+/** The Helm deploy step. A chart can trail the backend release; then its default image tags are too old. */
+function helmStep(p: Policy, to: string): string {
+  const { version, backend, web } = p.helmChart;
+  const tags: string[] = [];
+  if (backend !== to) tags.push(`\`backend.image.tag\` to \`${to}\``);
+  if (cmpV(web, p.webUi.recommended) < 0) tags.push(`\`web.image.tag\` to \`${p.webUi.recommended}\``);
+  const deploy = `Deploy with Helm: run \`helm repo update\`, then \`helm upgrade\` your release to chart ${version} or later.`;
+  const defaults = `Chart ${version} deploys backend ${backend} and web ${web} by default`;
+  const set = tags.length
+    ? `${defaults}, so set ${tags.join(' and ')} in your values.`
+    : `${defaults}. If your values pin image tags, update both the backend and web tags.`;
+  const adapter = backend !== to ? ' The scanner adapter has its own tag, `scannerAdapter.image.tag`; set the version that belongs to the backend release.' : '';
+  return `${deploy} ${set}${adapter} See [Helm upgrading](${link.helm}).`;
+}
+
 export function upgradeSteps(p: Policy, i: Inputs, from: string, to: string): string[] {
   const toLine = lineOf(to);
   const steps: string[] = [];
@@ -430,7 +445,7 @@ export function upgradeSteps(p: Policy, i: Inputs, from: string, to: string): st
   if (cmpV(to, p.webUi.neededFromBackend) >= 0) steps.push(`Upgrade the web UI together with the backend: backend ${lineOf(p.webUi.neededFromBackend)} and later needs web ${p.webUi.minimum} or later; use web ${p.webUi.recommended}.`);
   switch (i.install) {
     case 'helm':
-      steps.push(`Deploy with Helm: \`helm repo update\`, then \`helm upgrade\` your release to chart ${p.helmChart.version}${p.helmChart.backend === to ? ` (it deploys backend ${p.helmChart.backend} and web ${p.helmChart.web})` : `; check that the chart's appVersion is ${to}`}. If your values pin image tags, update both the backend and web tags ([Helm upgrading](${link.helm})).`);
+      steps.push(helmStep(p, to));
       break;
     case 'compose':
       steps.push(`Deploy with Docker Compose: set the backend image to \`${to}\` and the web image to \`${p.webUi.recommended}\` (or later) in your compose file, then \`docker compose pull\` and \`docker compose up -d\` ([Docker Compose](${link.docker})).`);
