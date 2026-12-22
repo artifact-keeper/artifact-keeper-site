@@ -12,7 +12,6 @@ Artifact Keeper includes a built-in migration API that handles:
 - Repository structure and configuration
 - All artifacts with metadata
 - Version history and checksums
-- User permissions and access control
 - Repository-level settings
 
 The migration process is designed for zero-downtime transitions using a parallel-run approach.
@@ -314,7 +313,7 @@ Artifactory permissions can be mapped to Artifact Keeper RBAC:
 | Annotate | Write (modify metadata) |
 | Delete | Write (delete artifacts) |
 
-The Migration API automatically creates corresponding roles and assignments.
+The migration API does not migrate users, groups or permissions. Use this table to recreate them.
 
 ## Troubleshooting
 
@@ -392,7 +391,7 @@ After migration completes:
 
 - [ ] Verify artifact counts match between Artifactory and Artifact Keeper
 - [ ] Test downloading artifacts from all migrated repositories
-- [ ] Validate permissions and access control
+- [ ] Recreate users, groups and permissions in Artifact Keeper
 - [ ] Update CI/CD pipeline configurations
 - [ ] Update developer documentation with new URLs
 - [ ] Configure backup and disaster recovery
