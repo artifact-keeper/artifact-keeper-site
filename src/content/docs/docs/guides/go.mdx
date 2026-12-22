@@ -672,10 +672,11 @@ GOPROXY=direct go get github.com/yourcompany/mymodule@v1.2.3
 
 ### Proxy Timeout
 
-Increase timeout:
+The Go client has no timeout setting for proxies. If a remote repository is slow because its upstream is slow, raise the upstream timeouts on the Artifact Keeper backend and restart it:
 
 ```bash
-export GOPROXY_TIMEOUT=30  # Default is 10 seconds
+PROXY_UPSTREAM_CONNECT_TIMEOUT_SECS=30  # Default 10
+PROXY_UPSTREAM_READ_TIMEOUT_SECS=120    # Default 60
 ```
 
 Check proxy health:

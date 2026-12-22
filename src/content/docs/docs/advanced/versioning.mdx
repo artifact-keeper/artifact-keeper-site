@@ -3,11 +3,11 @@ title: "Artifact Versioning"
 description: "First-class, immutable revision history for generic and ML-model artifacts"
 ---
 
-Artifact Keeper provides opt-in first-class versioning for **generic** and **mlmodel** repositories. When enabled, re-uploading to an existing path appends a new immutable revision instead of overwriting the object in place — giving you a full, addressable history for artifacts that native package formats (npm, Maven, Docker, …) already version through their own coordinates.
+Artifact Keeper provides opt-in first-class versioning for **generic** and **mlmodel** repositories. When enabled, re-uploading to an existing path appends a new immutable revision instead of being refused — giving you a full, addressable history for artifacts that native package formats (npm, Maven, Docker, …) already version through their own coordinates.
 
 ## When to Use It
 
-Native formats carry their version in the artifact coordinate (`my-lib@1.2.3`, `image:tag`), so they already have immutable, addressable history. Generic file storage and generic ML-model storage do not — historically a second upload to the same path overwrote the first. First-class versioning fills that gap for the two formats that need it:
+Native formats carry their version in the artifact coordinate (`my-lib@1.2.3`, `image:tag`), so they already have immutable, addressable history. Generic file storage and generic ML-model storage do not: a second upload to the same path is refused. First-class versioning fills that gap for the two formats that need it:
 
 - **Generic** repositories — arbitrary build outputs, datasets, blobs
 - **ML-model (mlmodel)** repositories — model weights and artifacts stored via the generic ML-model endpoint
@@ -24,29 +24,38 @@ curl -X POST \
   -H "Content-Type: application/json" \
   -d '{
         "key": "models",
+        "name": "Models",
         "format": "mlmodel",
+        "repo_type": "local",
         "versioning_enabled": true
       }' \
   https://artifacts.example.com/api/v1/repositories
 ```
 
 :::note
-The flag defaults off, so existing repositories and existing single-copy artifacts are completely unaffected until you opt in. Enabling it changes behavior only for future uploads to generic/mlmodel repositories.
+The flag defaults off, so existing repositories and existing single-copy artifacts are completely unaffected until you opt in. Enabling it changes behavior only for future uploads to generic/mlmodel repositories. The first changed upload to an existing path records the old content as revision 1.
 :::
 
-## Append-Revision vs Overwrite Semantics
+The flag is stored for other formats too but has no effect there.
 
-With versioning **disabled** (the default), a re-upload to an existing path overwrites in place — the previous bytes are replaced.
+## What a Re-Upload Does
+
+With versioning **disabled** (the default), a re-upload to an existing path is refused with `409 Conflict`. Since 1.12.0, a request whose `If-Match` header names the current file's ETag replaces it instead, unless the path carries a version.
 
 With versioning **enabled** on a generic or mlmodel repository, a re-upload to an existing path **appends an immutable revision**:
 
-- Each upload is assigned a server-side, 1-based auto-increment `revision` number.
-- Previous revisions remain retrievable — nothing is overwritten.
+- Each upload with different content is assigned a server-side, 1-based auto-increment `revision` number.
+- Uploading the same bytes again creates no new revision.
+- Previous revisions stay stored and are listed in the version history. See [Superseded Revisions](#superseded-revisions) for when they can be downloaded.
 - The newest revision becomes the HEAD that plain (unversioned) requests resolve to.
+
+:::caution
+Only uploads sent in one request record a revision. A chunked upload (`/api/v1/uploads`, which the web UI uses for files of 100 MB or more) replaces the current file without adding it to the history, and content that has no revision yet cannot be recovered. Upload large files to versioned repositories with the `PUT` request shown below.
+:::
 
 ### Version Labels
 
-In addition to the numeric revision, an upload can carry a human-readable label via the `X-Artifact-Version` request header. The label is recorded alongside the revision and can be used later to select it:
+In addition to the numeric revision, an upload can carry a human-readable label via the `X-Artifact-Version` request header. The label is recorded alongside the revision and can be used later to select it. Don't use a label made only of digits, because `?version=` reads that as a revision number:
 
 ```bash
 curl -X PUT \
@@ -87,7 +96,6 @@ curl -H "Authorization: Bearer $TOKEN" \
     },
     {
       "revision": 1,
-      "version_label": null,
       "size_bytes": 104857600,
       "checksum_sha256": "1a2b...ff09",
       "content_type": "application/octet-stream",
@@ -112,27 +120,39 @@ Download and metadata requests accept an optional `?version=<rev|label>` selecto
 
 ```bash
 # Fetch revision 1 explicitly
-curl -H "Authorization: Bearer $TOKEN" \
-  "https://artifacts.example.com/api/v1/repositories/models/artifacts/ranker/model.onnx?version=1"
+curl -H "Authorization: Bearer $TOKEN" -o model.onnx \
+  "https://artifacts.example.com/api/v1/repositories/models/download/ranker/model.onnx?version=1"
 
 # Fetch by human label
-curl -H "Authorization: Bearer $TOKEN" \
-  "https://artifacts.example.com/api/v1/repositories/models/artifacts/ranker/model.onnx?version=2026.07-rc1"
+curl -H "Authorization: Bearer $TOKEN" -o model.onnx \
+  "https://artifacts.example.com/api/v1/repositories/models/download/ranker/model.onnx?version=2026.07-rc1"
 ```
 
-The selector is ignored on repositories without versioning enabled, so it is safe to include unconditionally.
+The same selector on `/artifacts/{path}` returns the revision's metadata as JSON, not the file.
+
+The selector is ignored on repositories without versioning enabled, so a request for an old version there returns the current file, not an error.
+
+### Superseded Revisions
+
+An older revision is not always downloadable:
+
+- If a scan policy applies to the repository, or the repository quarantines uploads until they are scanned, only the current content is served. A superseded revision answers `403`.
+- If the artifact is quarantined or rejected, its older revisions are blocked too.
+- If the artifact was purged and uploaded again, revisions from before the purge answer `404`.
+
+Downloads made with a revision number or label are not counted in download statistics.
 
 ## Relationship to Release Immutability
 
-First-class versioning is complementary to — and independent of — the release-immutability control. Release immutability prevents a released coordinate from being swapped (a delete-and-re-upload of different bytes to the same coordinate). Versioning changes what a re-upload *does* on opted-in generic/mlmodel repositories: it appends a new revision rather than mutating in place. Because versioning is gated behind the opt-in flag and applies only to generic/mlmodel formats, the release-immutability backstop and all other formats keep their existing behavior.
+First-class versioning is complementary to — and independent of — the release-immutability control. Release immutability prevents a released coordinate from being swapped (a delete-and-re-upload of different bytes to the same coordinate). Versioning changes what a re-upload *does* on opted-in generic/mlmodel repositories: it appends a new revision rather than refusing the upload. Because versioning is gated behind the opt-in flag and applies only to generic/mlmodel formats, the release-immutability backstop and all other formats keep their existing behavior.
 
 ## Version History in the Web UI
 
-Versioned artifacts surface a version-history view in the web console: each revision is listed newest-first with its revision number, label, size, checksum, uploader, and timestamp — backed by the same `GET /repositories/{key}/versions/{path}` endpoint. From there you can inspect or download any prior revision.
+Versioned artifacts surface a version-history view in the web console: each revision is listed newest-first with its revision number, label, size, checksum, uploader, and timestamp — backed by the same `GET /repositories/{key}/versions/{path}` endpoint. From there you can download a prior revision, subject to the rules in [Superseded Revisions](#superseded-revisions).
 
 ## See Also
 
 - [More Formats](/docs/guides/more-formats) — generic file storage and generic ML-model endpoints
 - [Remote & Virtual Repositories](/docs/advanced/remote-virtual) — repository types and layout
 - [Staging & Promotion](/docs/advanced/staging-promotion) — promotion workflows and release gates
-- [Lifecycle Policies](/docs/advanced/lifecycle) — retention across artifact revisions
+- [Lifecycle Policies](/docs/advanced/lifecycle) — automatic artifact cleanup. Policies act on artifacts; they do not prune old revisions
