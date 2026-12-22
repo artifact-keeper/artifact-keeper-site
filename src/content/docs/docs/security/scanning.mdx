@@ -36,7 +36,7 @@ The default scanner (Trivy) pulls vulnerability data from [osv.dev](https://osv.
 When new CVEs are disclosed, Artifact Keeper can re-scan existing artifacts:
 
 1. **On-demand rescans**: Trigger via API or UI when a new critical CVE is announced
-2. **Rescans after a vulnerability database update** (since 1.12.0): Off by default. Set `SCAN_QUEUE_ENABLED=true` and `SCAN_RESCAN_MAX_PER_DAY` to the number of artifacts to queue per day
+2. **Rescans after a vulnerability database update** (since 1.12.0): Off by default. Set `SCAN_QUEUE_ENABLED=true` and `SCAN_RESCAN_MAX_PER_DAY` to the most distinct files to rescan per day
 3. **CVE timeline tracking**: The scan results show when the CVE was first published vs. when the artifact was uploaded
 
 ### Checking CVE Freshness

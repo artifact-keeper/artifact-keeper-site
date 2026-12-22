@@ -157,13 +157,13 @@ When `STORAGE_BACKEND=s3`. Read by the **backend** process.
 | `AWS_ACCESS_KEY_ID` | No | - | S3 access key ID (uses standard AWS SDK env var) |
 | `AWS_SECRET_ACCESS_KEY` | No | - | S3 secret access key |
 | `S3_REDIRECT_DOWNLOADS` | No | `false` | Redirect downloads to presigned S3 URLs instead of proxying |
-| `S3_PRESIGN_EXPIRY_SECS` | No | `3600` | Presigned URL expiry in seconds |
+| `S3_PRESIGN_EXPIRY_SECS` | No | - | Deprecated: use `PRESIGNED_DOWNLOAD_EXPIRY_SECS`. Since 1.13.0 this value is used for downloads when that one is unset; earlier versions ignore it for downloads. |
 | `S3_PRESIGN_ACCESS_KEY_ID` | No | - | Separate credentials for presigned URLs (optional) |
 | `S3_PRESIGN_SECRET_ACCESS_KEY` | No | - | Separate credentials for presigned URLs (optional) |
 | `S3_CA_CERT_PATH` | No | - | PEM file with custom CA certificate(s) for the S3 endpoint |
 | `S3_INSECURE_TLS` | No | `false` | Disable TLS verification for S3 (development/testing only) |
 
-Requests use path-style addressing by default, which is what MinIO needs. There is no setting to turn on.
+Requests use path-style addressing by default, which is what MinIO needs. Since 1.13.0, `S3_VIRTUAL_HOSTED_STYLE=true` puts the bucket in the hostname instead; that is already the default for Alibaba Cloud OSS endpoints (`*.aliyuncs.com`).
 
 ### CloudFront CDN (optional, for S3 backends)
 
@@ -435,8 +435,6 @@ Every server-initiated outbound request (remote/proxy upstreams, peer replicatio
 |----------|----------|---------|-------------|
 | `EXPOSE_DETAILED_HEALTH` | No | `false` | When `false`, the public `/health` response hides the git commit SHA and live DB-pool internals. Enable only for trusted internal monitoring. |
 | `SSO_DISABLE_ADMIN_BREAK_GLASS` | No | `false` | Hard-disable the local-admin break-glass login path entirely, even if `ALLOW_LOCAL_ADMIN_LOGIN=true`. Set to `true` to remove the SSO bypass in high-assurance deployments. |
-| `PLUGINS_REQUIRE_SIGNED` | No | `true` | Require a valid signature before a WASM plugin can be installed. Fail-closed: only an explicit `false`/`0` opts out. |
-| `PLUGINS_TRUSTED_PUBKEY` | No | - | Trusted public key used to verify plugin signatures when `PLUGINS_REQUIRE_SIGNED` is in effect. |
 
 ## Example Configuration Files
 
