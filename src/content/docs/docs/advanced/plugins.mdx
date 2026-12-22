@@ -298,7 +298,7 @@ curl -X POST https://registry.example.com/api/v1/plugins/{id}/config \
 
 ### Update a plugin
 
-To update a plugin installed from Git, call the reload endpoint. For one installed from a ZIP file, uninstall it and install the new version.
+To update a plugin installed from Git, call the reload endpoint. Reload uses the same `ref`. If you installed from a version tag, uninstall the plugin and install the new tag. For one installed from a ZIP file, uninstall it and install the new version.
 
 ```bash
 curl -X POST https://registry.example.com/api/v1/plugins/{id}/reload \
