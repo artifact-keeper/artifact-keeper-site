@@ -1,17 +1,20 @@
 // Site-wide constants for the landing pages (/, /cloud/, /privacy/).
-import { latestRelease } from './release';
+import snapshot from './upgrade-snapshot.json';
+import { currentRelease } from './release';
+import type { Snapshot } from '../lib/upgrade-advice';
 
 /**
- * Release shown in the hero eyebrow, the proof row, the footer and the OG image.
- * Fetched at build time from the latest GitHub release (src/data/release.ts); do not edit by hand.
+ * Release shown in the hero eyebrow, the proof row, the footer and the support policy.
+ * Read from the build-time release list (src/data/release.ts); do not edit by hand.
+ * public/og-image.png is a static file and does not follow it.
  */
-export const release = latestRelease;
+export const release = currentRelease(snapshot as Snapshot);
 
 /**
  * The release that ships the documented but unreleased features. Pages mark them with
  * <ComingIn /> (src/components/ComingIn.astro) and formats.ts gives them `since`.
  */
-export const nextRelease = '1.12.0';
+export const nextRelease = '1.14.0';
 
 const parts = (v: string) => v.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
 
