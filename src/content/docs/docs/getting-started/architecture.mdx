@@ -184,7 +184,9 @@ flowchart LR
     POL -->|Fail| Q["Refused"]
 ```
 
-- **Trivy** scans filesystem-based artifacts (wheels, JARs, tarballs, crates) by extracting them into a shared workspace.
+Scanning is off until you enable it for a repository. For uploaded artifacts, scan results block a download only when a scan policy is enabled. A remote repository that scans what it proxies can refuse files with findings even without a policy. An optional quarantine period can also hold new artifacts for a set time.
+
+- **Trivy** scans container images, and unpacks file-based artifacts (wheels, JARs, tarballs, crates) into a shared workspace to scan them.
 - **Grype** scans the unpacked artifact, or pulls the image from the registry for Docker and OCI images.
 - **Deduplication** — If content with the same SHA-256 hash was scanned recently, those results are reused.
 - **Scoring** — Findings are weighted by severity, and the total sets an A-F grade.
@@ -250,7 +252,7 @@ Custom format handlers can be written in any language that compiles to WASM (Rus
 
 ```mermaid
 flowchart LR
-    SRC["Plugin Source<br/>Git / ZIP / Local"] --> MANIFEST["Manifest<br/>Validation"]
+    SRC["Plugin Source<br/>Git / ZIP"] --> MANIFEST["Manifest<br/>Validation"]
     MANIFEST --> COMPILE["Wasmtime<br/>Load & Link"]
     COMPILE --> REG["Plugin<br/>Registry"]
     REG --> FMT["FormatHandler<br/>Trait"]
@@ -267,7 +269,7 @@ flowchart LR
 
 - **WIT interface** — Plugins implement a `FormatHandler` contract defined in WebAssembly Interface Types
 - **Capabilities** — `format_key`, `parse_metadata`, `validate`, `generate_index`, plus `handle_request` for v2 plugins that serve native client protocols
-- **Lifecycle** — Install, enable and disable without restarting the server. Plugins installed from Git can also be reloaded; for ZIP and local plugins, upload the new version instead
+- **Lifecycle** — Install, enable and disable without restarting the server. Plugins installed from Git can also be reloaded. To update a plugin installed from a ZIP file, uninstall it first, then install the new version. Uninstalling deletes the plugin's saved configuration, so note it down before you start
 - **Sandboxing** — Fuel-based CPU metering, memory limits, and execution timeouts via Wasmtime
 
 ## Technology Choices
