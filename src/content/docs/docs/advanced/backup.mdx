@@ -1,170 +1,223 @@
 ---
 title: "Backup & Recovery"
-description: "Built-in backup and restore for core metadata tables and artifact blobs"
+description: "What the built-in backup contains, how to run and restore it, and what it cannot recover"
 ---
 
-Artifact Keeper includes a built-in backup system that captures core metadata
-tables and artifact blobs into a single archive, and a restore path that reads
-that archive back.
+Artifact Keeper has a built-in backup that writes registry metadata and artifact files to one `tar.gz` archive, and a restore that adds the archive's content back to a running instance. You run both through the admin API or the `ak` CLI.
 
-Read the scope section below before relying on it. A backup is not a full
-instance snapshot, and restore is additive rather than destructive. Both
-behaviours surprise people who expect `pg_dump` semantics.
+:::caution[This is not a full disaster-recovery copy]
+- **Restore needs the backup's database record.** That record is not in the archive, and no API or CLI command imports an archive. If you lose the database, the archive alone cannot be restored.
+- **An archive is not a complete copy**, even with type `full`. See [What is not in the archive](#what-is-not-in-the-archive).
+- **Restore only adds.** It does not roll back changed rows or remove newer ones.
+- **Archives are not encrypted.** See [Protect the archive](#protect-the-archive).
 
-## Scope
-
-### What a backup contains
-
-- **Eight metadata tables**, each exported as JSON (not a PostgreSQL dump):
-  `users`, `repositories`, `artifacts`, `download_statistics`, `api_tokens`,
-  `roles`, `user_roles`, `permission_grants`.
-- **Artifact blobs**, fetched from the storage backend, one archive entry per
-  artifact.
-- **A manifest** describing the archive.
-
-### What a backup does not contain
-
-This list matters more than the one above:
-
-- No audit log, webhooks, plugins, or system settings.
-- No security scan results, findings, or SBOMs.
-- No signing keys or repository signing configuration.
-- No repository configuration beyond the `repositories` row itself.
-- No environment or application configuration files.
-- No PostgreSQL schema. Restore targets an existing, migrated database.
-
-A backup is therefore useful for recovering metadata and artifact content into
-a working instance. It is not sufficient to rebuild an instance from nothing,
-and it is not a substitute for database-level backups of the PostgreSQL
-instance itself. For full disaster recovery, take a real `pg_dump` or use your
-platform's database snapshot mechanism alongside this feature.
-
-## Creating a backup
-
-Creating and running a backup are two steps: `POST /backups` registers the
-backup record, and `POST /backups/{id}/execute` performs the work.
-
-### Via API
-
-```bash
-# 1. Create the backup record
-curl -X POST https://registry.example.com/api/v1/admin/backups \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"type": "full"}'
-```
-
-Optional fields on the create request:
-
-| Field | Meaning |
-|---|---|
-| `type` | `full`, `incremental`, or `metadata`. See the note below. |
-| `repository_ids` | Allowlist of repository ids to include. Omit for all repositories. |
-| `exclude_repositories` | Repository ids to exclude. Useful for keeping large repositories out of a transfer archive. |
-
-```bash
-# 2. Execute it
-curl -X POST https://registry.example.com/api/v1/admin/backups/$BACKUP_ID/execute \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-```
-
-The execute call is synchronous. It returns once the archive has been built and
-written, so expect the request to stay open for the duration on large
-registries.
-
-:::caution[Backup type is not yet implemented]
-`type` is accepted, stored, and reported back, but all three values currently
-produce an identical full archive. Incremental backup support is tracked in
-[#2788](https://github.com/artifact-keeper/artifact-keeper/issues/2788).
+For disaster recovery, back up PostgreSQL (`pg_dump`, WAL archiving or provider snapshots) and the artifact storage together. See [Recommended Practice](#recommended-practice).
 :::
 
-`repository_ids` and `exclude_repositories` scope **artifact blobs only**. The
-metadata tables are always exported in full, so a repository-scoped backup is
-smaller but is not a tenant isolation boundary.
+This page covers 1.11, 1.12 and 1.13. The archive content and the restore changed in 1.12.0, and each difference is marked.
 
-### Via CLI
+## What a Backup Contains
 
-```bash
-# List backups
-ak admin backup list
+| Content | 1.11 | 1.12.0 and later |
+|---------|------|------------------|
+| Users, roles, role grants, API tokens (`users`, `roles`, `user_roles`, `permission_grants`, `api_tokens`) | Yes | Yes |
+| `repositories`, `artifacts` and `download_statistics` rows | Yes | Yes |
+| Files of the archived `artifacts` rows | Yes | Yes |
+| Docker/OCI images: blobs, tags and manifest index | **No** | Yes |
+| Groups and access: `groups`, `user_group_members`, `role_assignments`, `permissions`, `api_token_repositories`, `virtual_repo_members` | No | Yes |
+| Settings: `system_settings`, `telemetry_settings`, `repository_config`, and the LDAP, OIDC and SAML configuration | No | Yes |
+| Webhooks and webhook signing keys | No | Yes |
+| Scan configuration, policies, results and findings, and SBOMs | No | Yes |
 
-# Create a backup
-ak admin backup create --type full
+The database part is a JSON export of these tables, not a `pg_dump`.
 
-# Restore from a backup
-ak admin backup restore --id <backup-id> --database --artifacts
-```
+:::danger[1.11 backups do not contain Docker/OCI images]
+An archive written by 1.11 has the manifests of an image but not its layers or tags, so the image cannot be pulled after a restore from that archive alone. Copy the artifact storage and the database instead, or upgrade and take a new backup.
+:::
 
-## Storage
+### Backup Types
 
-Backup archives are written through the configured storage backend under a
-`backups/YYYY/MM/DD/` key prefix.
+| Type | What it captures |
+|------|------------------|
+| `full` | Rows and files. The default. |
+| `metadata` | Rows only. **It contains no artifact files.** |
+| `incremental` | Rows and files, limited to artifacts changed at or after `since`. Without `since` the request is refused with `400`. |
 
-Two environment variables affect backup storage:
+An incremental archive holds only the changes. To recover from it you also need the earlier full backup, and you restore each one yourself.
 
-```bash
-# Optional: write backups to a dedicated bucket instead of the artifact bucket
-BACKUP_S3_BUCKET=artifact-keeper-backups
+### What Is Not in the Archive
 
-# Optional: prepend a key prefix to backup archive paths
-BACKUP_S3_PREFIX=cold-storage
-```
+Every version leaves these out:
 
-`BACKUP_S3_BUCKET` lets backups live in a separate bucket from artifact
-storage, so a bucket policy or lifecycle rule can differ between the two.
-`BACKUP_S3_PREFIX` is normalised, and an empty or `/` value behaves the same as
-unset. The `backups/` root is always retained, so changing or removing the
-prefix later does not strand existing archives.
+- Package and version indexes, per-artifact metadata and npm dist-tags (`packages`, `package_versions`, `artifact_metadata`, `npm_dist_tags`)
+- Repository signing keys and signing configuration
+- The proxy cache and its scan results
+- Webhook delivery history and the audit log
+- Everything else that is not in the table above, such as lifecycle policies, sync policies, peers, quality gates and the backup records themselves
+- Environment variables, configuration files and encryption keys
 
-There are no other backup-specific environment variables. Backup destination,
-compression, and retention are not independently configurable; the archive is
-always gzipped tar written through the active storage backend.
+From 1.12.0, `manifest.json` in each archive names every table it leaves out, in `contents.excluded_tables`. Check that list if you depend on a table.
 
-## Archive structure
+### Archive Layout
 
 ```text
-<uuid>.tar.gz
-├── manifest.json
+<name-or-uuid>.tar.gz
 ├── database/
 │   ├── users.json
 │   ├── repositories.json
 │   ├── artifacts.json
-│   ├── download_statistics.json
-│   ├── api_tokens.json
-│   ├── roles.json
-│   ├── user_roles.json
-│   └── permission_grants.json
-└── artifacts/
-    └── <storage_key>          # one entry per artifact
+│   └── ...                 # one JSON array per table
+├── artifacts/
+│   └── <storage-key>       # artifact files and, from 1.12.0, OCI blobs
+└── manifest.json
 ```
 
-Each `database/*.json` file is a JSON array of row objects.
+`manifest.json` records the backup id and type, the tables, `artifact_count`, `artifacts_unreadable` (files that could not be read), `total_size_bytes` and `checksum`, the SHA-256 of the archive's payload. From 1.12.0 it also has `contents`.
 
-### Manifest
+## Creating Backups
+
+Creating a backup takes two steps: create a record, then execute it. Both need an admin token.
+
+### Via API
+
+```bash
+# Step 1: create a pending backup record
+curl -X POST https://registry.example.com/api/v1/admin/backups \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "full",
+    "name": "pre-upgrade"
+  }'
+```
+
+Response:
 
 ```json
 {
-  "version": "1.0",
-  "backup_id": "0f8b...",
-  "backup_type": "Full",
-  "created_at": "2026-02-01T12:00:00Z",
-  "database_tables": ["users", "repositories", "..."],
-  "artifact_count": 15234,
-  "total_size_bytes": 0,
-  "checksum": ""
+  "id": "0d9a1b2c-3e4f-5a6b-7c8d-9e0f1a2b3c4d",
+  "type": "full",
+  "status": "pending",
+  "storage_path": "backups/2026/02/01/pre-upgrade-7f3c9a1e.tar.gz",
+  "size_bytes": 0,
+  "artifact_count": 0,
+  "started_at": null,
+  "completed_at": null,
+  "error_message": null,
+  "created_by": "5b1e8c1a-7d4f-4c55-9d0e-3f2a6b7c8d9e",
+  "created_at": "2026-02-01T12:00:00Z"
 }
 ```
 
-:::caution[The manifest carries no integrity value]
-`total_size_bytes` and `checksum` are currently always `0` and `""`. The
-manifest is written before the archive is assembled and is not updated
-afterwards, and the restore path does not read the manifest at all. Archive
-integrity rests on the gzip CRC and whatever your storage backend provides.
-Tracked in
-[#3011](https://github.com/artifact-keeper/artifact-keeper/issues/3011).
+```bash
+# Step 2: execute the backup
+curl -X POST https://registry.example.com/api/v1/admin/backups/$BACKUP_ID/execute \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+:::caution[Read `status`, not only the HTTP code]
+Execute answers `200` for a run that failed. The backup is usable only if `status` is `completed`. For `failed`, `error_message` gives the reason.
 :::
 
-## Restoring
+Request fields for `POST /api/v1/admin/backups`:
+
+| Field | Description |
+|-------|-------------|
+| `type` | `full`, `incremental` or `metadata`. Defaults to `full`. An unknown value is also treated as `full`. |
+| `repository_ids` | Repository ids to include. When omitted, every repository is included. |
+| `exclude_repositories` | Repository ids to leave out. Removed from `repository_ids` when both are given. |
+| `since` | RFC 3339 timestamp. Limits artifacts to those with `updated_at` at or after it. Required for `incremental`, and applied to the other types when given. |
+| `name` | Archive name: letters, digits, `.`, `_` and `-`, at most 128 characters. Eight hex characters are added to keep it unique. Without a name, the file name is a UUID. |
+
+A backup limited to some repositories still contains every user, role and API token, and from 1.12.0 all groups, permissions, settings and global webhooks. On 1.11 it also contains the row of every repository. Do not hand it to someone who should see only those repositories.
+
+### Long Backups and the Request Timeout
+
+Execute and restore do their work inside the HTTP request. The server aborts requests that run longer than `GLOBAL_REQUEST_TIMEOUT_SECS` (default `120`) and answers `503`. The work stops with the request, and an interrupted backup keeps the status `in_progress`.
+
+If a backup or restore needs more than two minutes:
+
+1. Raise `GLOBAL_REQUEST_TIMEOUT_SECS` on the backend and restart it. `0` turns the limit off. The setting covers all API requests except artifact transfers.
+2. Raise the read timeout of your reverse proxy to match.
+3. Call the API with `curl`. `ak` 1.12.0 gives up on execute and restore after 30 seconds.
+
+Then execute the same backup id again.
+
+### Via CLI
+
+```bash
+# Create a backup record (prints the backup id)
+ak admin backup create --type full --name pre-upgrade
+
+# Execute it. Exits with an error if the run failed.
+ak admin backup execute <backup-id>
+
+# Check status and details
+ak admin backup get <backup-id>
+```
+
+`create` also takes `--repos`, `--exclude-repos` and `--since`. See [Admin Commands](/docs/cli/admin-commands) for the full `ak admin` reference.
+
+## Managing Backups
+
+```bash
+# List backups (supports --page and --per-page)
+ak admin backup list
+
+# Mark a pending or in-progress backup as cancelled
+ak admin backup cancel <backup-id>
+
+# Delete a backup record and its archive
+ak admin backup delete <backup-id>
+```
+
+The equivalent API endpoints:
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /api/v1/admin/backups` | List backups. Filters: `status`, `type`, `page`, `per_page`. |
+| `GET /api/v1/admin/backups/{id}` | Get one backup. |
+| `POST /api/v1/admin/backups` | Create a pending backup record. |
+| `POST /api/v1/admin/backups/{id}/execute` | Run a backup. |
+| `POST /api/v1/admin/backups/{id}/restore` | Restore from a completed backup. |
+| `POST /api/v1/admin/backups/{id}/cancel` | Mark a pending or in-progress backup as cancelled. Returns `409` for a backup that has finished. |
+| `DELETE /api/v1/admin/backups/{id}` | Delete the backup record and its archive. |
+
+- **Cancel does not stop a run.** It only changes the recorded status. A run that is still working finishes and records its own result.
+- **Run one backup at a time.** The server does not reliably refuse a second execute while one is running.
+- There is no download endpoint. Fetch an archive from the storage backend, at the backup's `storage_path`.
+
+## Where Archives Are Stored
+
+Archives are written to the storage backend under a date-based key:
+
+```text
+backups/YYYY/MM/DD/<name>-<8 hex>.tar.gz
+backups/YYYY/MM/DD/<uuid>.tar.gz          # without a name
+```
+
+Two environment variables change this. They are the only `BACKUP_*` variables the backend reads:
+
+| Variable | Description |
+|----------|-------------|
+| `BACKUP_S3_BUCKET` | S3 backend only. Writes archives to this bucket instead of the artifact bucket, with the same region, endpoint and credentials. Ignored on filesystem, Azure and GCS. |
+| `BACKUP_S3_PREFIX` | Prefix added before `backups/...`. Unset by default. |
+
+`S3_PREFIX` is not applied to archives.
+
+The full key is recorded when the backup is created, so changing `BACKUP_S3_PREFIX` later does not affect existing backups. The **bucket** is not recorded. If you change `BACKUP_S3_BUCKET`, move the existing archives to the new bucket, or they can no longer be restored.
+
+### Protect the Archive
+
+Archives are plain `tar.gz` files. They contain user records with password hashes, API token hashes and your artifacts. From 1.12.0 they also contain identity-provider, webhook and upstream credentials, encrypted with the server's keys. Treat an archive as sensitive:
+
+- Encrypt it at the storage layer, for example with S3 server-side encryption or an encrypted volume.
+- Restrict who can read the bucket or directory.
+- Keep `SSO_ENCRYPTION_KEY`, `JWT_SECRET` and `AK_WEBHOOK_SECRET_KEY` somewhere else that is also backed up. Without the same keys, the encrypted credentials cannot be used after a restore. `JWT_SECRET` is the encryption key when `SSO_ENCRYPTION_KEY` is not set.
+
+## Restoring from Backup
+
+The backup must have the status `completed`, and its record must exist in the database of the instance you restore into.
 
 ### Via API
 
@@ -172,150 +225,158 @@ Tracked in
 curl -X POST https://registry.example.com/api/v1/admin/backups/$BACKUP_ID/restore \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"restore_database": true, "restore_artifacts": true}'
+  -d '{
+    "restore_database": true,
+    "restore_artifacts": true
+  }'
 ```
 
-Both flags default to `true` when omitted. The response reports which tables
-were touched, how many artifact blobs were written, and any table-level errors:
+| Field | Default | Description |
+|-------|---------|-------------|
+| `restore_database` | `true` | Restore the table rows. |
+| `restore_artifacts` | `true` | Restore the artifact files. |
+| `allow_unverified_archive` | `false` | Accept an archive that has no checksum to compare with. See [Verification](#verification). |
+
+`target_repository_id` is refused with `400`. A restore always covers the whole archive.
+
+Response, shortened:
 
 ```json
 {
-  "tables_restored": ["users", "repositories", "artifacts"],
-  "artifacts_restored": 15234,
-  "errors": []
+  "tables_restored": ["users", "roles", "repositories", "artifacts"],
+  "artifacts_restored": 1523,
+  "errors": [],
+  "integrity_anchor": "recorded",
+  "status": "completed",
+  "excluded": ["webhook_deliveries", "proxy_scan_data", "package_metadata", "signing_keys"]
 }
 ```
 
-`target_repository_id` is accepted by the request schema but is not currently
-read by the restore implementation. Repository-scoped restore is not available.
+| Field | Meaning |
+|-------|---------|
+| `errors` | What did not come back. Always read it: a restore with errors still answers `200`. |
+| `status` | 1.12.0 and later. `completed` when `errors` is empty, otherwise `partial`. |
+| `excluded` | 1.12.0 and later. Kinds of data the archive does not contain. |
+| `integrity_anchor` | What the archive was checked against: `recorded`, `manifest` or `waived`. |
 
-### Restore semantics
-
-This is the part that most often differs from expectations.
-
-**Database rows are inserted, never updated or deleted.** Each row is applied
-as `INSERT ... ON CONFLICT DO NOTHING`. The practical consequences:
-
-- Rows that already exist are left exactly as they are. The backup's version
-  does **not** replace the live version.
-- Restore cannot roll a modified row back to its backed-up state.
-- Restore cannot remove rows created since the backup.
-- Repositories and artifacts present on the instance but absent from the backup
-  are preserved, not deleted.
-
-So a restore fills in what is missing. It does not return the instance to its
-state at backup time. If you need true point-in-time recovery, use a
-PostgreSQL-level backup.
-
-**Artifact blobs are overwritten.** Blobs are written to the storage backend at
-their original keys with no existence check and no digest comparison, so a
-restore does replace artifact content at matching keys. Blobs at keys not
-present in the backup are untouched.
-
-**Restore is not transactional.** No transaction wraps the operation, so an
-interrupted restore leaves partial state. Re-running is safe, since inserts are
-conflict-tolerant and blob writes are idempotent.
-
-**Row-level failures are not reported.** Individual row failures, for example a
-foreign key violation, are logged server-side and skipped. They do not appear
-in the `errors` array, which only collects table-level failures. A restore can
-report success while having skipped many rows. Check the server logs.
-
-**No verification happens before ingestion.** The archive is not checksummed or
-signature-verified, and the manifest is not parsed. Only restore archives you
-produced yourself and whose storage location you control.
-
-### Managing backups
+### Via CLI
 
 ```bash
-# List, paginated
-curl "https://registry.example.com/api/v1/admin/backups?page=1&per_page=20" \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-
-# Inspect one
-curl https://registry.example.com/api/v1/admin/backups/$BACKUP_ID \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-
-# Cancel a running backup
-curl -X POST https://registry.example.com/api/v1/admin/backups/$BACKUP_ID/cancel \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-
-# Delete a backup record
-curl -X DELETE https://registry.example.com/api/v1/admin/backups/$BACKUP_ID \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
+ak admin backup restore <backup-id>
 ```
 
-Only one backup may run at a time per instance.
+The CLI asks for confirmation unless you pass `--yes`. With no flags it restores both parts. `--database` or `--artifacts` alone restores only that part. It exits with an error if the restore reports errors.
 
-## Current limitations
+### Verification
 
-Capabilities that are commonly expected here and are not implemented:
+When a backup completes, the server records the size and the SHA-256 checksum of its content in the database. A restore checks both before it writes anything, and refuses the archive if either differs.
 
-| Not available | Tracking |
-|---|---|
-| Scheduled or automatic backups | No issue yet |
-| Retention or rotation policies | No issue yet |
-| Incremental backups | [#2788](https://github.com/artifact-keeper/artifact-keeper/issues/2788) |
-| Backup archive encryption | No issue yet |
-| Integrity verification endpoint | [#3011](https://github.com/artifact-keeper/artifact-keeper/issues/3011) |
-| Point-in-time recovery | Use PostgreSQL-level backups |
-| Archive download endpoint | No issue yet |
-| Audit events for backup and restore | [#3011](https://github.com/artifact-keeper/artifact-keeper/issues/3011) |
+- `recorded`: checked against the value in the database.
+- `manifest`: the backup is older than the recorded checksum, so the archive was checked only against its own manifest. That finds corruption, not tampering.
+- `waived`: there was no checksum at all, and the request set `allow_unverified_archive`. The option never accepts a checksum that does not match.
 
-Use an external scheduler (cron, a Kubernetes `CronJob`, or your orchestrator's
-equivalent) against the CLI or API for recurring backups, and handle retention
-and encryption at the storage layer.
+There is no command that verifies an archive without restoring it.
 
-Repository-scoped filesystem storage has a known gap where artifact blobs are
-not captured, tracked in
-[#2863](https://github.com/artifact-keeper/artifact-keeper/issues/2863).
+### Restore Behavior
 
-## Recommended practice
+**Rows are added, never changed or removed.** Each row is inserted with `ON CONFLICT DO NOTHING`. An existing row stays as it is, even if the archive holds a different version. Rows created since the backup stay too.
 
-Given the scope above, a workable strategy is:
+**Files are written back to their original storage keys.** What happens when an artifact was replaced after the backup depends on the version:
 
-1. **PostgreSQL-level backups** for the database, using `pg_dump` or your
-   platform's snapshot feature. This is your real recovery mechanism, and it
-   covers the tables this feature omits.
-2. **Storage-backend replication or versioning** for artifact blobs. S3
-   versioning and cross-region replication are more robust than moving blobs
-   through an application archive.
-3. **Artifact Keeper backups** for metadata and artifact content portability,
-   for example seeding a new instance or moving a repository set.
-4. **Test your restores.** Restore into a staging instance and confirm the
-   result, particularly because the additive semantics mean a restore over a
-   populated instance behaves differently than a restore into an empty one.
+- **1.13.3 and later:** the newer file is kept, and `errors` names it.
+- **Before 1.13.3:** the archived file overwrites the newer one, while the database keeps the newer row. The checksum in the database then no longer matches the file. On these versions, do not restore files over an instance where artifacts were replaced since the backup.
 
-For moving content between disconnected instances specifically, backup and
-restore is not the right tool: restore carries `users`, `roles`, `user_roles`,
-and `permission_grants`, so restoring an archive from another network injects
-that network's identities and permission grants. Purpose-built export and
-import is tracked in
-[#2463](https://github.com/artifact-keeper/artifact-keeper/issues/2463).
+**Failed rows are skipped.** From 1.12.0, `errors` gives the number of failed rows per table and names the first few. On 1.11 they appear only in the server log, as `Failed to restore row`, so a 1.11 restore can return an empty `errors` with rows missing.
+
+**Restore is not atomic.** An interrupted restore can leave part of the data in place. From 1.12.0 files are written before rows. You can run the same restore again.
+
+The restore runs against the live service. Plan a maintenance window yourself.
+
+## Scheduled Backups
+
+The backend runs enabled rows of the `backup_schedules` database table on their cron expressions, and only one replica runs each occurrence. There is no API, CLI command or environment variable to create or manage schedules.
+
+To schedule backups, call the API or CLI from cron or a Kubernetes `CronJob`:
+
+```bash
+#!/bin/bash
+# backup.sh: create and run a full backup, fail if it did not complete
+set -euo pipefail
+API=https://registry.example.com/api/v1/admin/backups
+
+id=$(curl -fsS -X POST "$API" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"type": "full"}' | jq -r .id)
+
+curl -fsS -X POST "$API/$id/execute" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.status == "completed"'
+```
+
+Check the [request timeout](#long-backups-and-the-request-timeout) before you rely on this for a large registry.
+
+## Retention Cleanup
+
+Old backups are removed by the admin cleanup task, not automatically:
+
+```bash
+ak admin cleanup --old-backups
+```
+
+Or via API:
+
+```bash
+curl -X POST https://registry.example.com/api/v1/admin/cleanup \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"cleanup_old_backups": true}'
+```
+
+Cleanup deletes completed backups older than `retention_days` (default 365), but always keeps the newest `backup_retention_count` completed backups (default 10). It removes both the record and the archive. Failed and cancelled backups are not cleaned up; delete them yourself. Both settings are managed through `GET` and `POST /api/v1/admin/settings`.
+
+Cleanup counts full, incremental and metadata backups alike. It does not know that an incremental backup depends on an earlier full one.
+
+## Monitoring
+
+Every run, manual or scheduled, updates these Prometheus metrics. A run cut off by the request timeout does not.
+
+```text
+ak_backup_operations_total{type, status}    # status: success or failure
+ak_backup_duration_seconds{type}
+```
+
+The [audit log](/docs/security/audit-log/) records `BACKUP_STARTED`, `BACKUP_COMPLETED`, `BACKUP_FAILED`, `RESTORE_STARTED`, `RESTORE_COMPLETED` and `RESTORE_FAILED`.
+
+## Recommended Practice
+
+1. **Back up PostgreSQL** with `pg_dump`, WAL archiving or provider snapshots. This covers every table, and it is the only route to point-in-time recovery.
+2. **Copy the artifact storage** with bucket versioning and replication, or volume snapshots, taken as close to the database backup as you can.
+3. **Keep the encryption keys and the configuration** outside both.
+4. **Use the built-in backup in addition**, for example to bring back a repository that was deleted by mistake.
+5. **Test the recovery.** Restore the database and storage copies into a staging instance and pull real artifacts from it. If you rely on built-in archives, restore one there too, and read `errors`.
+
+For moving content between disconnected instances, note that a restore also brings in the archive's users, roles and API tokens. Export and import between servers is tracked in [#2463](https://github.com/artifact-keeper/artifact-keeper/issues/2463).
 
 ## Troubleshooting
 
-### Backup fails or produces an unexpectedly small archive
+### Execute returns `503` and the backup stays `in_progress`
 
-Check the server logs. Artifact blobs that cannot be fetched from the storage
-backend are skipped silently and do not fail the backup, so a storage
-misconfiguration produces a backup with metadata but few or no blobs. Compare
-`artifact_count` in the manifest against the artifact count you expect.
+The request ran into the [request timeout](#long-backups-and-the-request-timeout). Raise it and execute the backup again.
 
-### Restore reports success but data is missing
+### The backup fails with "backup is missing artifact content"
 
-Expected in two cases. First, rows that already exist are skipped by design.
-Second, row-level failures are logged rather than returned. Search the server
-logs for `Failed to restore row` to see what was rejected.
+Some files listed in the database could not be read from storage. The message names the first five. The archive is still written, but the backup is `failed` and cannot be restored. Restore or delete the missing files, then run the backup again.
 
-### Backup runs out of memory
+On 1.11.0 to 1.11.11 this also happens on healthy filesystem storage, because the backup looked for files in the wrong directory. Upgrade to 1.11.12 or later.
 
-The archive is assembled in memory before being written. On registries with
-large total artifact size, scope the backup with `repository_ids` or
-`exclude_repositories`, or rely on storage-backend replication for blob
-durability instead.
+### The backup runs out of memory
 
-### Restore appears to do nothing
+1.11 builds the whole archive in memory. Upgrade to 1.12.0 or later, which streams it, or make the backup smaller with `repository_ids` or `exclude_repositories`.
 
-Confirm the backup status is `completed`. Restore refuses any backup that is
-not, and this is the only precondition it checks.
+### The backup fails while the disk is nearly full
+
+From 1.13.0, a backup that would be written to filesystem storage fails while that volume is over its disk usage limit. Free space first.
+
+### Data is missing after a restore
+
+Read `errors`, then `excluded` (1.12.0 and later). On 1.11, search the server log for `Failed to restore row`. Rows that already existed were left as they were.
