@@ -256,6 +256,37 @@ Migrate in stages by repository priority:
 3. **Archive repositories** (older versions)
 4. **Deprecated repositories** (consider not migrating)
 
+### Migrate a Date Window
+
+To migrate only what changed in a period, set `date_from`, `date_to` or both in the job's `config`. Both are RFC 3339 timestamps. Leave one out to keep that side of the window open.
+
+```bash
+curl -X POST https://registry.example.com/api/v1/migrations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source_connection_id": "'$CONNECTION_ID'",
+    "job_type": "incremental",
+    "config": {
+      "include_repos": ["libs-release-local"],
+      "conflict_resolution": "skip",
+      "date_from": "2026-11-01T00:00:00Z",
+      "date_to": "2026-11-08T00:00:00Z"
+    }
+  }'
+```
+
+The dates set the window. `"job_type": "incremental"` without them migrates everything.
+
+**Both bounds are exclusive.** An artifact is migrated when its last-modified time in Artifactory is after `date_from` and before `date_to`. An artifact modified exactly at a bound is left out, so if one run's `date_to` is the next run's `date_from`, both runs miss it. Overlap consecutive runs instead:
+
+| Run | `date_from` | `date_to` |
+|-----|-------------|-----------|
+| 1 | `2026-11-01T00:00:00Z` | `2026-11-08T00:00:00Z` |
+| 2 | `2026-11-07T23:00:00Z` | `2026-11-15T00:00:00Z` |
+
+With `conflict_resolution` set to `skip` (the default), an artifact in the overlap that already exists with a matching checksum is counted as skipped and not downloaded again.
+
 ### Resume Failed Migrations
 
 If migration is interrupted, resume from where it left off:

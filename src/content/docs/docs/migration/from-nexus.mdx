@@ -198,6 +198,8 @@ If a migration is interrupted (network failure, server restart), restarting it w
 | `concurrent_transfers` | 4 | Number of parallel artifact downloads |
 | `throttle_delay_ms` | 100 | Delay between requests to avoid overloading Nexus |
 | `verify_checksums` | true | Verify SHA256/SHA1/MD5 after transfer |
+| `date_from` | none | Migrate only artifacts modified after this time (exclusive). See [Migrate a Date Window](#migrate-a-date-window) |
+| `date_to` | none | Migrate only artifacts modified before this time (exclusive) |
 
 For large Nexus instances, you may want to increase `concurrent_transfers` and decrease `throttle_delay_ms`, but be mindful of Nexus server load.
 
@@ -222,6 +224,43 @@ curl -X POST https://registry.example.com/api/v1/migrations \
 ```
 
 Target keys are validated the same way as a hand-created repository key, and two source repositories may not map onto the same target.
+
+### Migrate a Date Window
+
+To migrate only what changed in a period, set `date_from`, `date_to` or both in the job's `config`. Both are RFC 3339 timestamps. Nexus sources need Artifact Keeper 1.12.3 or later: earlier versions ignore both dates and migrate the whole repository.
+
+```bash
+curl -X POST https://registry.example.com/api/v1/migrations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source_connection_id": "'$CONNECTION_ID'",
+    "job_type": "incremental",
+    "config": {
+      "include_repos": ["maven-releases"],
+      "conflict_resolution": "skip",
+      "date_from": "2026-11-01T00:00:00Z",
+      "date_to": "2026-11-08T00:00:00Z"
+    }
+  }'
+```
+
+The dates set the window. `"job_type": "incremental"` without them migrates everything.
+
+**Both bounds are exclusive.** An artifact is migrated when its last-modified time in Nexus is after `date_from` and before `date_to`. An artifact modified exactly at a bound is left out, so if one run's `date_to` is the next run's `date_from`, both runs miss it. Overlap consecutive runs instead:
+
+| Run | `date_from` | `date_to` |
+|-----|-------------|-----------|
+| 1 | `2026-11-01T00:00:00Z` | `2026-11-08T00:00:00Z` |
+| 2 | `2026-11-07T23:00:00Z` | `2026-11-15T00:00:00Z` |
+
+With `conflict_resolution` set to `skip` (the default), an artifact in the overlap that already exists with a matching checksum is counted as skipped and not downloaded again.
+
+An artifact for which Nexus reports no last-modified time is always included.
+
+Nexus cannot filter its listing by date, so Artifact Keeper still reads every listing page of the repository and drops the rows outside the window. A narrow window over a large repository can run for a while before it finds anything to migrate.
+
+From 1.13.0, one listing call reads at most 50 Nexus pages before the job checks for a pause or cancel. To change that number, set `MIGRATION_NEXUS_LIST_PAGE_BUDGET` in the backend environment. A lower value makes pause and cancel take effect sooner. `0` or an invalid value keeps the default of 50.
 
 ## Nexus Repository Types
 
@@ -288,7 +327,7 @@ docker push artifacts.example.com/docker/docker-hosted/myimage:latest
 
 ## Nexus-Specific Notes
 
-**Continuation token pagination**: Nexus uses continuation tokens instead of offset/limit for listing components. The migration API handles this transparently, fetching all pages before starting transfers.
+**Continuation token pagination**: Nexus uses continuation tokens instead of offset/limit for listing components. The migration API handles this transparently. It transfers artifacts as it pages through the listing, so `total_items` keeps growing until the listing ends.
 
 **Properties**: Nexus does not expose artifact properties through the same API pattern as Artifactory. Custom properties set on artifacts in Nexus are not migrated. If you rely on Nexus properties, you will need to re-apply them manually or via the Artifact Keeper metadata API after migration.
 
